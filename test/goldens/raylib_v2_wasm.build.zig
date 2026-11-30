@@ -174,15 +174,17 @@ fn ensureEmsdkActivated(b: *std.Build) void {
     // first configure it returns null and the build runner fetches the
     // package and re-runs build(); an eager entry resolves at once.
     const emsdk_dep = b.lazyDependency("emsdk", .{}) orelse return;
-    const root = emsdk_dep.builder.root.toString(b.graph.arena) catch @panic("OOM");
-    const emcc_path = b.pathJoin(&.{ root, "upstream", "emscripten", "emcc" });
-    std.Io.Dir.cwd().access(io, emcc_path, .{}) catch {
+    // The package root is a `Cache.Path` (a directory handle plus a sub
+    // path), not a string: probe through it so the answer does not
+    // depend on the directory `zig build` was started from.
+    const root = emsdk_dep.builder.root;
+    root.access(io, b.pathJoin(&.{ "upstream", "emscripten", "emcc" }), .{}) catch {
         std.debug.print(
             \\
             \\[labelle] Emscripten (emsdk) is fetched but not activated — the wasm
             \\build cannot find `emcc`. Download + activate the pinned toolchain once:
             \\
-            \\    cd "{s}" && ./emsdk install latest && ./emsdk activate latest
+            \\    cd "{f}" && ./emsdk install latest && ./emsdk activate latest
             \\
             \\then re-run your `zig build` command. (labelle-assembler#492)
             \\
