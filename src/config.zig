@@ -1487,11 +1487,20 @@ pub const ProjectConfig = struct {
             // engine 3.4.1 / gfx 2.2.0 in the same change, and
             // `version_floors.bgfx_core_floors` carries the 0.26.0 → 2.1.0
             // floor.
-            .bgfx => .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.30.0" },
+            //
+            // 0.43.0 is the first labelle-bgfx that builds on Zig 0.17.1 (it
+            // pins core 3.0.0, gfx 3.0.0 and zbgfx v0.13.0). This assembler
+            // emits Zig 0.17 build trees only, so every default here that
+            // HAS a Zig 0.17 release moved to it together with the scaffold
+            // trio (core 3.0.0 / engine 5.0.0 / gfx 3.0.0): null 0.4.0, sdl
+            // 0.5.0, raylib 0.4.0.
+            .bgfx => .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.43.0" },
+            // NO Zig 0.17 release yet (blocked on snorm-dev/wgpu_native_zig):
+            // this default does not build under this assembler's output.
             .wgpu => .{ .name = "wgpu", .repo = "github.com/labelle-toolkit/labelle-wgpu", .version = "0.3.0" },
-            .null => .{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.3.0" },
-            .sdl => .{ .name = "sdl", .repo = "github.com/labelle-toolkit/labelle-sdl", .version = "0.3.1" },
-            .raylib => .{ .name = "raylib", .repo = "github.com/labelle-toolkit/labelle-raylib", .version = "0.3.0" },
+            .null => .{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.4.0" },
+            .sdl => .{ .name = "sdl", .repo = "github.com/labelle-toolkit/labelle-sdl", .version = "0.5.0" },
+            .raylib => .{ .name = "raylib", .repo = "github.com/labelle-toolkit/labelle-raylib", .version = "0.4.0" },
             // 0.2.1 declares the sokol callback lifecycle SHAPE in its v2
             // manifest (#461) — the assembler selects it from data instead of
             // the `cfg.backend == .sokol` enum branch.
@@ -1519,6 +1528,9 @@ pub const ProjectConfig = struct {
             // `labelle_android` when the project lists the `android` plugin
             // (cli#405 D11). Same core (1.32.0) / gfx (1.28.1) pins as 0.7.0,
             // so no `version_floors` entry. Needs assembler >= 0.116.1.
+            //
+            // NO Zig 0.17 release yet (sokol-zig's Zig 0.17 port is unmerged):
+            // this default does not build under this assembler's output.
             .sokol => .{ .name = "sokol", .repo = "github.com/labelle-toolkit/labelle-sokol", .version = "0.8.0" },
         };
     }

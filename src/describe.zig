@@ -136,16 +136,16 @@ const BuiltinSnapshot = struct {
 };
 
 const builtin_snapshots = [_]BuiltinSnapshot{
-    // labelle-bgfx v0.30.0 backend.manifest.v2.zon
-    .{ .backend = .bgfx, .version = "0.30.0", .capabilities = &.{ .android, .surface_loss, .compressed_textures, .screenshots, .gamepad_polling, .raw_gui_adapter, .wasm } },
+    // labelle-bgfx v0.43.0 backend.manifest.v2.zon
+    .{ .backend = .bgfx, .version = "0.43.0", .capabilities = &.{ .android, .surface_loss, .compressed_textures, .screenshots, .gamepad_polling, .raw_gui_adapter, .wasm } },
     // labelle-wgpu v0.3.0
     .{ .backend = .wgpu, .version = "0.3.0", .capabilities = &.{.compressed_textures} },
-    // labelle-null v0.3.0
-    .{ .backend = .null, .version = "0.3.0", .capabilities = &.{.headless} },
-    // labelle-sdl v0.3.1
-    .{ .backend = .sdl, .version = "0.3.1", .capabilities = &.{.gamepad_polling} },
-    // labelle-raylib v0.3.0
-    .{ .backend = .raylib, .version = "0.3.0", .capabilities = &.{ .screenshots, .compressed_textures, .fonts, .gamepad_polling, .wasm, .audio_ogg } },
+    // labelle-null v0.4.0
+    .{ .backend = .null, .version = "0.4.0", .capabilities = &.{.headless} },
+    // labelle-sdl v0.5.0
+    .{ .backend = .sdl, .version = "0.5.0", .capabilities = &.{.gamepad_polling} },
+    // labelle-raylib v0.4.0
+    .{ .backend = .raylib, .version = "0.4.0", .capabilities = &.{ .screenshots, .compressed_textures, .fonts, .gamepad_polling, .wasm, .audio_ogg } },
     // labelle-sokol v0.8.0
     .{ .backend = .sokol, .version = "0.8.0", .capabilities = &.{ .screenshots, .compressed_textures, .fonts, .gamepad_polling, .raw_gui_adapter, .surface_loss, .wasm, .android, .ios, .audio_ogg } },
 };
@@ -611,7 +611,7 @@ test "describe: JSON shape (golden)" {
         \\    "name": "raylib",
         \\    "id": "labelle.raylib",
         \\    "repo": "github.com/labelle-toolkit/labelle-raylib",
-        \\    "version": "0.3.0",
+        \\    "version": "0.4.0",
         \\    "local_path": null
         \\  },
         \\  "asset_format": "astc",
@@ -624,7 +624,7 @@ test "describe: JSON shape (golden)" {
     try testing.expectEqualStrings(golden, out.written());
 
     // And the installed, supported form carries `package_dir` and no `reason`.
-    try f.installPackage("plugins/github.com/labelle-toolkit/labelle-raylib/0.3.0", try manifestV2(f.arena(), "labelle.raylib", ".screenshots", loop_desktop));
+    try f.installPackage("plugins/github.com/labelle-toolkit/labelle-raylib/0.4.0", try manifestV2(f.arena(), "labelle.raylib", ".screenshots", loop_desktop));
     const i = try describe(f.arena(), cfg, f.dir, "desktop");
     var out2: std.Io.Writer.Allocating = .init(f.arena());
     try writeJson(&out2.writer, i);
@@ -852,7 +852,7 @@ test "describe: an unknown target still reads the installed manifest for backend
 test "describe: an installed package dir with no manifest keeps capabilities_source unknown" {
     var f = try Fixture.init();
     defer f.deinit();
-    try f.installFile("plugins/github.com/labelle-toolkit/labelle-raylib/0.3.0", null, "");
+    try f.installFile("plugins/github.com/labelle-toolkit/labelle-raylib/0.4.0", null, "");
     const d = try describe(f.arena(), try f.parse(".{ .name = \"g\", .backend = .raylib }"), f.dir, "desktop");
     try testing.expect(!d.supported);
     try testing.expectEqual(CapabilitySource.unknown, d.capabilities_source);
@@ -862,7 +862,7 @@ test "describe: an installed package dir with no manifest keeps capabilities_sou
 test "describe: installed-but-no-manifest human wording follows package_dir, not 'not installed' (#777)" {
     var f = try Fixture.init();
     defer f.deinit();
-    try f.installFile("plugins/github.com/labelle-toolkit/labelle-raylib/0.3.0", null, "");
+    try f.installFile("plugins/github.com/labelle-toolkit/labelle-raylib/0.4.0", null, "");
     const d = try describe(f.arena(), try f.parse(".{ .name = \"g\", .backend = .raylib }"), f.dir, "desktop");
     try testing.expect(d.package_dir != null);
     try testing.expectEqual(CapabilitySource.unknown, d.capabilities_source);

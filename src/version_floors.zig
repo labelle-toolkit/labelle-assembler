@@ -973,7 +973,7 @@ test "pinAtLeast normalizes the abbreviated `X.Y` pin form, and names a bad one 
 
 // ── absent `.backend` defaults to bgfx (2026-09-27) ──────────────────
 
-test "a project.labelle with NO .backend resolves to bgfx and the builtin bgfx 0.30.0 package" {
+test "a project.labelle with NO .backend resolves to bgfx and the builtin bgfx 0.43.0 package" {
     const alloc = std.testing.allocator;
     var arena = std.heap.ArenaAllocator.init(alloc);
     defer arena.deinit();
@@ -993,11 +993,11 @@ test "a project.labelle with NO .backend resolves to bgfx and the builtin bgfx 0
     try std.testing.expectEqual(config.ProjectConfig.default_backend, cfg.effectiveBackend());
     try std.testing.expectEqual(config.Backend.bgfx, cfg.effectiveBackend());
 
-    // ...and it resolves to the builtin official bgfx provider at 0.30.0.
+    // ...and it resolves to the builtin official bgfx provider at 0.43.0.
     const bp = cfg.effectiveBackendPackage() orelse return error.TestUnexpectedResult;
     try std.testing.expectEqualStrings("bgfx", bp.name);
     try std.testing.expectEqualStrings("github.com/labelle-toolkit/labelle-bgfx", bp.repo);
-    try std.testing.expectEqualStrings("0.30.0", bp.version);
+    try std.testing.expectEqualStrings("0.43.0", bp.version);
     try std.testing.expectEqual(config.Backend.bgfx, officialBackendOf(bp).?);
     try std.testing.expectEqualStrings("bgfx", cfg.backendName());
     try std.testing.expect(cfg.isEnumTagBacked());
@@ -1041,11 +1041,11 @@ test "a project with NO .backend and a core below bgfx's floor is refused with a
     const v = vd.backend orelse return error.TestUnexpectedResult;
     try std.testing.expectEqual(FloorSeverity.compile_break, v.severity);
     try std.testing.expectEqualStrings("bgfx", v.backend);
-    try std.testing.expectEqualStrings("0.30.0", v.backend_version);
+    try std.testing.expectEqualStrings("0.43.0", v.backend_version);
     try std.testing.expectEqualStrings("2.1.0", v.core_floor);
     var buf: [512]u8 = undefined;
     const msg = v.describe(&buf);
-    try std.testing.expect(std.mem.startsWith(u8, msg, "bgfx 0.30.0 requires labelle-core >= 2.1.0; got 2.0.0 ("));
+    try std.testing.expect(std.mem.startsWith(u8, msg, "bgfx 0.43.0 requires labelle-core >= 2.1.0; got 2.0.0 ("));
     try std.testing.expect(std.mem.indexOf(u8, msg, "--core-version=2.1.0") != null);
     // (`enforce` is `verdict` + the log line; calling it here would log an
     // error, which the test runner counts as a failure.)
