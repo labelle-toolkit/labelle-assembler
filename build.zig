@@ -160,7 +160,7 @@ pub fn build(b: *std.Build) void {
     b.installArtifact(assembler_exe);
 
     const assembler_run = b.addRunArtifact(assembler_exe);
-    if (b.args) |args| assembler_run.addArgs(args);
+    assembler_run.addPassthruArgs();
     const run_step = b.step("run", "Run the labelle-assembler binary");
     run_step.dependOn(&assembler_run.step);
 
@@ -586,7 +586,15 @@ fn assertMaterialTestRootCoverage(b: *std.Build) void {
     const root_scan = @import("src/material_root_scan.zig");
     const root_rel = "src/material_test_root.zig";
     const io = b.graph.io;
-    const source = b.build_root.handle.readFileAlloc(
+    // Zig 0.17 caches the configure phase, so what this guard reads has to be
+    // declared or a later `zig build` would reuse a verdict reached against
+    // an older tree: the root file's contents and `src/`'s entry list.
+    b.dependOnFileContents(b.path(root_rel));
+    b.dependOnDirectoryContents(b.path("src"));
+    var root_dir = b.root.openDir(io, "", .{}) catch |err|
+        std.debug.panic("test-materials guard: cannot open the build root: {s}", .{@errorName(err)});
+    defer root_dir.close(io);
+    const source = root_dir.readFileAlloc(
         io,
         root_rel,
         b.allocator,
@@ -595,7 +603,7 @@ fn assertMaterialTestRootCoverage(b: *std.Build) void {
 
     const scan = root_scan.scan(b.allocator, source) catch @panic("OOM");
 
-    var src_dir = b.build_root.handle.openDir(io, "src", .{ .iterate = true }) catch |err|
+    var src_dir = root_dir.openDir(io, "src", .{ .iterate = true }) catch |err|
         std.debug.panic("test-materials guard: cannot open src/: {s}", .{@errorName(err)});
     defer src_dir.close(io);
 
