@@ -11,6 +11,11 @@ on:
 jobs:
   build-and-test:
     strategy:
+      # One OS failing must not cancel the other mid-run: while the sokol
+      # step below fails on Zig 0.17 (see its comment), ubuntu fails first
+      # and fail-fast cancelled macOS inside its Test step, so the macOS
+      # suite never reported.
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
 
