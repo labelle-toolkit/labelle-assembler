@@ -30,7 +30,7 @@ pub fn build(b: *std.Build) void {
     b.installArtifact(exe);
 
     const run = b.addRunArtifact(exe);
-    if (b.args) |args| run.addArgs(args);
+    run.addPassthruArgs();
     const run_step = b.step("run", "Run the gamepad simulator harness");
     run_step.dependOn(&run.step);
 
@@ -54,7 +54,7 @@ pub fn build(b: *std.Build) void {
     b.installArtifact(monitor);
 
     const run_monitor = b.addRunArtifact(monitor);
-    if (b.args) |args| run_monitor.addArgs(args);
+    run_monitor.addPassthruArgs();
     const monitor_step = b.step("monitor", "Watch a real controller through the toolkit Source");
     monitor_step.dependOn(&run_monitor.step);
 
