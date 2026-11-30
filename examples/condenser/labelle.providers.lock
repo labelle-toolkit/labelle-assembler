@@ -5,9 +5,9 @@
     {
       "package": "web",
       "repo": "labelle-toolkit/labelle-web",
-      "version": "0.3.2",
-      "commit": "7552d17211f8734940de963752f0a3065295cd90",
-      "sha256": "7ae7cfce0de6ee36173add831ad982e3a1eab5942e51b40ae2a62248c4c9923e"
+      "version": "0.6.0",
+      "commit": "a6a0ca04cbb2482e25fc6e8833e1fc57a7dabf69",
+      "sha256": "99615df980291f7a843b63cfa6332c266a84f1be3542b7e0237e05f32ce1e241"
     }
   ]
 }

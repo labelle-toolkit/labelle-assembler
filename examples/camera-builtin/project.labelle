@@ -33,9 +33,9 @@
     .ecs = .mock,
     .initial_prefab = "main",
     .states = .{"playing"},
-    .core_version = "1.24.0",
-    .engine_version = "1.81.0",
-    .gfx_version = "1.23.0",
+    .core_version = "3.0.0",
+    .engine_version = "5.0.0",
+    .gfx_version = "3.0.0",
     .labelle_version = "1.30.0",
     // The bundled backends/ecs/gui ship WITH the assembler binary; point at
     // this repo root (mirrors the in-tree examples' `local:../../`).
