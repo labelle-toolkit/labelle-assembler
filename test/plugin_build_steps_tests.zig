@@ -182,7 +182,7 @@ pub const BUILD_STEPS_E2E = struct {
 
         // ── Wiring pins against the REAL generated build.zig ──
         // The {cache} const, resolved at build time against the build root.
-        _ = try indexOfOrFail(build_zig, "const plugin_buildsteps_build_cache = b.pathFromRoot(\"plugin-build/buildsteps\");");
+        _ = try indexOfOrFail(build_zig, "const plugin_buildsteps_build_cache = b.root.joinString(b.graph.arena, \"plugin-build/buildsteps\") catch @panic(\"OOM\");");
         // The system command carries the declared program (never a shell).
         //
         // The pins below interpolate ABSOLUTE host paths, and the emitter
@@ -209,7 +209,7 @@ pub const BUILD_STEPS_E2E = struct {
         // …a mixed {cache} arg becomes a build-time b.fmt…
         _ = try indexOfOrFail(build_zig, "b.fmt(\"-femit-bin={s}/libadder.a\", .{ plugin_buildsteps_build_cache })");
         // …cwd lands inside the staged package…
-        const cwd_pin = try allocator.print("plugin_buildsteps_build_step_0.setCwd(.{{ .cwd_relative = \"{f}/native\" }});", .{std.zig.fmtString(package_abs)});
+        const cwd_pin = try allocator.print("plugin_buildsteps_build_step_0.setCwd(b.graph.cwdRelativePath(\"{f}/native\"));", .{std.zig.fmtString(package_abs)});
         defer allocator.free(cwd_pin);
         _ = try indexOfOrFail(build_zig, cwd_pin);
         // …and the artifact links onto the exe, ordered after the command.

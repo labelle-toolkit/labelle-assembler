@@ -346,8 +346,8 @@ pub const CRYSTAL_SPLICE_E2E = struct {
         _ = try indexOfOrFail(build_zig, "exe.step.dependOn(&plugin_scripting_build_step_1.step);");
         // The resolved library paths: the {crystal_env:…} token became the
         // SPLIT entries (never one bogus whole-value path).
-        const lp_a = try indexOfOrFail(build_zig, "exe.root_module.addLibraryPath(.{ .cwd_relative = \"/fake/liba\" });");
-        const lp_b = try indexOfOrFail(build_zig, "exe.root_module.addLibraryPath(.{ .cwd_relative = \"/fake/libb\" });");
+        const lp_a = try indexOfOrFail(build_zig, "exe.root_module.addLibraryPath(b.graph.cwdRelativePath(\"/fake/liba\"));");
+        const lp_b = try indexOfOrFail(build_zig, "exe.root_module.addLibraryPath(b.graph.cwdRelativePath(\"/fake/libb\"));");
         try std.testing.expect(lp_a < lp_b);
         try std.testing.expect(std.mem.indexOf(u8, build_zig, "/fake/liba:/fake/libb") == null);
         // The per-OS system libs ride the switch emission.

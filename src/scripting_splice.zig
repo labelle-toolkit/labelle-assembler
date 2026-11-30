@@ -850,7 +850,7 @@ pub fn emitHotReloadWatch(w: anytype, splice: ScriptingSplice) !void {
         );
     }
     try w.writeAll(
-        "    if (comptime (@import(\"builtin\").mode == .Debug and @hasDecl(scripting, \"hot_reload\"))) hot_reload: {\n" ++
+        "    if (comptime (@import(\"builtin\").mode == .debug and @hasDecl(scripting, \"hot_reload\"))) hot_reload: {\n" ++
             "        const HotReloadIo = struct {\n" ++
             "            var threaded: std.Io.Threaded = undefined;\n" ++
             "        };\n" ++
@@ -3517,7 +3517,7 @@ test "emitHotReloadWatch: capable embed splice emits the Debug-gated source-tree
     const out = aw.written();
 
     // The double comptime gate: Debug-only + @hasDecl version probe.
-    try testing.expect(std.mem.indexOf(u8, out, "if (comptime (@import(\"builtin\").mode == .Debug and @hasDecl(scripting, \"hot_reload\")))") != null);
+    try testing.expect(std.mem.indexOf(u8, out, "if (comptime (@import(\"builtin\").mode == .debug and @hasDecl(scripting, \"hot_reload\")))") != null);
     // Primary: the SOURCE tree relative to the target dir (the game's cwd
     // under `labelle run`), then the project-root-relative fallback.
     const primary = std.mem.indexOf(u8, out, "scripting.hot_reload.watchDir(hot_reload_io, std.heap.page_allocator, \"../../scripts\") catch {").?;

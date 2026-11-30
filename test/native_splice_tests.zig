@@ -262,7 +262,7 @@ pub const NATIVE_SPLICE_E2E = struct {
         _ = try indexOfOrFail(build_zig, "const plugin_scripting_dep = b.dependency(\"labelle_scripting\", .{ .target = target, .optimize = optimize, .language = .rust });");
         // The .language_builds step rides the #586 wiring verbatim.
         _ = try indexOfOrFail(build_zig, "// .build step 'rust-scripts' of plugin 'scripting'");
-        _ = try indexOfOrFail(build_zig, "const plugin_scripting_build_cache = b.pathFromRoot(\"plugin-build/scripting\");");
+        _ = try indexOfOrFail(build_zig, "const plugin_scripting_build_cache = b.root.joinString(b.graph.arena, \"plugin-build/scripting\") catch @panic(\"OOM\");");
         // {staticlib:NAME}: shared prefix/ext consts + b.fmt in the argv
         // and the artifact path (windows `.lib` vs unix `lib….a`).
         _ = try indexOfOrFail(build_zig, "const plugin_build_lib_prefix: []const u8 = if (target.result.os.tag == .windows) \"\" else \"lib\";");

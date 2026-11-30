@@ -667,7 +667,7 @@ fn emitPluginBuildSteps(
             }
         }
         if (wants_cache) {
-            try w.print("    const plugin_{s}_build_cache = b.pathFromRoot(\"{f}\");\n", .{ e.plugin_name, std.zig.fmtString(e.cache_rel) });
+            try w.print("    const plugin_{s}_build_cache = b.root.joinString(b.graph.arena, \"{f}\") catch @panic(\"OOM\");\n", .{ e.plugin_name, std.zig.fmtString(e.cache_rel) });
         }
 
         for (e.steps, 0..) |s, i| {
@@ -679,9 +679,9 @@ fn emitPluginBuildSteps(
             }
             try w.writeAll(" });\n");
             if (s.cwd) |c| {
-                try w.print("    plugin_{s}_build_step_{d}.setCwd(.{{ .cwd_relative = \"{f}/{f}\" }});\n", .{ e.plugin_name, i, std.zig.fmtString(e.package_abs), std.zig.fmtString(c) });
+                try w.print("    plugin_{s}_build_step_{d}.setCwd(b.graph.cwdRelativePath(\"{f}/{f}\"));\n", .{ e.plugin_name, i, std.zig.fmtString(e.package_abs), std.zig.fmtString(c) });
             } else {
-                try w.print("    plugin_{s}_build_step_{d}.setCwd(.{{ .cwd_relative = \"{f}\" }});\n", .{ e.plugin_name, i, std.zig.fmtString(e.package_abs) });
+                try w.print("    plugin_{s}_build_step_{d}.setCwd(b.graph.cwdRelativePath(\"{f}\"));\n", .{ e.plugin_name, i, std.zig.fmtString(e.package_abs) });
             }
             if (i > 0) {
                 try w.print("    plugin_{s}_build_step_{d}.step.dependOn(&plugin_{s}_build_step_{d}.step);\n", .{ e.plugin_name, i, e.plugin_name, i - 1 });
@@ -715,11 +715,11 @@ fn emitPluginBuildSteps(
                         // `{package}/<tail>` through the arg emitter so
                         // the absolute package path keeps its
                         // brace-doubling under the b.fmt wrap.
-                        try w.print("    const plugin_{s}_build_artifact_{d}: std.Build.LazyPath = .{{ .cwd_relative = ", .{ e.plugin_name, i });
+                        try w.print("    const plugin_{s}_build_artifact_{d}: std.Build.LazyPath = b.graph.cwdRelativePath(", .{ e.plugin_name, i });
                         try emitBuildStepArg(allocator, w, e, a);
-                        try w.writeAll(" };\n");
+                        try w.writeAll(");\n");
                     } else {
-                        try w.print("    const plugin_{s}_build_artifact_{d}: std.Build.LazyPath = .{{ .cwd_relative = \"{f}/{f}\" }};\n", .{ e.plugin_name, i, std.zig.fmtString(e.package_abs), std.zig.fmtString(rest) });
+                        try w.print("    const plugin_{s}_build_artifact_{d}: std.Build.LazyPath = b.graph.cwdRelativePath(\"{f}/{f}\");\n", .{ e.plugin_name, i, std.zig.fmtString(e.package_abs), std.zig.fmtString(rest) });
                     }
                 }
                 try w.print("    {s}.root_module.addObjectFile(plugin_{s}_build_artifact_{d});\n", .{ artifact, e.plugin_name, i });
@@ -753,7 +753,7 @@ fn emitPluginBuildSteps(
         if (e.library_paths.len > 0) {
             try w.print("    // Library search paths for plugin '{s}' (.library_paths, resolved at generate).\n", .{e.plugin_name});
             for (e.library_paths) |lp| {
-                try w.print("    {s}.root_module.addLibraryPath(.{{ .cwd_relative = \"{f}\" }});\n", .{ artifact, std.zig.fmtString(lp) });
+                try w.print("    {s}.root_module.addLibraryPath(b.graph.cwdRelativePath(\"{f}\"));\n", .{ artifact, std.zig.fmtString(lp) });
             }
         }
         // The game artifact waits for the plugin's LAST step; the chain
@@ -772,7 +772,7 @@ fn emitPluginBuildSteps(
             try w.print("    // Runtime outputs of plugin '{s}' (labelle-assembler#617): stage the\n", .{e.plugin_name});
             try w.writeAll("    // published managed assembly (+ runtimeconfig/deps.json) beside the exe.\n");
             try w.print("    const plugin_{s}_runtime_outputs = b.addInstallDirectory(.{{\n", .{e.plugin_name});
-            try w.print("        .source_dir = .{{ .cwd_relative = plugin_{s}_build_cache }},\n", .{e.plugin_name});
+            try w.print("        .source_dir = b.graph.cwdRelativePath(plugin_{s}_build_cache),\n", .{e.plugin_name});
             try w.writeAll("        .install_dir = .bin,\n");
             try w.writeAll("        .install_subdir = \"\",\n");
             try w.writeAll("    });\n");
@@ -1131,7 +1131,7 @@ pub fn generateBuildZig(allocator: std.mem.Allocator, cfg: ProjectConfig, opts: 
         const scripting_lang_arg: []const u8 = blk: {
             const s = opts.scripting orelse break :blk "";
             if (!std.mem.eql(u8, s.plugin_name, plugin.name)) break :blk "";
-            const hot: []const u8 = if (s.hot_reload) ", .hot_reload = optimize == .Debug" else "";
+            const hot: []const u8 = if (s.hot_reload) ", .hot_reload = optimize == .debug" else "";
             break :blk std.mem.print(&scripting_lang_buf, ", .language = .{s}{s}", .{ s.language, hot }) catch unreachable;
         };
         if (cfg.platform == .ios and takesIosSdkPath(opts, plugin.name)) {
@@ -1778,10 +1778,10 @@ test "emitPluginBuildSteps: the ticket's cargo shape — command, cwd, artifact 
         "\n    // Plugin build steps (labelle-assembler#586): declared argv from each\n" ++
             "    // plugin's plugin.labelle `.build` block; produced artifacts link onto\n" ++
             "    // the game artifact. Declared order = execution order within a plugin.\n" ++
-            "    const plugin_foo_build_cache = b.pathFromRoot(\"plugin-build/foo\");\n" ++
+            "    const plugin_foo_build_cache = b.root.joinString(b.graph.arena, \"plugin-build/foo\") catch @panic(\"OOM\");\n" ++
             "    // .build step 'cargo-lib' of plugin 'foo'\n" ++
             "    const plugin_foo_build_step_0 = b.addSystemCommand(&.{ \"cargo\", \"build\", \"--release\", \"--target-dir\", plugin_foo_build_cache });\n" ++
-            "    plugin_foo_build_step_0.setCwd(.{ .cwd_relative = \"/abs/deps/labelle-foo/native\" });\n" ++
+            "    plugin_foo_build_step_0.setCwd(b.graph.cwdRelativePath(\"/abs/deps/labelle-foo/native\"));\n" ++
             "    const plugin_foo_build_artifact_0 = b.path(\"plugin-build/foo/release/libfoo.a\");\n" ++
             "    exe.root_module.addObjectFile(plugin_foo_build_artifact_0);\n" ++
             "    exe.step.dependOn(&plugin_foo_build_step_0.step);\n",
@@ -1830,14 +1830,14 @@ test "emitPluginBuildSteps: {package}/{target} args, step chaining, package-root
     try testing.expect(std.mem.indexOf(u8, out, "    lib.step.dependOn(&plugin_bar_build_step_1.step);\n") != null);
 
     // {package}-rooted artifact → absolute cwd_relative LazyPath.
-    try testing.expect(std.mem.indexOf(u8, out, "    const plugin_bar_build_artifact_1: std.Build.LazyPath = .{ .cwd_relative = \"/pkg/bar/libbar.a\" };\n") != null);
+    try testing.expect(std.mem.indexOf(u8, out, "    const plugin_bar_build_artifact_1: std.Build.LazyPath = b.graph.cwdRelativePath(\"/pkg/bar/libbar.a\");\n") != null);
     try testing.expect(std.mem.indexOf(u8, out, "    lib.root_module.addObjectFile(plugin_bar_build_artifact_1);\n") != null);
 
     // A .link = .none step links nothing.
     try testing.expect(std.mem.indexOf(u8, out, "plugin_bar_build_artifact_0") == null);
 
     // Default cwd = the package root.
-    try testing.expect(std.mem.indexOf(u8, out, "    plugin_bar_build_step_0.setCwd(.{ .cwd_relative = \"/pkg/bar\" });\n") != null);
+    try testing.expect(std.mem.indexOf(u8, out, "    plugin_bar_build_step_0.setCwd(b.graph.cwdRelativePath(\"/pkg/bar\"));\n") != null);
 }
 
 test "emitPluginBuildSteps: no declared steps emits nothing (byte-identical build.zig)" {
@@ -1933,7 +1933,7 @@ test "emitPluginBuildSteps: {staticlib:NAME} in command args and package-rooted 
     // Mixed {cache} + staticlib arg: one b.fmt, slots in token order.
     try testing.expect(std.mem.indexOf(u8, out, "b.fmt(\"-femit-bin={s}/{s}adder{s}\", .{ plugin_foo_build_cache, plugin_build_lib_prefix, plugin_build_lib_ext })") != null);
     // Package-rooted artifact with the token: absolute cwd_relative b.fmt.
-    try testing.expect(std.mem.indexOf(u8, out, "    const plugin_foo_build_artifact_0: std.Build.LazyPath = .{ .cwd_relative = b.fmt(\"/pkg/foo/out/{s}adder{s}\", .{ plugin_build_lib_prefix, plugin_build_lib_ext }) };\n") != null);
+    try testing.expect(std.mem.indexOf(u8, out, "    const plugin_foo_build_artifact_0: std.Build.LazyPath = b.graph.cwdRelativePath(b.fmt(\"/pkg/foo/out/{s}adder{s}\", .{ plugin_build_lib_prefix, plugin_build_lib_ext }));\n") != null);
     // No system_libs declared → no per-OS switch anywhere.
     try testing.expect(std.mem.indexOf(u8, out, "switch (target.result.os.tag)") == null);
 }
@@ -1987,8 +1987,8 @@ test "emitPluginBuildSteps: the crystal shape — {crystal_target} const, artifa
     try testing.expect(std.mem.indexOf(u8, out, "    exe.step.dependOn(&plugin_scripting_build_step_1.step);\n") != null);
 
     // Resolved library paths: one addLibraryPath per entry, declared order.
-    const lp_a = std.mem.indexOf(u8, out, "    exe.root_module.addLibraryPath(.{ .cwd_relative = \"/opt/homebrew/lib\" });\n") orelse return error.MissingLibraryPath;
-    const lp_b = std.mem.indexOf(u8, out, "    exe.root_module.addLibraryPath(.{ .cwd_relative = \"/opt/crystal/lib\" });\n") orelse return error.MissingLibraryPath;
+    const lp_a = std.mem.indexOf(u8, out, "    exe.root_module.addLibraryPath(b.graph.cwdRelativePath(\"/opt/homebrew/lib\"));\n") orelse return error.MissingLibraryPath;
+    const lp_b = std.mem.indexOf(u8, out, "    exe.root_module.addLibraryPath(b.graph.cwdRelativePath(\"/opt/crystal/lib\"));\n") orelse return error.MissingLibraryPath;
     try testing.expect(lp_a < lp_b);
 
     // The per-OS system libs ride the existing switch emission.
@@ -2022,7 +2022,7 @@ test "emitPluginBuildSteps: the csharp shape (#617) — link-less dotnet publish
 
     // The cache const is FORCED (the -o arg also references it here, but
     // the install wiring must not depend on that) and the command emits.
-    try testing.expect(std.mem.indexOf(u8, out, "    const plugin_scripting_build_cache = b.pathFromRoot(\"plugin-build/scripting\");\n") != null);
+    try testing.expect(std.mem.indexOf(u8, out, "    const plugin_scripting_build_cache = b.root.joinString(b.graph.arena, \"plugin-build/scripting\") catch @panic(\"OOM\");\n") != null);
     try testing.expect(std.mem.indexOf(u8, out, "b.addSystemCommand(&.{ \"dotnet\", \"publish\"") != null);
 
     // Link-less: nothing is linked, the exe just depends on the step.
@@ -2034,7 +2034,7 @@ test "emitPluginBuildSteps: the csharp shape (#617) — link-less dotnet publish
     // reached from the default install step — `zig build` alone yields
     // the assembly beside the binary.
     try testing.expect(std.mem.indexOf(u8, out, "    const plugin_scripting_runtime_outputs = b.addInstallDirectory(.{\n" ++
-        "        .source_dir = .{ .cwd_relative = plugin_scripting_build_cache },\n" ++
+        "        .source_dir = b.graph.cwdRelativePath(plugin_scripting_build_cache),\n" ++
         "        .install_dir = .bin,\n" ++
         "        .install_subdir = \"\",\n" ++
         "    });\n" ++

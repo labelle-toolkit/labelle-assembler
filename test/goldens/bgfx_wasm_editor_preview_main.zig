@@ -332,7 +332,7 @@ pub fn main() !void {
                 routed: {
                     if (comptime @hasDecl(Renderer, "unloadTexture")) {
                         if (renderer_ref) |r| {
-                            const Param = @typeInfo(@TypeOf(Renderer.unloadTexture)).@"fn".params[1].type.?;
+                            const Param = @typeInfo(@TypeOf(Renderer.unloadTexture)).@"fn".param_types[1].?;
                             const typed: Param = if (comptime @typeInfo(Param) == .@"enum") @fromBackingInt(texture) else @intCast(texture);
                             r.unloadTexture(typed);
                             break :routed;

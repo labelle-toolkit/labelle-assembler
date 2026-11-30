@@ -1238,20 +1238,20 @@ fn emitModule(
         \\    const arg_names = comptime (interp_names[idx] orelse
         \\        @compileError("this key has no placeholders; use t(key)"));
         \\    comptime {
-        \\        const fields = @typeInfo(@TypeOf(args)).@"struct".fields;
+        \\        const fields = @typeInfo(@TypeOf(args)).@"struct".field_names;
         \\        for (arg_names) |n| {
         \\            var found = false;
         \\            for (fields) |f| {
-        \\                if (std.mem.eql(u8, f.name, n)) found = true;
+        \\                if (std.mem.eql(u8, f, n)) found = true;
         \\            }
         \\            if (!found) @compileError("tf: missing argument '" ++ n ++ "'");
         \\        }
         \\        for (fields) |f| {
         \\            var found = false;
         \\            for (arg_names) |n| {
-        \\                if (std.mem.eql(u8, n, f.name)) found = true;
+        \\                if (std.mem.eql(u8, n, f)) found = true;
         \\            }
-        \\            if (!found) @compileError("tf: no placeholder named '" ++ f.name ++ "'");
+        \\            if (!found) @compileError("tf: no placeholder named '" ++ f ++ "'");
         \\        }
         \\    }
         \\    const segs = interp_segs[idx].?[active];
@@ -1263,8 +1263,8 @@ fn emitModule(
         \\    for (segs) |seg| switch (seg) {
         \\        .lit => |l| appendBytes(l),
         \\        .arg => |name| {
-        \\            inline for (@typeInfo(@TypeOf(args)).@"struct".fields) |f| {
-        \\                if (std.mem.eql(u8, f.name, name)) appendValue(@field(args, f.name));
+        \\            inline for (@typeInfo(@TypeOf(args)).@"struct".field_names) |f| {
+        \\                if (std.mem.eql(u8, f, name)) appendValue(@field(args, f));
         \\            }
         \\        },
         \\    };
@@ -1408,24 +1408,24 @@ fn emitModule(
             \\    comptime if (extra.len == 0)
             \\        @compileError("this key's only placeholder is {count}; use tp(key, count)");
             \\    comptime {
-            \\        const fields = @typeInfo(@TypeOf(args)).@"struct".fields;
+            \\        const fields = @typeInfo(@TypeOf(args)).@"struct".field_names;
             \\        for (fields) |f| {
-            \\            if (std.mem.eql(u8, f.name, "count"))
+            \\            if (std.mem.eql(u8, f, "count"))
             \\                @compileError("tpf: {count} is implicit -- pass the count parameter, not a .count argument");
             \\        }
             \\        for (extra) |n| {
             \\            var found = false;
             \\            for (fields) |f| {
-            \\                if (std.mem.eql(u8, f.name, n)) found = true;
+            \\                if (std.mem.eql(u8, f, n)) found = true;
             \\            }
             \\            if (!found) @compileError("tpf: missing argument '" ++ n ++ "'");
             \\        }
             \\        for (fields) |f| {
             \\            var found = false;
             \\            for (extra) |n| {
-            \\                if (std.mem.eql(u8, n, f.name)) found = true;
+            \\                if (std.mem.eql(u8, n, f)) found = true;
             \\            }
-            \\            if (!found) @compileError("tpf: no placeholder named '" ++ f.name ++ "'");
+            \\            if (!found) @compileError("tpf: no placeholder named '" ++ f ++ "'");
             \\        }
             \\    }
             \\    return pluralFormat(p, count, args);
@@ -1451,8 +1451,8 @@ fn emitModule(
             \\            if (std.mem.eql(u8, name, "count")) {
             \\                appendValue(count);
             \\            } else {
-            \\                inline for (@typeInfo(@TypeOf(args)).@"struct".fields) |f| {
-            \\                    if (std.mem.eql(u8, f.name, name)) appendValue(@field(args, f.name));
+            \\                inline for (@typeInfo(@TypeOf(args)).@"struct".field_names) |f| {
+            \\                    if (std.mem.eql(u8, f, name)) appendValue(@field(args, f));
             \\                }
             \\            }
             \\        },

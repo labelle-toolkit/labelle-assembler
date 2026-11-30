@@ -44,13 +44,13 @@ pub const plugin_guard =
     \\    @setEvalBranchQuota(1000000);
     \\    for (plugins, 0..) |plugin, i| {
     \\        if (@hasDecl(plugin, "Components")) {
-    \\            for (@typeInfo(plugin.Components).@"struct".decls) |decl| {
+    \\            for (@typeInfo(plugin.Components).@"struct".decl_names) |decl_name| {
     \\                for (local_names) |name| {
-    \\                    if (std.mem.eql(u8, name, decl.name)) @compileError("duplicate component registration '" ++ name ++ "': game and " ++ @typeName(plugin));
+    \\                    if (std.mem.eql(u8, name, decl_name)) @compileError("duplicate component registration '" ++ name ++ "': game and " ++ @typeName(plugin));
     \\                }
     \\                for (plugins, 0..) |previous, j| {
     \\                    if (j >= i) break;
-    \\                    if (@hasDecl(previous, "Components") and @hasDecl(previous.Components, decl.name)) @compileError("duplicate component registration '" ++ decl.name ++ "': " ++ @typeName(previous) ++ " and " ++ @typeName(plugin));
+    \\                    if (@hasDecl(previous, "Components") and @hasDecl(previous.Components, decl_name)) @compileError("duplicate component registration '" ++ decl_name ++ "': " ++ @typeName(previous) ++ " and " ++ @typeName(plugin));
     \\                }
     \\            }
     \\        }

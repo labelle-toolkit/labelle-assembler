@@ -156,6 +156,10 @@ fn unifyCoreDiamond(
 /// `...upstream/emscripten/emcc file_hash FileNotFound`.
 fn ensureEmsdkActivated(b: *std.Build) void {
     const io = b.graph.io;
+    // Reads `EMSDK` and probes the filesystem while build.zig runs. Zig
+    // 0.17 caches the configure phase and neither is part of the cache
+    // key, so the result must not be cached.
+    b.graph.poisonCache();
     // Managed toolchain (labelle cli#283): when `EMSDK` is set and its
     // `upstream/emscripten/emcc` exists, the backend hook links via that
     // managed emcc, so the zig-pkg emsdk need not be activated. Pass.
@@ -170,7 +174,7 @@ fn ensureEmsdkActivated(b: *std.Build) void {
     // first configure it returns null and the build runner fetches the
     // package and re-runs build(); an eager entry resolves at once.
     const emsdk_dep = b.lazyDependency("emsdk", .{}) orelse return;
-    const root = emsdk_dep.builder.build_root.path orelse return;
+    const root = emsdk_dep.builder.root.toString(b.graph.arena) catch @panic("OOM");
     const emcc_path = b.pathJoin(&.{ root, "upstream", "emscripten", "emcc" });
     std.Io.Dir.cwd().access(io, emcc_path, .{}) catch {
         std.debug.print(

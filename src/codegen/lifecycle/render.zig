@@ -207,7 +207,7 @@ pub fn Mixin(comptime Self: type) type {
                         "// embedded-script registrations feed, plus the enabled flag backend\n" ++
                         "// templates gate their `script_contract` bind touchpoint on.\n" ++
                         "const scripting = @import(\"{s}\");\n" ++
-                        "const scripting_enabled = true;\n",
+                        "pub const scripting_enabled = true;\n",
                     .{s.plugin_name},
                 )
             else
@@ -296,7 +296,7 @@ pub fn Mixin(comptime Self: type) type {
                 "        // scaled_dt gate so live-editing while paused (time_scale == 0)\n" ++
                 "        // still reloads; wall-clock throttled inside the plugin. Folds\n" ++
                 "        // out of release builds and away on plugins predating pumpFrame.\n" ++
-                "        if (comptime (@import(\"builtin\").mode == .Debug and @hasDecl(scripting, \"hot_reload\") and @hasDecl(scripting.hot_reload, \"pumpFrame\"))) {\n" ++
+                "        if (comptime (@import(\"builtin\").mode == .debug and @hasDecl(scripting, \"hot_reload\") and @hasDecl(scripting.hot_reload, \"pumpFrame\"))) {\n" ++
                 "            _ = scripting.hot_reload.pumpFrame();\n" ++
                 "        }\n";
             const scripting_tick_code =

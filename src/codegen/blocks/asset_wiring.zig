@@ -177,7 +177,7 @@ pub fn writeImageBackendWiring(w: anytype, indent: []const u8) !void {
     try w.print("{s}            routed: {{\n", .{indent});
     try w.print("{s}                if (comptime @hasDecl(Renderer, \"unloadTexture\")) {{\n", .{indent});
     try w.print("{s}                    if (renderer_ref) |r| {{\n", .{indent});
-    try w.print("{s}                        const Param = @typeInfo(@TypeOf(Renderer.unloadTexture)).@\"fn\".params[1].type.?;\n", .{indent});
+    try w.print("{s}                        const Param = @typeInfo(@TypeOf(Renderer.unloadTexture)).@\"fn\".param_types[1].?;\n", .{indent});
     try w.print("{s}                        const typed: Param = if (comptime @typeInfo(Param) == .@\"enum\") @fromBackingInt(texture) else @intCast(texture);\n", .{indent});
     try w.print("{s}                        r.unloadTexture(typed);\n", .{indent});
     try w.print("{s}                        break :routed;\n", .{indent});

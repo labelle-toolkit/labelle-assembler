@@ -21,7 +21,15 @@ up.
 
 ## Build
 
-Requires [Zig 0.15.2+](https://ziglang.org/download/).
+Requires [Zig 0.17.1](https://ziglang.org/download/) (the generated build
+trees target the same version).
+
+Until the pinned `zspec` and `flow-codegen` releases support Zig 0.17, pass
+0.17-ready checkouts of both with `--fork`:
+
+```bash
+zig build --fork=/path/to/zspec --fork=/path/to/flow-codegen
+```
 
 ```bash
 zig build

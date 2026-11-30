@@ -265,7 +265,7 @@ pub const CSHARP_SPLICE_E2E = struct {
         // THE #617 seams: the InstallDir staging {cache} beside the exe,
         // reached from the default install step…
         _ = try indexOfOrFail(build_zig, "const plugin_scripting_runtime_outputs = b.addInstallDirectory(.{");
-        _ = try indexOfOrFail(build_zig, ".source_dir = .{ .cwd_relative = plugin_scripting_build_cache },");
+        _ = try indexOfOrFail(build_zig, ".source_dir = b.graph.cwdRelativePath(plugin_scripting_build_cache),");
         _ = try indexOfOrFail(build_zig, ".install_dir = .bin,");
         _ = try indexOfOrFail(build_zig, "plugin_scripting_runtime_outputs.step.dependOn(&plugin_scripting_build_step_0.step);");
         _ = try indexOfOrFail(build_zig, "b.getInstallStep().dependOn(&plugin_scripting_runtime_outputs.step);");
@@ -291,7 +291,7 @@ pub const CSHARP_SPLICE_E2E = struct {
         // assembly beside the binary. Extract the contiguous plugin block
         // (cache const → getInstallStep dependOn) — the install block is
         // multi-line, so a line filter would shear it.
-        const begin = try indexOfOrFail(build_zig, "    const plugin_scripting_build_cache = b.pathFromRoot(");
+        const begin = try indexOfOrFail(build_zig, "    const plugin_scripting_build_cache = b.root.joinString(b.graph.arena, ");
         const end_needle = "    b.getInstallStep().dependOn(&plugin_scripting_runtime_outputs.step);\n";
         const end = (try indexOfOrFail(build_zig, end_needle)) + end_needle.len;
         const spliced = build_zig[begin..end];

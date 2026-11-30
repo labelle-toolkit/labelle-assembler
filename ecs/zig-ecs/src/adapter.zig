@@ -4,7 +4,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const zig_ecs = @import("zig-ecs");
 
-const is_debug = builtin.mode == .Debug;
+const is_debug = builtin.mode == .debug;
 
 /// External entity type — plain u32 for engine compatibility.
 pub const Entity = u32;
