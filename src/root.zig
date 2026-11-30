@@ -2923,16 +2923,18 @@ fn testsTargetConfig(cfg_in: ProjectConfig) ProjectConfig {
 }
 
 test "tests target must take the GAME's material toolchain, not its own (.null backend) one" {
-    // An unpinned bgfx project follows the builtin provider; the tests-target
-    // cfg swaps the backend to `.null`, which cannot be judged and falls to
-    // the newest toolchain. Whenever the two differ, `generateTestsTarget`
-    // passing `toolchain(cfg_in)` is what keeps game and tests on one dialect.
+    // The tests-target cfg swaps the backend to `.null`. There is one material
+    // toolchain today, so both sides agree by construction; the explicit
+    // `toolchain(cfg_in)` in `generateTestsTarget` is what keeps game and
+    // tests on one dialect if a second toolchain is ever added again. What
+    // can still differ is the builtin bgfx default: it must be an API 161
+    // release, or every unpinned project with materials is rejected.
     const game: ProjectConfig = .{ .name = "g", .backend = .bgfx };
     const tests_tc = material_pipeline.toolchain(testsTargetConfig(game));
     try std.testing.expectEqualStrings(material_pipeline.schema.toolchain_api161.url, tests_tc.url);
-    const game_tc = material_pipeline.toolchain(game);
-    const default_is_161 = try config.pinAtLeast(ProjectConfig.builtinProvider(.bgfx).?.version, material_pipeline.min_bgfx_for_api161);
-    try std.testing.expectEqual(default_is_161, std.mem.eql(u8, game_tc.url, tests_tc.url));
+    try std.testing.expectEqualStrings(material_pipeline.toolchain(game).url, tests_tc.url);
+    try std.testing.expect(try config.pinAtLeast(ProjectConfig.builtinProvider(.bgfx).?.version, material_pipeline.min_bgfx_for_api161));
+    try std.testing.expect((try material_pipeline.toolchainViolation(game)) == null);
 }
 
 test "testsTargetConfig: never resolves gamepad .auto — tests must not link SDL (any backend)" {
