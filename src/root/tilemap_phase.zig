@@ -107,7 +107,7 @@ pub fn collectRegistrations(
     // SAME staged (ref-rewritten) tree the generated `init()` `@embedFile`s
     // pack prefabs from.
     for (pack_scans) |pack| {
-        const subdir = try std.fmt.allocPrint(allocator, "{s}/prefabs", .{pack.import_prefix});
+        const subdir = try allocator.print("{s}/prefabs", .{pack.import_prefix});
         defer allocator.free(subdir);
         try appendPrefabAssets(allocator, target_dir, subdir, pack.prefab_names, &asset_names, &prefab_slices);
     }
@@ -169,7 +169,7 @@ fn appendPrefabAssets(
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
     for (prefab_names) |name| {
-        const rel = try std.fmt.allocPrint(allocator, "{s}/{s}/{s}.jsonc", .{ target_dir, subdir, name });
+        const rel = try allocator.print("{s}/{s}/{s}.jsonc", .{ target_dir, subdir, name });
         defer allocator.free(rel);
         // A prefab NAME may be stale (file genuinely absent) → skip. But any
         // OTHER read failure — OOM, or a real prefab that exceeds the 1 MiB

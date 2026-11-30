@@ -75,7 +75,7 @@ fn indexOfOrFail(haystack: []const u8, needle: []const u8) !usize {
 fn sokolFixtureRepoAbs(allocator: std.mem.Allocator) ![]const u8 {
     const abs = try std.Io.Dir.cwd().realPathFileAlloc(io, "backends/sokol", allocator);
     defer allocator.free(abs);
-    return std.fmt.allocPrint(allocator, "local:{s}", .{abs});
+    return allocator.print("local:{s}", .{abs});
 }
 
 /// A staged tmp game scripted in the FAKE "quokka" language: a scripting

@@ -20,6 +20,7 @@
 //! files must compile in a freshly-generated game.
 
 const std = @import("std");
+const zon_owned = @import("zon_owned.zig");
 const config = @import("config.zig");
 
 /// Write directly to stderr without a level prefix. Matches init_cmd.zig.
@@ -281,7 +282,7 @@ fn registerPackInProject(
     };
     defer allocator.free(src);
 
-    const repo_ref = try std.fmt.allocPrint(allocator, "\"@packs/{s}\"", .{name});
+    const repo_ref = try allocator.print("\"@packs/{s}\"", .{name});
     defer allocator.free(repo_ref);
 
     // Already registered? Leave the file untouched.
@@ -350,12 +351,12 @@ pub fn scaffoldFeature(allocator: std.mem.Allocator, io: std.Io, root: []const u
     const script_dir = try std.fs.path.join(allocator, &.{ root, "scripts", "running" });
     defer allocator.free(script_dir);
 
-    const comp_file = try std.fmt.allocPrint(allocator, "{s}.zig", .{name});
+    const comp_file = try allocator.print("{s}.zig", .{name});
     defer allocator.free(comp_file);
     const comp_path = try std.fs.path.join(allocator, &.{ components_dir, comp_file });
     defer allocator.free(comp_path);
 
-    const script_file = try std.fmt.allocPrint(allocator, "xx_{s}.zig", .{name});
+    const script_file = try allocator.print("xx_{s}.zig", .{name});
     defer allocator.free(script_file);
     const script_path = try std.fs.path.join(allocator, &.{ script_dir, script_file });
     defer allocator.free(script_path);
@@ -874,11 +875,11 @@ test "scaffoldPack auto-registers the pack in an existing project.labelle" {
     try testing.expect(std.mem.indexOf(u8, proj, ".repo = \"@packs/citizens\"") != null);
     // …and the rewritten file still parses as a ProjectConfig with the pack
     // in .plugins.
-    const src = try alloc.dupeZ(u8, proj);
+    const src = try alloc.dupeSentinel(u8, proj, 0);
     defer alloc.free(src);
     var arena = std.heap.ArenaAllocator.init(alloc);
     defer arena.deinit();
-    const cfg = try std.zon.parse.fromSliceAlloc(config.ProjectConfig, arena.allocator(), src, null, .{});
+    const cfg = try zon_owned.fromSliceAlloc(config.ProjectConfig, arena.allocator(), src, null, .{});
     var found = false;
     for (cfg.plugins) |p| {
         if (std.mem.eql(u8, p.name, "citizens") and std.mem.eql(u8, p.repo, "@packs/citizens")) found = true;
@@ -913,11 +914,11 @@ test "scaffoldPack registers into a populated .plugins tuple" {
 
     const proj = try tmp.dir.readFileAlloc(io, "project.labelle", alloc, .limited(8192));
     defer alloc.free(proj);
-    const src = try alloc.dupeZ(u8, proj);
+    const src = try alloc.dupeSentinel(u8, proj, 0);
     defer alloc.free(src);
     var arena = std.heap.ArenaAllocator.init(alloc);
     defer arena.deinit();
-    const cfg = try std.zon.parse.fromSliceAlloc(config.ProjectConfig, arena.allocator(), src, null, .{});
+    const cfg = try zon_owned.fromSliceAlloc(config.ProjectConfig, arena.allocator(), src, null, .{});
     var has_existing = false;
     var has_citizens = false;
     for (cfg.plugins) |p| {

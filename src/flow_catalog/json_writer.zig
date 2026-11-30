@@ -246,7 +246,7 @@ pub fn formatTimestamp(buf: *[32]u8) []const u8 {
         //   - Windows: GetSystemTimeAsFileTime → 100-ns intervals since
         //     1601-01-01 UTC, convert to Unix epoch seconds.
         //   - POSIX: clock_gettime through libc.
-        if (builtin.os.tag == .windows) {
+        if (builtin.target.os.tag == .windows) {
             // Zig 0.16's std.os.windows doesn't expose GetSystemTimeAsFileTime
             // as a helper — declare the extern locally. FILETIME is a 64-bit
             // count of 100-ns intervals since 1601-01-01 UTC; Unix epoch
@@ -300,7 +300,7 @@ pub fn formatTimestamp(buf: *[32]u8) []const u8 {
     }
     const day_of_month: u32 = @intCast(d_remain + 1);
 
-    return std.fmt.bufPrint(buf, "{d}-{d:0>2}-{d:0>2}T{d:0>2}:{d:0>2}:{d:0>2}Z", .{ y, month, day_of_month, hour, minute, second }) catch "1970-01-01T00:00:00Z";
+    return std.mem.print(buf, "{d}-{d:0>2}-{d:0>2}T{d:0>2}:{d:0>2}:{d:0>2}Z", .{ y, month, day_of_month, hour, minute, second }) catch "1970-01-01T00:00:00Z";
 }
 
 fn isLeapYear(y: i64) bool {

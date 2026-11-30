@@ -424,7 +424,7 @@ test "discoverInSource: folds Coercions block into catalog with from/to types" {
         \\    });
         \\};
         \\
-        \\fn bodyToEntityImpl(b: BodyId) u32 { return @intFromEnum(b); }
+        \\fn bodyToEntityImpl(b: BodyId) u32 { return @backingInt(b); }
         \\
     ;
     const aa = std.testing.allocator;

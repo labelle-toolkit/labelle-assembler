@@ -60,7 +60,7 @@ pub fn Runtime(comptime engine: type, comptime android: type) type {
                 fn decode(ext: [:0]const u8, path: []const u8, params: ?*const anyopaque, allocator: std.mem.Allocator) !engine.DecodedPayload {
                     // The catalog retains only the path. Re-acquire after a
                     // scene release/surface loss reads fresh bytes on its worker.
-                    const terminated = try allocator.dupeZ(u8, path);
+                    const terminated = try allocator.dupeSentinel(u8, path, 0);
                     defer allocator.free(terminated);
                     const bytes = try read(allocator, terminated);
                     defer allocator.free(bytes);

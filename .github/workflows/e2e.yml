@@ -63,7 +63,7 @@ jobs:
 
       - uses: mlugg/setup-zig@v2
         with:
-          version: 0.16.0
+          version: 0.17.1
 
       - name: Install sokol + SDL2 system libs (Linux)
         if: runner.os == 'Linux'
@@ -246,7 +246,7 @@ jobs:
 
       - uses: mlugg/setup-zig@v2
         with:
-          version: 0.16.0
+          version: 0.17.1
 
       - name: Install raylib + sokol system libs
         run: |
@@ -1026,7 +1026,7 @@ jobs:
 
       - uses: mlugg/setup-zig@v2
         with:
-          version: 0.16.0
+          version: 0.17.1
 
       - name: Build labelle-assembler
         run: cd labelle-assembler && zig build
@@ -1140,7 +1140,7 @@ jobs:
 
       - uses: mlugg/setup-zig@v2
         with:
-          version: 0.16.0
+          version: 0.17.1
 
       # bgfx desktop on Linux: X11/Wayland + Vulkan headers. Same list as
       # `bgfx-examples-pinned` (which mirrors labelle-bgfx's own CI).
@@ -1266,7 +1266,7 @@ jobs:
 
       - uses: mlugg/setup-zig@v2
         with:
-          version: 0.16.0
+          version: 0.17.1
 
       # The .NET SDK must exist before GENERATE (the declare phase runs
       # labelle-declare-csharp, a `dotnet build` probe) AND build (the
@@ -1496,7 +1496,7 @@ jobs:
 
       - uses: mlugg/setup-zig@v2
         with:
-          version: 0.16.0
+          version: 0.17.1
 
       # bgfx desktop on Linux: X11/Wayland + Vulkan headers. Mirrors
       # labelle-bgfx's own CI so the two lanes compile the same backend.
@@ -1649,7 +1649,7 @@ jobs:
 
       - uses: mlugg/setup-zig@v2
         with:
-          version: 0.16.0
+          version: 0.17.1
 
       # zbgfx's default build step touches its glfw/bgfx targets alongside the
       # shaderc host tool, so the X11/GL headers have to be present even
@@ -1700,7 +1700,7 @@ jobs:
           path: |
             zbgfx/zig-out
             zbgfx/.zig-cache
-          key: shaderc-${{ runner.os }}-zig0.16.0-${{ steps.zbgfx.outputs.key }}
+          key: shaderc-${{ runner.os }}-zig0.17.1-${{ steps.zbgfx.outputs.key }}
 
       - name: Build shaderc from the pinned zbgfx
         run: |

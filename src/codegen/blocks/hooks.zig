@@ -224,7 +224,7 @@ fn flowReceiverId(allocator: std.mem.Allocator, entry: ScriptEntry) ![]const u8 
         entry.rel_path[0 .. entry.rel_path.len - ".zig".len]
     else
         entry.rel_path;
-    return std.fmt.allocPrint(allocator, "{s}{s}", .{ entry.import_base, rel });
+    return allocator.print("{s}{s}", .{ entry.import_base, rel });
 }
 
 /// Build the resolved dispatch order for every hook receiver in the
@@ -256,7 +256,7 @@ pub fn buildReceiverPlan(
     // Group 1 — game-root `hooks/**/*.zig`, already lexicographically
     // sorted by `scanner.linkAndScan`.
     for (hook_names, 0..) |name, i| {
-        const id = try std.fmt.allocPrint(allocator, "hooks/{s}", .{name});
+        const id = try allocator.print("hooks/{s}", .{name});
         errdefer allocator.free(id);
         try receivers.append(allocator, .{
             .kind = .root_hook,
@@ -270,7 +270,7 @@ pub fn buildReceiverPlan(
     // makes two packs shipping `overlay.zig` distinguishable by id.
     for (pack_scans, 0..) |pack, pi| {
         for (pack.hook_names, 0..) |name, i| {
-            const id = try std.fmt.allocPrint(allocator, "{s}/hooks/{s}", .{ pack.import_prefix, name });
+            const id = try allocator.print("{s}/hooks/{s}", .{ pack.import_prefix, name });
             errdefer allocator.free(id);
             try receivers.append(allocator, .{
                 .kind = .pack_hook,
@@ -398,7 +398,7 @@ fn writeReceiverOrderComment(w: anytype, cfg: config.ProjectConfig, receivers: [
     // string.
     var rank_buf: [16]u8 = undefined;
     for (receivers, 0..) |r, i| {
-        const rank_str = try std.fmt.bufPrint(&rank_buf, "{d}", .{r.rank});
+        const rank_str = try std.mem.print(&rank_buf, "{d}", .{r.rank});
         try w.print("//   [{d}] rank {s: >5} {s} {s}\n", .{
             i,
             rank_str,

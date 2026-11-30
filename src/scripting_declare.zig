@@ -293,7 +293,7 @@ pub const Schema = struct {
 fn diag(comptime fmt: []const u8, args: anytype) void {
     const io = config.globalIo();
     var buf: [1024]u8 = undefined;
-    const msg = std.fmt.bufPrint(&buf, "labelle-assembler: " ++ fmt ++ "\n", args) catch
+    const msg = std.mem.print(&buf, "labelle-assembler: " ++ fmt ++ "\n", args) catch
         "labelle-assembler: script-declared components: diagnostic too long\n";
     std.Io.File.stderr().writeStreamingAll(io, msg) catch {};
 }
@@ -314,7 +314,7 @@ fn diagFileList(files: []const []const u8) void {
     const io = config.globalIo();
     for (files) |f| {
         var buf: [512]u8 = undefined;
-        const line = std.fmt.bufPrint(&buf, "  {s}\n", .{f}) catch continue;
+        const line = std.mem.print(&buf, "  {s}\n", .{f}) catch continue;
         std.Io.File.stderr().writeStreamingAll(io, line) catch {};
     }
 }
@@ -1223,8 +1223,8 @@ fn declareToolPaths(allocator: std.mem.Allocator, output_dir: []const u8, runner
     const zig_cache = try std.fs.path.join(allocator, &.{ prefix, "zig-cache" });
     errdefer allocator.free(zig_cache);
     var exe_buf: [96]u8 = undefined;
-    const exe_name = if (builtin.os.tag == .windows)
-        std.fmt.bufPrint(&exe_buf, "{s}.exe", .{runner.step_name}) catch return error.NameTooLong
+    const exe_name = if (builtin.target.os.tag == .windows)
+        std.mem.print(&exe_buf, "{s}.exe", .{runner.step_name}) catch return error.NameTooLong
     else
         runner.step_name;
     const tool_path = try std.fs.path.join(allocator, &.{ prefix, "bin", exe_name });
@@ -1329,7 +1329,7 @@ pub fn resolvePluginPackageDir(
     project_dir: []const u8,
 ) ![]const u8 {
     var link_buf: [256]u8 = undefined;
-    const link_name = std.fmt.bufPrint(&link_buf, "labelle-{s}", .{plugin_name}) catch
+    const link_name = std.mem.print(&link_buf, "labelle-{s}", .{plugin_name}) catch
         return error.NameTooLong;
     const staged = try std.fs.path.join(allocator, &.{ output_dir, "deps", link_name });
     if (cache.dirExists(staged)) return staged;
@@ -1728,7 +1728,7 @@ fn runGenericDeclarePhase(allocator: std.mem.Allocator, opts: PhaseOptions) !Gen
         const raw = row.extensions[0];
         if (raw.len > 0 and raw[0] == '.') break :blk raw;
         if (raw.len + 1 >= ext_buf.len) break :blk "";
-        break :blk std.fmt.bufPrint(&ext_buf, ".{s}", .{raw}) catch "";
+        break :blk std.mem.print(&ext_buf, ".{s}", .{raw}) catch "";
     };
 
     // Events capability gate — the rev-17 self-describing capability that
@@ -1794,7 +1794,7 @@ fn runGenericDeclarePhase(allocator: std.mem.Allocator, opts: PhaseOptions) !Gen
 fn genericProbeCacheDir(allocator: std.mem.Allocator, output_dir: []const u8, tool: []const u8) ![]const u8 {
     const output_abs = try std.Io.Dir.cwd().realPathFileAlloc(config.globalIo(), output_dir, allocator);
     defer allocator.free(output_abs);
-    const sub = try std.fmt.allocPrint(allocator, "{s}-cache", .{tool});
+    const sub = try allocator.print("{s}-cache", .{tool});
     defer allocator.free(sub);
     return std.fs.path.join(allocator, &.{ output_abs, "declare-tool", sub });
 }
@@ -2107,9 +2107,9 @@ fn renderForTest(components: []const DeclaredComponent) ![]u8 {
 /// or AstGen-level compile error — the same gate `main_template.zig` uses
 /// (imports stay unresolved, so no engine/core checkout is needed).
 fn expectAstGenOk(src: []const u8) !void {
-    const src_z = try testing.allocator.dupeZ(u8, src);
+    const src_z = try testing.allocator.dupeSentinel(u8, src, 0);
     defer testing.allocator.free(src_z);
-    var ast = try std.zig.Ast.parse(testing.allocator, src_z, .zig);
+    var ast = try std.zig.Ast.parse(testing.allocator, src_z, .{});
     defer ast.deinit(testing.allocator);
     if (ast.errors.len != 0) {
         std.debug.print("expectAstGenOk: {d} parse error(s)\n", .{ast.errors.len});
@@ -2193,7 +2193,7 @@ test "declareToolPaths: a RELATIVE output dir absolutizes against OUR cwd (never
     // `testing.tmpDir` always creates `.zig-cache/tmp/<sub>` under the
     // test cwd — its cwd-RELATIVE spelling is exactly the shape that broke.
     var rel_buf: [64]u8 = undefined;
-    const rel = try std.fmt.bufPrint(&rel_buf, ".zig-cache/tmp/{s}", .{&tmp.sub_path});
+    const rel = try std.mem.print(&rel_buf, ".zig-cache/tmp/{s}", .{&tmp.sub_path});
 
     const paths = try declareToolPaths(testing.allocator, rel, declareRunner("lua").?);
     defer paths.deinit(testing.allocator);
@@ -2257,10 +2257,10 @@ test "checkCollisions: game components, packs, and the VideoComponent built-in a
     // this loop buffer-free like the event check's; unlike there, the old
     // component buffer could never actually overflow — both operands are
     // 128-capped transforms — so this locks equivalence, not a bug fix).
-    const long_pack = "p" ** 100;
-    const long_stem = "e" ** 120; // pathToPascal → "E" + "e"*119, under its 128 cap
+    const long_pack = &@as([100]u8, @splat('p'));
+    const long_stem = &@as([120]u8, @splat('e')); // pathToPascal → "E" + "e"*119, under its 128 cap
     const long_packish = [_]DeclaredComponent{
-        .{ .name = long_pack ++ "__E" ++ ("e" ** 119), .persist = .persistent, .fields = &.{} },
+        .{ .name = long_pack ++ "__E" ++ (&@as([119]u8, @splat('e'))), .persist = .persistent, .fields = &.{} },
     };
     const long_pack_scan = scan.PackScan{
         .name = long_pack,
@@ -2605,8 +2605,8 @@ test "checkEventCollisions: game events (variant = file basename) and pack event
     // silently SKIPPING the collision (PR #618 review; reachable because
     // the event variant is an unbounded slice of the stem). The slice-wise
     // compare has no length ceiling, so the gate still fires.
-    const long_pack = "p" ** 100;
-    const long_stem = "e" ** 200;
+    const long_pack = &@as([100]u8, @splat('p'));
+    const long_stem = &@as([200]u8, @splat('e'));
     const long_declared = [_]DeclaredEvent{
         .{ .name = long_pack ++ "__" ++ long_stem, .fields = &.{} },
     };
@@ -2624,7 +2624,7 @@ test "checkEventCollisions: game events (variant = file basename) and pack event
     // Same-length near miss (last byte differs) passes — the slice logic
     // matches exactly, it doesn't over-match on the pack prefix.
     const long_near_miss = [_]DeclaredEvent{
-        .{ .name = long_pack ++ "__" ++ ("e" ** 199) ++ "x", .fields = &.{} },
+        .{ .name = long_pack ++ "__" ++ (&@as([199]u8, @splat('e'))) ++ "x", .fields = &.{} },
     };
     try checkEventCollisions(&long_near_miss, &.{}, &.{long_pack_scan});
 }
@@ -2888,7 +2888,7 @@ fn writeFakeDeclareTool(
         var f = try tmp.dir.createFile(tio, "fake-declare.sh", .{});
         defer f.close(tio);
         var buf: [2048]u8 = undefined;
-        const body = try std.fmt.bufPrint(&buf, "#!/bin/sh\nprintf '%s' '{s}'\n", .{schema_json});
+        const body = try std.mem.print(&buf, "#!/bin/sh\nprintf '%s' '{s}'\n", .{schema_json});
         try f.writeStreamingAll(tio, body);
         try f.setPermissions(tio, .executable_file);
     }
@@ -2901,7 +2901,7 @@ fn writeFakeDeclareTool(
 }
 
 test "runPhase: events-dir files that declare NO events are a pointed error (fake tool, components-only schema)" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const allocator = testing.allocator;
     const tio = testing.io;
     var tmp = testing.tmpDir(.{});
@@ -2942,7 +2942,7 @@ test "runPhase: the generic .languages path declares for rust (staged manifest r
     // manifest load → row + `.declare` capability → tool (the override seam
     // stands in for `zig build labelle-declare-rs`) → hash-and-skip → exec →
     // the SHARED finalize tail rendering scripting_components.zig.
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const allocator = testing.allocator;
     const tio = testing.io;
     var tmp = testing.tmpDir(.{});
@@ -3030,7 +3030,7 @@ test "runPhase: the #619 dispatch flip — a FROZEN-TABLE language (lua) prefers
     // (the rev-17 `--cache-dir`). The table path (`runDeclareTool`) passes no
     // cache dir and writes nothing there, so its presence pins that lua took
     // the generic branch — the flip, not the fallback.
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const allocator = testing.allocator;
     const tio = testing.io;
     var tmp = testing.tmpDir(.{});
@@ -3108,7 +3108,7 @@ test "runPhase: the generic skip cache invalidates when the declare TOOL changes
     // (override) tool between two generates with UNCHANGED inputs: run 1
     // caches schema X, run 2's tool emits schema Y, and run 2 must return Y.
     // Without the tool identity in the skip key this test returns X (stale).
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const allocator = testing.allocator;
     const tio = testing.io;
     var tmp = testing.tmpDir(.{});
@@ -3190,7 +3190,7 @@ test "runPhase: the generic skip cache invalidates when the declare TOOL changes
 }
 
 test "runPhase: declared events land in the Schema + scripting_events.zig; collisions with events/*.zig gate; stale cleanup" {
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const allocator = testing.allocator;
     const tio = testing.io;
     var tmp = testing.tmpDir(.{});

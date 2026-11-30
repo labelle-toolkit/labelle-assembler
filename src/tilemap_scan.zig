@@ -188,7 +188,7 @@ fn stderrPrint(comptime fmt: []const u8, args: anytype) void {
     const io = config.globalIo();
     const stderr = std.Io.File.stderr();
     var buf: [4096]u8 = undefined;
-    if (std.fmt.bufPrint(&buf, fmt, args)) |formatted| {
+    if (std.mem.print(&buf, fmt, args)) |formatted| {
         stderr.writeStreamingAll(io, formatted) catch {};
     } else |_| {
         stderr.writeStreamingAll(io, fmt) catch {};
@@ -199,9 +199,9 @@ fn stderrPrint(comptime fmt: []const u8, args: anytype) void {
 /// `.tmx` unless the name already carries it. Caller owns the result.
 pub fn tmxEmbedPath(allocator: std.mem.Allocator, asset_name: []const u8) ![]u8 {
     if (std.mem.endsWith(u8, asset_name, ".tmx")) {
-        return std.fmt.allocPrint(allocator, "assets/{s}", .{asset_name});
+        return allocator.print("assets/{s}", .{asset_name});
     }
-    return std.fmt.allocPrint(allocator, "assets/{s}.tmx", .{asset_name});
+    return allocator.print("assets/{s}.tmx", .{asset_name});
 }
 
 /// Resolve a tileset `image_source` (relative to its `.tmx`) into the
@@ -225,7 +225,7 @@ pub fn imageEmbedPath(
     const joined = if (base.len == 0)
         try allocator.dupe(u8, image_source)
     else
-        try std.fmt.allocPrint(allocator, "{s}/{s}", .{ base, image_source });
+        try allocator.print("{s}/{s}", .{ base, image_source });
     defer allocator.free(joined);
     // Windows `\` separators → `/` before segment normalisation, so a
     // backslash-authored source resolves to the copied asset's real path.

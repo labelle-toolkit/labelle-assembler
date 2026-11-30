@@ -154,7 +154,7 @@ pub const HookContext = struct {
     root_module: *std.Build.Module,
     root_artifact: *std.Build.Step.Compile,
     target: std.Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
+    optimize: std.lang.Optimize,
     platform: Platform,
     ios_sdk_path: ?[]const u8,
     android_target_sdk: ?u32,
@@ -185,12 +185,10 @@ pub fn libcTxt(
     crt_dir: []const u8,
 ) ![]u8 {
     return std.mem.concat(allocator, u8, &.{
-        "include_dir=",     include_dir,     "\n",
-        "sys_include_dir=", sys_include_dir, "\n",
-        "crt_dir=",         crt_dir,         "\n",
-        "msvc_lib_dir=\n",
-        "kernel32_lib_dir=\n",
-        "gcc_dir=\n",
+        "include_dir=",     include_dir,           "\n",
+        "sys_include_dir=", sys_include_dir,       "\n",
+        "crt_dir=",         crt_dir,               "\n",
+        "msvc_lib_dir=\n",  "kernel32_lib_dir=\n", "gcc_dir=\n",
     });
 }
 
@@ -216,7 +214,7 @@ fn selectGreatestValidNdk(candidates: []const NdkCandidate) ?[]const u8 {
 }
 
 fn ndkHostTag() []const u8 {
-    return switch (builtin.os.tag) {
+    return switch (builtin.target.os.tag) {
         .linux => "linux-x86_64",
         .macos => "darwin-x86_64",
         .windows => "windows-x86_64",
@@ -230,6 +228,10 @@ fn ndkHostTag() []const u8 {
 /// `std.Io.Dir.cwd().access(io, ...)` (Zig 0.16 removed the older APIs, #144).
 fn getAndroidNdkSysroot(b: *std.Build) ?[]const u8 {
     const io = b.graph.io;
+    // Reads the environment and probes the host filesystem while build.zig
+    // runs. Zig 0.17 caches the configure phase and neither is part of the
+    // cache key, so the result must not be cached.
+    b.graph.poisonCache();
     if (b.graph.environ_map.get("ANDROID_NDK_HOME")) |ndk_home| {
         const sysroot = b.pathJoin(&.{ ndk_home, "toolchains", "llvm", "prebuilt", ndkHostTag(), "sysroot" });
         if (std.Io.Dir.cwd().access(io, sysroot, .{})) |_| {
@@ -320,12 +322,12 @@ pub fn parseWasmLinkOpt(value: ?[]const u8) error{InvalidWasmLinkOpt}!WasmLinkOp
 
 /// The emcc `-O` flag: `link_opt` verbatim, or the Zig-mode mapping (Debug
 /// `-Og`, ReleaseSmall `-Oz`, ReleaseSafe/ReleaseFast `-O3`).
-pub fn emccOptArg(optimize: std.builtin.OptimizeMode, link_opt: WasmLinkOpt) []const u8 {
+pub fn emccOptArg(optimize: std.lang.Optimize, link_opt: WasmLinkOpt) []const u8 {
     return switch (link_opt) {
         .default => switch (optimize) {
-            .Debug => "-Og",
-            .ReleaseSmall => "-Oz",
-            .ReleaseSafe, .ReleaseFast => "-O3",
+            .debug => "-Og",
+            .small => "-Oz",
+            .safe, .fast => "-O3",
         },
         .O0 => "-O0",
         .O1 => "-O1",
@@ -340,12 +342,12 @@ pub fn emccOptArg(optimize: std.builtin.OptimizeMode, link_opt: WasmLinkOpt) []c
 /// `<-O> -sSAFE_HEAP=1 -sSTACK_OVERFLOW_CHECK=1`; otherwise
 /// `-sASSERTIONS=<1 ReleaseSafe | 0> <-O>` (Emscripten defaults assertions
 /// off at -O1+, so ReleaseSafe sets them explicitly).
-pub fn emccOptimizeArgs(optimize: std.builtin.OptimizeMode, link_opt: WasmLinkOpt) EmccOptimizeArgs {
+pub fn emccOptimizeArgs(optimize: std.lang.Optimize, link_opt: WasmLinkOpt) EmccOptimizeArgs {
     const o = emccOptArg(optimize, link_opt);
     return switch (optimize) {
-        .Debug => .{ .buf = .{ o, "-sSAFE_HEAP=1", "-sSTACK_OVERFLOW_CHECK=1" }, .len = 3 },
-        .ReleaseSafe => .{ .buf = .{ "-sASSERTIONS=1", o, "" }, .len = 2 },
-        .ReleaseFast, .ReleaseSmall => .{ .buf = .{ "-sASSERTIONS=0", o, "" }, .len = 2 },
+        .debug => .{ .buf = .{ o, "-sSAFE_HEAP=1", "-sSTACK_OVERFLOW_CHECK=1" }, .len = 3 },
+        .safe => .{ .buf = .{ "-sASSERTIONS=1", o, "" }, .len = 2 },
+        .fast, .small => .{ .buf = .{ "-sASSERTIONS=0", o, "" }, .len = 2 },
     };
 }
 
@@ -366,6 +368,8 @@ pub fn resolveWasmLinkOpt(b: *std.Build) WasmLinkOpt {
         "emcc link optimization, independent of -Doptimize (default: the -Doptimize mapping; O1 = fast CI/preview link). Overrides " ++ wasm_link_opt_env,
     );
     if (from_option) |v| return v;
+    // The environment is not part of Zig 0.17's configure cache key.
+    b.graph.poisonCache();
     return parseWasmLinkOpt(b.graph.environ_map.get(wasm_link_opt_env)) catch std.debug.panic(
         "{s}='{s}' is not a WASM link level; use one of default, O0, O1, O2, O3, Os, Oz",
         .{ wasm_link_opt_env, b.graph.environ_map.get(wasm_link_opt_env).? },
@@ -375,7 +379,7 @@ pub fn resolveWasmLinkOpt(b: *std.Build) WasmLinkOpt {
 /// Options for `emLinkStep` — the subset of emcc options the wasm residual sets.
 /// Uses only `std.Build`/`std.builtin` types so the hook stays provider-free.
 pub const EmLinkOptions = struct {
-    optimize: std.builtin.OptimizeMode,
+    optimize: std.lang.Optimize,
     /// emcc link optimization (`WasmLinkOpt`, labelle-bgfx#208). `default`
     /// keeps the `-Doptimize` mapping; `post_wire` resolves it.
     link_opt: WasmLinkOpt = .default,
@@ -433,10 +437,10 @@ pub fn emLinkStep(b: *std.Build, options: EmLinkOptions) *std.Build.Step.Install
     // catch only bgfx's subtree and leave siblings (e.g. the imgui bridge)
     // undefined at link. Mirrors the sokol backend's emLinkStep.
     for (options.lib_main.getCompileDependencies(false)) |dep| {
-        if (dep.kind == .lib) emcc.addArtifactArg(dep);
+        if (dep.kind == .lib) emcc.addArtifactArg2(dep, .{});
     }
     emcc.addArg("-o");
-    const out_file = emcc.addOutputFileArg(b.fmt("{s}.html", .{options.lib_main.name}));
+    const out_file = emcc.addOutputFileArg2(b.fmt("{s}.html", .{options.lib_main.name}), .{});
     const install = b.addInstallDirectory(.{
         .source_dir = out_file.dirname(),
         .install_dir = .prefix,
@@ -476,7 +480,7 @@ pub fn post_wire(b: *std.Build, ctx: HookContext) void {
             // (`build_zig.txt:883`,`:905`-`916`). The bgfx artifact's C++ TUs are
             // already NDK-wired by the backend build.zig, so — unlike sokol — no
             // `addSystemIncludePath` on the artifact here.
-            ctx.root_artifact.root_module.addLibraryPath(.{ .cwd_relative = crt_dir });
+            ctx.root_artifact.root_module.addLibraryPath(b.graph.cwdRelativePath(crt_dir));
             const libc_content = libcTxt(b.allocator, include_dir, sys_include_dir, crt_dir) catch @panic("OOM");
             const android_libc = b.addWriteFiles();
             ctx.root_artifact.setLibCFile(android_libc.add("android-libc.txt", libc_content));
@@ -555,7 +559,7 @@ test "requireAndroidSdk: present value is returned; null is a hard error (no 34 
         .root_module = undefined,
         .root_artifact = undefined,
         .target = undefined,
-        .optimize = .Debug,
+        .optimize = .debug,
         .platform = .android,
         .ios_sdk_path = null,
         .android_target_sdk = 30,
@@ -595,12 +599,12 @@ test "editor-preview exports: _main first (the flag REPLACES the default export 
 test "editor-preview exports: every editor_* contract symbol is in the list" {
     // Contract v1.1: `_editor_set_state` joins the v1.0 set (appended last).
     const contract = [_][]const u8{
-        "_editor_alloc",        "_editor_free",
-        "_editor_pause",        "_editor_step",
-        "_editor_set_scene",    "_editor_load_scene",
+        "_editor_alloc",               "_editor_free",
+        "_editor_pause",               "_editor_step",
+        "_editor_set_scene",           "_editor_load_scene",
         "_editor_set_entity_position", "_editor_pick",
-        "_editor_scene_digest", "_editor_set_camera",
-        "_editor_release_camera", "_editor_set_state",
+        "_editor_scene_digest",        "_editor_set_camera",
+        "_editor_release_camera",      "_editor_set_state",
     };
     for (contract) |sym| {
         try testing.expect(std.mem.indexOf(u8, wasm_editor_exported_functions_arg, sym) != null);
@@ -624,14 +628,14 @@ test "editor-preview defaults OFF: a pre-preview HookContext/EmLinkOptions liter
         .root_module = undefined,
         .root_artifact = undefined,
         .target = undefined,
-        .optimize = .Debug,
+        .optimize = .debug,
         .platform = .wasm,
         .ios_sdk_path = null,
         .android_target_sdk = null,
     };
     try testing.expect(!ctx.editor_preview);
     const opts: EmLinkOptions = .{
-        .optimize = .Debug,
+        .optimize = .debug,
         .lib_main = undefined,
         .lib_backend = undefined,
         .emsdk = undefined,
@@ -650,12 +654,12 @@ test "selectGreatestValidNdk: a stray dir doesn't shadow a valid older NDK" {
 }
 
 test "wasm link opt: default keeps the pre-#208 link args, in order" {
-    const Case = struct { mode: std.builtin.OptimizeMode, want: []const []const u8 };
+    const Case = struct { mode: std.lang.Optimize, want: []const []const u8 };
     const cases = [_]Case{
-        .{ .mode = .Debug, .want = &.{ "-Og", "-sSAFE_HEAP=1", "-sSTACK_OVERFLOW_CHECK=1" } },
-        .{ .mode = .ReleaseSafe, .want = &.{ "-sASSERTIONS=1", "-O3" } },
-        .{ .mode = .ReleaseFast, .want = &.{ "-sASSERTIONS=0", "-O3" } },
-        .{ .mode = .ReleaseSmall, .want = &.{ "-sASSERTIONS=0", "-Oz" } },
+        .{ .mode = .debug, .want = &.{ "-Og", "-sSAFE_HEAP=1", "-sSTACK_OVERFLOW_CHECK=1" } },
+        .{ .mode = .safe, .want = &.{ "-sASSERTIONS=1", "-O3" } },
+        .{ .mode = .fast, .want = &.{ "-sASSERTIONS=0", "-O3" } },
+        .{ .mode = .small, .want = &.{ "-sASSERTIONS=0", "-Oz" } },
     };
     for (cases) |c| {
         const got = emccOptimizeArgs(c.mode, .default);
@@ -664,9 +668,9 @@ test "wasm link opt: default keeps the pre-#208 link args, in order" {
 }
 
 test "wasm link opt: an explicit level changes only -O" {
-    try std.testing.expectEqualDeep(@as([]const []const u8, &.{ "-sASSERTIONS=1", "-O1" }), emccOptimizeArgs(.ReleaseSafe, .O1).slice());
-    try std.testing.expectEqualDeep(@as([]const []const u8, &.{ "-sASSERTIONS=0", "-O3" }), emccOptimizeArgs(.ReleaseSmall, .O3).slice());
-    try std.testing.expectEqualDeep(@as([]const []const u8, &.{ "-O1", "-sSAFE_HEAP=1", "-sSTACK_OVERFLOW_CHECK=1" }), emccOptimizeArgs(.Debug, .O1).slice());
+    try std.testing.expectEqualDeep(@as([]const []const u8, &.{ "-sASSERTIONS=1", "-O1" }), emccOptimizeArgs(.safe, .O1).slice());
+    try std.testing.expectEqualDeep(@as([]const []const u8, &.{ "-sASSERTIONS=0", "-O3" }), emccOptimizeArgs(.small, .O3).slice());
+    try std.testing.expectEqualDeep(@as([]const []const u8, &.{ "-O1", "-sSAFE_HEAP=1", "-sSTACK_OVERFLOW_CHECK=1" }), emccOptimizeArgs(.debug, .O1).slice());
 }
 
 test "wasm link opt: parse LABELLE_WASM_LINK_OPT" {

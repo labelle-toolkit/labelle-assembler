@@ -54,11 +54,11 @@ pub const BackendInfo = struct {
 pub fn lookup(allocator: std.mem.Allocator, name: []const u8) !BackendInfo {
     // Allocate incrementally with errdefer so a mid-sequence OOM doesn't leak the
     // fields already allocated (the struct never returns, so callers never `free`).
-    const subpath = try std.fmt.allocPrint(allocator, "backends/{s}", .{name});
+    const subpath = try allocator.print("backends/{s}", .{name});
     errdefer allocator.free(subpath);
-    const zon_name = try std.fmt.allocPrint(allocator, "labelle_{s}", .{name});
+    const zon_name = try allocator.print("labelle_{s}", .{name});
     errdefer allocator.free(zon_name);
-    const link_name = try std.fmt.allocPrint(allocator, "labelle-{s}", .{name});
+    const link_name = try allocator.print("labelle-{s}", .{name});
     return .{ .name = name, .subpath = subpath, .zon_name = zon_name, .link_name = link_name };
 }
 
@@ -116,9 +116,9 @@ pub fn resolveBackendPackage(
 /// adds a name here automatically, and the drift-guard test cross-checks the
 /// two sets in both directions.
 pub const builtin_names = blk: {
-    const fields = @typeInfo(config.Backend).@"enum".fields;
-    var names: [fields.len][]const u8 = undefined;
-    for (fields, 0..) |f, i| names[i] = f.name;
+    const field_names = @typeInfo(config.Backend).@"enum".field_names;
+    var names: [field_names.len][]const u8 = undefined;
+    for (field_names, 0..) |name, i| names[i] = name;
     const frozen = names;
     break :blk frozen;
 };
@@ -391,20 +391,20 @@ test "pluggability: lookup resolves a name with NO enum tag" {
 
 test "drift guard: builtin_names and config.Backend tags agree both ways" {
     // Every enum tag must be a builtin name…
-    inline for (@typeInfo(config.Backend).@"enum".fields) |f| {
-        try std.testing.expect(isBuiltin(f.name));
+    inline for (@typeInfo(config.Backend).@"enum".field_names) |f_name| {
+        try std.testing.expect(isBuiltin(f_name));
     }
     // …and every builtin name must be an enum tag.
     for (builtin_names) |name| {
         var found = false;
-        inline for (@typeInfo(config.Backend).@"enum".fields) |f| {
-            if (std.mem.eql(u8, f.name, name)) found = true;
+        inline for (@typeInfo(config.Backend).@"enum".field_names) |f_name| {
+            if (std.mem.eql(u8, f_name, name)) found = true;
         }
         try std.testing.expect(found);
     }
     // And the counts match (catches a stray addition on either side).
     try std.testing.expectEqual(
-        @typeInfo(config.Backend).@"enum".fields.len,
+        @typeInfo(config.Backend).@"enum".field_names.len,
         builtin_names.len,
     );
 }
@@ -415,11 +415,11 @@ test "lookup matches the inline convention for all 6 built-ins" {
         const info = try lookup(alloc, name);
         defer free(alloc, info);
 
-        const subpath = try std.fmt.allocPrint(alloc, "backends/{s}", .{name});
+        const subpath = try alloc.print("backends/{s}", .{name});
         defer alloc.free(subpath);
-        const zon_name = try std.fmt.allocPrint(alloc, "labelle_{s}", .{name});
+        const zon_name = try alloc.print("labelle_{s}", .{name});
         defer alloc.free(zon_name);
-        const link_name = try std.fmt.allocPrint(alloc, "labelle-{s}", .{name});
+        const link_name = try alloc.print("labelle-{s}", .{name});
         defer alloc.free(link_name);
 
         try std.testing.expectEqualStrings(subpath, info.subpath);
@@ -468,11 +468,11 @@ test "enum-as-shorthand: every built-in backend resolves to its provider package
     // resolves to the provider package (external, named by the preserved tag).
     // There are no longer any bundled backends, so `builtinProvider` has no
     // `null` arms and production codegen is fully backend-agnostic.
-    inline for (@typeInfo(config.Backend).@"enum".fields) |f| {
-        const cfg = config.ProjectConfig{ .name = "g", .backend = @field(config.Backend, f.name) };
+    inline for (@typeInfo(config.Backend).@"enum".field_names) |f_name| {
+        const cfg = config.ProjectConfig{ .name = "g", .backend = @field(config.Backend, f_name) };
         try std.testing.expect(cfg.isExternal());
         try std.testing.expect(cfg.effectiveBackendPackage() != null);
-        try std.testing.expectEqualStrings(f.name, cfg.backendName());
+        try std.testing.expectEqualStrings(f_name, cfg.backendName());
     }
 }
 
@@ -570,9 +570,9 @@ test "identity: an enum-shorthand built-in with the matching id is accepted" {
     const cfg = config.ProjectConfig{ .name = "g", .backend = .sokol };
     try validateProviderIdentity(cfg, "labelle.sokol");
     // And every built-in tag agrees with its `labelle.<tag>` shorthand.
-    inline for (@typeInfo(config.Backend).@"enum".fields) |f| {
-        const c = config.ProjectConfig{ .name = "g", .backend = @field(config.Backend, f.name) };
-        const expected = "labelle." ++ f.name;
+    inline for (@typeInfo(config.Backend).@"enum".field_names) |f_name| {
+        const c = config.ProjectConfig{ .name = "g", .backend = @field(config.Backend, f_name) };
+        const expected = "labelle." ++ f_name;
         try validateProviderIdentity(c, expected);
     }
 }

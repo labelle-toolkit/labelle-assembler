@@ -147,10 +147,10 @@ fn discoverEventsFromRoot(
     };
     defer allocator.free(src);
 
-    const src_z = try allocator.dupeZ(u8, src);
+    const src_z = try allocator.dupeSentinel(u8, src, 0);
     defer allocator.free(src_z);
 
-    var ast = try std.zig.Ast.parse(allocator, src_z, .zig);
+    var ast = try std.zig.Ast.parse(allocator, src_z, .{});
     defer ast.deinit(allocator);
 
     var name_buf: [128]u8 = undefined;

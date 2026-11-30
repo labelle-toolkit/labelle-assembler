@@ -60,7 +60,7 @@ pub fn getCacheRoot(allocator: std.mem.Allocator) ![]const u8 {
     if (envLookup(allocator, "LABELLE_HOME")) |home| return home;
 
     // Fall back to platform-appropriate home directory
-    const home_env = if (builtin.os.tag == .windows) "USERPROFILE" else "HOME";
+    const home_env = if (builtin.target.os.tag == .windows) "USERPROFILE" else "HOME";
     const home_dir = envLookup(allocator, home_env) orelse {
         // Production callers (`main.zig`) re-log this with subcommand
         // context via `@errorName(err)`; the test runner treats every
@@ -88,7 +88,7 @@ pub fn getPackagesDir(allocator: std.mem.Allocator) ![]const u8 {
 /// Uses TEMP/TMP on Windows, /tmp on Unix.
 pub fn getTempPath(allocator: std.mem.Allocator, prefix: []const u8, suffix: []const u8) ![]const u8 {
     const env = config.globalEnviron();
-    const tmp_base = if (builtin.os.tag == .windows)
+    const tmp_base = if (builtin.target.os.tag == .windows)
         env.getAlloc(allocator, "TEMP") catch
             env.getAlloc(allocator, "TMP") catch
             try allocator.dupe(u8, "C:\\Windows\\Temp")
@@ -96,5 +96,5 @@ pub fn getTempPath(allocator: std.mem.Allocator, prefix: []const u8, suffix: []c
         try allocator.dupe(u8, "/tmp");
     defer allocator.free(tmp_base);
 
-    return try std.fmt.allocPrint(allocator, "{s}" ++ std.fs.path.sep_str ++ "{s}-{s}", .{ tmp_base, prefix, suffix });
+    return try allocator.print("{s}" ++ std.fs.path.sep_str ++ "{s}-{s}", .{ tmp_base, prefix, suffix });
 }

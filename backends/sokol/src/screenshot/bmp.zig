@@ -36,7 +36,7 @@ const file_io = @import("file_io");
 /// Windows so UTF-8 screenshot paths open by their real Unicode name — libc
 /// `fopen` mangles them via the ANSI codepage (labelle-assembler#232).
 fn writeBytesViaLibc(allocator: std.mem.Allocator, path: []const u8, data: []const u8) !void {
-    const path_z = try allocator.dupeZ(u8, path);
+    const path_z = try allocator.dupeSentinel(u8, path, 0);
     defer allocator.free(path_z);
     const fp = file_io.openC(path_z, "wb") orelse return error.FileWriteFailed;
     defer _ = std.c.fclose(fp);

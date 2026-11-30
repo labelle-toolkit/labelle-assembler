@@ -152,9 +152,9 @@ pub const MANIFEST_V2_ANDROID_GOLDEN = struct {
     test "golden: v2 sokol-android build.zig is syntactically valid Zig" {
         const out = try genAndroidV2();
         defer std.testing.allocator.free(out);
-        const dup = try std.testing.allocator.dupeZ(u8, out);
+        const dup = try std.testing.allocator.dupeSentinel(u8, out, 0);
         defer std.testing.allocator.free(dup);
-        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .zig);
+        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .{});
         defer ast.deinit(std.testing.allocator);
         try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
     }
@@ -206,9 +206,9 @@ pub const PR466_FINDING1_TARGET_ALIAS = struct {
         // …and the alias that DEFINES it must now be present.
         try std.testing.expect(std.mem.indexOf(u8, out, "const target = android_target;") != null);
         // Sanity: the generated build.zig still parses.
-        const dup = try std.testing.allocator.dupeZ(u8, out);
+        const dup = try std.testing.allocator.dupeSentinel(u8, out, 0);
         defer std.testing.allocator.free(dup);
-        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .zig);
+        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .{});
         defer ast.deinit(std.testing.allocator);
         try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
     }
@@ -299,9 +299,9 @@ pub const MANIFEST_V2_IOS_GOLDEN = struct {
     test "golden: v2 sokol-ios build.zig is syntactically valid Zig" {
         const out = try genIosV2();
         defer std.testing.allocator.free(out);
-        const dup = try std.testing.allocator.dupeZ(u8, out);
+        const dup = try std.testing.allocator.dupeSentinel(u8, out, 0);
         defer std.testing.allocator.free(dup);
-        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .zig);
+        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .{});
         defer ast.deinit(std.testing.allocator);
         try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
     }
@@ -357,9 +357,9 @@ pub const MANIFEST_V2_IOS_GOLDEN = struct {
         try std.testing.expect(std.mem.indexOf(u8, out, "    const plugin_box2d_dep = b.dependency(\"labelle_box2d\", .{ .target = target, .optimize = optimize, .ios_sdk_path = @as(?[]const u8, sdk_path) });\n") != null);
         // Exactly one plugin dep carries it.
         try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, out, ".ios_sdk_path = @as(?[]const u8, sdk_path)"));
-        const dup = try std.testing.allocator.dupeZ(u8, out);
+        const dup = try std.testing.allocator.dupeSentinel(u8, out, 0);
         defer std.testing.allocator.free(dup);
-        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .zig);
+        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .{});
         defer ast.deinit(std.testing.allocator);
         try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
     }
@@ -426,9 +426,9 @@ pub const MANIFEST_V2_WASM_GOLDEN = struct {
     test "golden: v2 sokol-wasm build.zig is syntactically valid Zig" {
         const out = try genWasmV2();
         defer std.testing.allocator.free(out);
-        const dup = try std.testing.allocator.dupeZ(u8, out);
+        const dup = try std.testing.allocator.dupeSentinel(u8, out, 0);
         defer std.testing.allocator.free(dup);
-        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .zig);
+        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .{});
         defer ast.deinit(std.testing.allocator);
         try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
     }
@@ -574,9 +574,9 @@ pub const MANIFEST_V2_NULL_GOLDEN = struct {
     test "golden: v2 null build.zig is syntactically valid Zig" {
         const out = try genNullV2();
         defer std.testing.allocator.free(out);
-        const dup = try std.testing.allocator.dupeZ(u8, out);
+        const dup = try std.testing.allocator.dupeSentinel(u8, out, 0);
         defer std.testing.allocator.free(dup);
-        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .zig);
+        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .{});
         defer ast.deinit(std.testing.allocator);
         try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
     }
@@ -632,9 +632,9 @@ pub const MANIFEST_V2_WGPU_GOLDEN = struct {
     test "golden: v2 wgpu build.zig is syntactically valid Zig" {
         const out = try genWgpuV2();
         defer std.testing.allocator.free(out);
-        const dup = try std.testing.allocator.dupeZ(u8, out);
+        const dup = try std.testing.allocator.dupeSentinel(u8, out, 0);
         defer std.testing.allocator.free(dup);
-        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .zig);
+        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .{});
         defer ast.deinit(std.testing.allocator);
         try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
     }
@@ -710,9 +710,9 @@ pub const MANIFEST_V2_THIRD_PARTY_OPEN_CONFIG = struct {
         const cfg = generate.ProjectConfig{ .name = "acme-game", .ecs = .mock };
         const out = try genAcmeFoo(cfg);
         defer std.testing.allocator.free(out);
-        const dup = try std.testing.allocator.dupeZ(u8, out);
+        const dup = try std.testing.allocator.dupeSentinel(u8, out, 0);
         defer std.testing.allocator.free(dup);
-        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .zig);
+        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .{});
         defer ast.deinit(std.testing.allocator);
         try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
     }
@@ -789,9 +789,9 @@ pub const MANIFEST_V2_GENERATE_CUTOVER = struct {
         try std.testing.expect(std.mem.indexOf(u8, out, "fn unifyCoreDiamond(") != null);
         try std.testing.expect(std.mem.indexOf(u8, out, "unifyCoreDiamond(b.allocator, gfx_mod, core_mod, gfx_mod,") != null);
         // Sanity: the auto-detected v2 build.zig is syntactically valid Zig.
-        const dup = try std.testing.allocator.dupeZ(u8, out);
+        const dup = try std.testing.allocator.dupeSentinel(u8, out, 0);
         defer std.testing.allocator.free(dup);
-        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .zig);
+        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .{});
         defer ast.deinit(std.testing.allocator);
         try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
     }
@@ -1639,9 +1639,9 @@ pub const MANIFEST_V2_SDL_GOLDEN = struct {
     test "golden: v2 sdl build.zig is syntactically valid Zig" {
         const out = try genSdlV2();
         defer std.testing.allocator.free(out);
-        const dup = try std.testing.allocator.dupeZ(u8, out);
+        const dup = try std.testing.allocator.dupeSentinel(u8, out, 0);
         defer std.testing.allocator.free(dup);
-        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .zig);
+        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .{});
         defer ast.deinit(std.testing.allocator);
         try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
     }
@@ -1687,9 +1687,9 @@ pub const MANIFEST_V2_RAYLIB_DESKTOP_GOLDEN = struct {
     test "golden: v2 raylib-desktop build.zig is syntactically valid Zig" {
         const out = try genRaylibV2Desktop();
         defer std.testing.allocator.free(out);
-        const dup = try std.testing.allocator.dupeZ(u8, out);
+        const dup = try std.testing.allocator.dupeSentinel(u8, out, 0);
         defer std.testing.allocator.free(dup);
-        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .zig);
+        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .{});
         defer ast.deinit(std.testing.allocator);
         try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
     }
@@ -1757,9 +1757,9 @@ pub const MANIFEST_V2_RAYLIB_WASM_GOLDEN = struct {
     test "golden: v2 raylib-wasm build.zig is syntactically valid Zig" {
         const out = try genRaylibV2Wasm();
         defer std.testing.allocator.free(out);
-        const dup = try std.testing.allocator.dupeZ(u8, out);
+        const dup = try std.testing.allocator.dupeSentinel(u8, out, 0);
         defer std.testing.allocator.free(dup);
-        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .zig);
+        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .{});
         defer ast.deinit(std.testing.allocator);
         try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
     }
@@ -1931,9 +1931,9 @@ pub const MANIFEST_V2_BGFX_DESKTOP_GOLDEN = struct {
     test "golden: v2 bgfx-desktop build.zig is syntactically valid Zig" {
         const out = try genBgfxV2Desktop();
         defer std.testing.allocator.free(out);
-        const dup = try std.testing.allocator.dupeZ(u8, out);
+        const dup = try std.testing.allocator.dupeSentinel(u8, out, 0);
         defer std.testing.allocator.free(dup);
-        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .zig);
+        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .{});
         defer ast.deinit(std.testing.allocator);
         try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
     }
@@ -1986,9 +1986,9 @@ pub const MANIFEST_V2_BGFX_ANDROID_GOLDEN = struct {
     test "golden: v2 bgfx-android build.zig is syntactically valid Zig" {
         const out = try genBgfxV2Android();
         defer std.testing.allocator.free(out);
-        const dup = try std.testing.allocator.dupeZ(u8, out);
+        const dup = try std.testing.allocator.dupeSentinel(u8, out, 0);
         defer std.testing.allocator.free(dup);
-        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .zig);
+        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .{});
         defer ast.deinit(std.testing.allocator);
         try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
     }
@@ -2070,9 +2070,9 @@ pub const MANIFEST_V2_BGFX_WASM_GOLDEN = struct {
     test "golden: v2 bgfx-wasm build.zig is syntactically valid Zig" {
         const out = try genBgfxV2Wasm();
         defer std.testing.allocator.free(out);
-        const dup = try std.testing.allocator.dupeZ(u8, out);
+        const dup = try std.testing.allocator.dupeSentinel(u8, out, 0);
         defer std.testing.allocator.free(dup);
-        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .zig);
+        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .{});
         defer ast.deinit(std.testing.allocator);
         try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
     }
@@ -2130,9 +2130,9 @@ pub const MANIFEST_V2_BGFX_WASM_GOLDEN = struct {
         try std.testing.expect(post_wire_at < field_at);
 
         // Still syntactically valid Zig.
-        const dup = try std.testing.allocator.dupeZ(u8, out);
+        const dup = try std.testing.allocator.dupeSentinel(u8, out, 0);
         defer std.testing.allocator.free(dup);
-        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .zig);
+        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .{});
         defer ast.deinit(std.testing.allocator);
         try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
     }
@@ -2183,9 +2183,9 @@ pub const LIBS_CONSTANTS_WIRING = struct {
         try std.testing.expect(wire_at < exe_at);
 
         // Still syntactically valid Zig.
-        const dup = try std.testing.allocator.dupeZ(u8, out);
+        const dup = try std.testing.allocator.dupeSentinel(u8, out, 0);
         defer std.testing.allocator.free(dup);
-        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .zig);
+        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .{});
         defer ast.deinit(std.testing.allocator);
         try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
     }
@@ -2295,9 +2295,9 @@ pub const WINDOWS_ICON_RESOURCE = struct {
             generate.windows_icon_resource_block ++
             "    b.installArtifact(exe);\n" ++
             "}\n";
-        const src_z = try std.testing.allocator.dupeZ(u8, unit);
+        const src_z = try std.testing.allocator.dupeSentinel(u8, unit, 0);
         defer std.testing.allocator.free(src_z);
-        var ast = try std.zig.Ast.parse(std.testing.allocator, src_z, .zig);
+        var ast = try std.zig.Ast.parse(std.testing.allocator, src_z, .{});
         defer ast.deinit(std.testing.allocator);
         try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
         var zir = try std.zig.AstGen.generate(std.testing.allocator, ast);

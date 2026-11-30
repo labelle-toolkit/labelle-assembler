@@ -4,6 +4,7 @@
 //! exclusively from the v2 manifest's per-platform `.entry` (#461).
 
 const std = @import("std");
+const zon_owned = @import("../zon_owned.zig");
 const config = @import("../config.zig");
 const cache = @import("../cache.zig");
 const backend_registry = @import("../backend_registry.zig");
@@ -39,7 +40,7 @@ pub fn loadBackendTemplate(allocator: std.mem.Allocator, game_dir: []const u8, c
 
     const name = backend_manifest_name orelse return error.ExternalBackendNeedsManifest;
     const m = try manifest_v2.loadNamedManifest(allocator, cfg, game_dir, name);
-    defer std.zon.parse.free(allocator, m);
+    defer zon_owned.free(allocator, m);
     const entry = manifest_v2_splice.platformEntry(m, cfg.platform) orelse {
         std.log.warn(
             "labelle: v2 backend '{s}' declares no `.platforms.{s}` entry — the platform is unsupported by this backend.",

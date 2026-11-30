@@ -108,7 +108,7 @@ pub fn emitSidecar(
     // rename a half-written file into place (#724 review). The generation
     // token names it when there is one.
     const tmp_name = if (generation_token) |t|
-        try std.fmt.allocPrint(allocator, ROUTES_FILENAME ++ ".{s}.tmp", .{t})
+        try allocator.print(ROUTES_FILENAME ++ ".{s}.tmp", .{t})
     else
         try allocator.dupe(u8, ROUTES_FILENAME ++ ".tmp");
     defer allocator.free(tmp_name);

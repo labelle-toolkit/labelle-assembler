@@ -59,7 +59,7 @@ fn mint(aa: std.mem.Allocator) ![]const u8 {
     // and the counter was not concurrency-safe anyway (#724 review).
     var raw: [16]u8 = undefined;
     std.Io.random(config.globalIo(), &raw);
-    return std.fmt.allocPrint(aa, "{x}", .{&raw});
+    return aa.print("{x}", .{&raw});
 }
 
 /// Advance the marker and return the new token.
@@ -93,7 +93,7 @@ pub fn advance(aa: std.mem.Allocator, labelle_dir: []const u8) AdvanceError![]co
     // generates in one directory clobber each other's temp and can rename a
     // half-written file into place (#724 review). The token is already
     // unique, so it names the temp.
-    const tmp_name = std.fmt.allocPrint(aa, FILENAME ++ ".{s}.tmp", .{token}) catch return error.OutOfMemory;
+    const tmp_name = aa.print(FILENAME ++ ".{s}.tmp", .{token}) catch return error.OutOfMemory;
     defer aa.free(tmp_name);
     {
         const file = dir.createFile(io, tmp_name, .{}) catch return error.GenerationMarkerUnwritable;

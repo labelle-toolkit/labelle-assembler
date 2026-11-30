@@ -96,7 +96,7 @@ pub fn runPhase(
         const pfiles = try listYaml(arena, io, &pdir);
         for (pfiles) |name| {
             const stem = name[0 .. name.len - ".yaml".len];
-            const display = try std.fmt.allocPrint(arena, "packs/{s}/constants/{s}", .{ pk.name, name });
+            const display = try arena.print("packs/{s}/constants/{s}", .{ pk.name, name });
             if (!isIdentifier(stem)) {
                 std.debug.print("{s}: filename must be a Zig identifier (it becomes part of the C namespace)\n", .{display});
                 had_error = true;
@@ -118,7 +118,7 @@ pub fn runPhase(
                 .root => |root| {
                     var pfx_buf: [128]u8 = undefined;
                     const pfx = sanitizePackIdent(pk.name, &pfx_buf);
-                    const ns = try std.fmt.allocPrint(arena, "{s}__{s}", .{ pfx, stem });
+                    const ns = try arena.print("{s}__{s}", .{ pfx, stem });
                     // Composite collisions are possible with valid inputs:
                     // pack `a` + file `b__c.yaml` and pack `a__b` + file
                     // `c.yaml` both compose `a__b__c`. Two declarations of one
@@ -160,7 +160,7 @@ pub fn runPhase(
 
     for (game_files) |name| {
         const stem = name[0 .. name.len - ".yaml".len];
-        const display = try std.fmt.allocPrint(arena, "constants/{s}", .{name});
+        const display = try arena.print("constants/{s}", .{name});
         if (!isIdentifier(stem)) {
             std.debug.print("{s}: filename must be a Zig identifier (it becomes the C.{s} namespace)\n", .{ display, stem });
             had_error = true;
@@ -295,7 +295,7 @@ fn mergeOverride(
         const path = if (prefix.len == 0)
             oe.key
         else
-            try std.fmt.allocPrint(arena, "{s}.{s}", .{ prefix, oe.key });
+            try arena.print("{s}.{s}", .{ prefix, oe.key });
 
         const be = findEntry(base, oe.key) orelse {
             std.debug.print("{s}:{d}: '{s}' overrides nothing -- the pack does not define it. A typo here, or a key the pack renamed, would otherwise silently keep the pack's value\n", .{ display, oe.line, path });
@@ -356,7 +356,7 @@ fn collectKeywordLints(
         const path = if (prefix.len == 0)
             e.key
         else
-            try std.fmt.allocPrint(arena, "{s}.{s}", .{ prefix, e.key });
+            try arena.print("{s}.{s}", .{ prefix, e.key });
         if (zig_keywords.isKeyword(e.key)) {
             try out.append(arena, .{ .path = path, .seg = e.key, .line = e.line });
         }
@@ -379,7 +379,7 @@ fn warnKeywordKeys(arena: Allocator, display: []const u8, ns: []const u8, tree: 
     var lints: std.ArrayList(KeywordLint) = .empty;
     try collectKeywordLints(arena, &lints, "", tree);
     for (lints.items) |l| {
-        const full = try std.fmt.allocPrint(arena, "{s}.{s}", .{ ns, l.path });
+        const full = try arena.print("{s}.{s}", .{ ns, l.path });
         std.debug.print("warning: {s}:{d}: key '{s}' is a Zig keyword, so call sites read C.{s} -- consider renaming it to '{s}_'\n", .{ display, l.line, l.path, try zig_keywords.quoteDottedPath(arena, full), l.seg });
     }
 }
@@ -417,7 +417,7 @@ fn collectLeaves(
     m: *const yaml.Mapping,
 ) Allocator.Error!void {
     for (m.entries.items) |e| {
-        const path = try std.fmt.allocPrint(arena, "{s}.{s}", .{ prefix, e.key });
+        const path = try arena.print("{s}.{s}", .{ prefix, e.key });
         switch (e.node) {
             .mapping => |child| try collectLeaves(arena, leaves, file, path, child),
             .scalar => |sc| try leaves.append(arena, .{ .path = path, .file = sc.src orelse file, .line = sc.line }),
@@ -608,7 +608,7 @@ test "runPhase: no constants dir emits nothing and cleans a stale file" {
     try tmp.dir.writeFile(io, .{ .sub_path = "target/" ++ GENERATED_FILENAME, .data = "// stale\n" });
 
     var rel_buf: [96]u8 = undefined;
-    const rel = try std.fmt.bufPrint(&rel_buf, ".zig-cache/tmp/{s}", .{&tmp.sub_path});
+    const rel = try std.mem.print(&rel_buf, ".zig-cache/tmp/{s}", .{&tmp.sub_path});
     const game = try std.fs.path.join(testing.allocator, &.{ rel, "game" });
     defer testing.allocator.free(game);
     const target = try std.fs.path.join(testing.allocator, &.{ rel, "target" });
@@ -644,7 +644,7 @@ test "runPhase: files become namespaces, values stay verbatim, order is by filen
     try tmp.dir.writeFile(io, .{ .sub_path = "game/constants/notes.txt", .data = "irrelevant" });
 
     var rel_buf: [96]u8 = undefined;
-    const rel = try std.fmt.bufPrint(&rel_buf, ".zig-cache/tmp/{s}", .{&tmp.sub_path});
+    const rel = try std.mem.print(&rel_buf, ".zig-cache/tmp/{s}", .{&tmp.sub_path});
     const game = try std.fs.path.join(testing.allocator, &.{ rel, "game" });
     defer testing.allocator.free(game);
     const target = try std.fs.path.join(testing.allocator, &.{ rel, "target" });
@@ -668,9 +668,9 @@ test "runPhase: files become namespaces, values stay verbatim, order is by filen
 
     // And the generated file is real Zig with the values reachable: compile it.
     // (The ast-check is cheap and catches emitter breakage structurally.)
-    const source_z = try testing.allocator.dupeZ(u8, generated);
+    const source_z = try testing.allocator.dupeSentinel(u8, generated, 0);
     defer testing.allocator.free(source_z);
-    var ast = try std.zig.Ast.parse(testing.allocator, source_z, .zig);
+    var ast = try std.zig.Ast.parse(testing.allocator, source_z, .{});
     defer ast.deinit(testing.allocator);
     try testing.expectEqual(@as(usize, 0), ast.errors.len);
 }
@@ -685,7 +685,7 @@ test "runPhase: a bad value names the file and line and fails the phase" {
     try tmp.dir.writeFile(io, .{ .sub_path = "game/constants/flags.yaml", .data = "enabled: no\n" });
 
     var rel_buf: [96]u8 = undefined;
-    const rel = try std.fmt.bufPrint(&rel_buf, ".zig-cache/tmp/{s}", .{&tmp.sub_path});
+    const rel = try std.mem.print(&rel_buf, ".zig-cache/tmp/{s}", .{&tmp.sub_path});
     const game = try std.fs.path.join(testing.allocator, &.{ rel, "game" });
     defer testing.allocator.free(game);
     const target = try std.fs.path.join(testing.allocator, &.{ rel, "target" });
@@ -706,7 +706,7 @@ test "runPhase: a non-identifier filename is rejected" {
     try tmp.dir.writeFile(io, .{ .sub_path = "game/constants/ship-speeds.yaml", .data = "a: 1\n" });
 
     var rel_buf: [96]u8 = undefined;
-    const rel = try std.fmt.bufPrint(&rel_buf, ".zig-cache/tmp/{s}", .{&tmp.sub_path});
+    const rel = try std.mem.print(&rel_buf, ".zig-cache/tmp/{s}", .{&tmp.sub_path});
     const game = try std.fs.path.join(testing.allocator, &.{ rel, "game" });
     defer testing.allocator.free(game);
     const target = try std.fs.path.join(testing.allocator, &.{ rel, "target" });
@@ -752,7 +752,7 @@ test "a keyword key warns but still generates, @\"\"-quoted" {
     try tmp.dir.writeFile(io, .{ .sub_path = "game/constants/state.yaml", .data = "resume: 1\n" });
 
     var rel_buf: [96]u8 = undefined;
-    const rel = try std.fmt.bufPrint(&rel_buf, ".zig-cache/tmp/{s}", .{&tmp.sub_path});
+    const rel = try std.mem.print(&rel_buf, ".zig-cache/tmp/{s}", .{&tmp.sub_path});
     const game = try std.fs.path.join(testing.allocator, &.{ rel, "game" });
     defer testing.allocator.free(game);
     const target = try std.fs.path.join(testing.allocator, &.{ rel, "target" });
@@ -788,7 +788,7 @@ test "collectMarks walks the game tree and skips generated dirs" {
     });
 
     var rel_buf: [96]u8 = undefined;
-    const rel = try std.fmt.bufPrint(&rel_buf, ".zig-cache/tmp/{s}", .{&tmp.sub_path});
+    const rel = try std.mem.print(&rel_buf, ".zig-cache/tmp/{s}", .{&tmp.sub_path});
     const game = try std.fs.path.join(testing.allocator, &.{ rel, "game" });
     defer testing.allocator.free(game);
 
@@ -805,7 +805,7 @@ test "collectMarks walks the game tree and skips generated dirs" {
 
 fn tmpPaths(tmp: *std.testing.TmpDir, alloc: Allocator) !struct { game: []const u8, target: []const u8, root: []const u8 } {
     var rel_buf: [96]u8 = undefined;
-    const rel = try std.fmt.bufPrint(&rel_buf, ".zig-cache/tmp/{s}", .{&tmp.sub_path});
+    const rel = try std.mem.print(&rel_buf, ".zig-cache/tmp/{s}", .{&tmp.sub_path});
     return .{
         .game = try std.fs.path.join(alloc, &.{ rel, "game" }),
         .target = try std.fs.path.join(alloc, &.{ rel, "target" }),

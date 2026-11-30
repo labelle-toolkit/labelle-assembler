@@ -40,7 +40,7 @@ fn writeFileIn(dir: std.Io.Dir, rel: []const u8, body: []const u8) !void {
 fn sokolFixtureAbs(allocator: std.mem.Allocator) !generate.PluginDep {
     const abs = try std.Io.Dir.cwd().realPathFileAlloc(io, "backends/sokol", allocator);
     defer allocator.free(abs);
-    const repo = try std.fmt.allocPrint(allocator, "local:{s}", .{abs});
+    const repo = try allocator.print("local:{s}", .{abs});
     return .{ .name = "sokol", .repo = repo };
 }
 

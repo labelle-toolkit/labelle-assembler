@@ -325,7 +325,7 @@ const backend_without_fonts =
 /// Harness: the REAL emitted block spliced into a function, plus tests that
 /// exercise the installed vtable.
 fn harnessSource(allocator: std.mem.Allocator, block: []const u8, extra_tests: []const u8) ![]u8 {
-    return std.fmt.allocPrint(allocator,
+    return allocator.print(
         \\const std = @import("std");
         \\const engine = @import("engine.zig");
         \\const BackendGfx = @import("backend.zig");

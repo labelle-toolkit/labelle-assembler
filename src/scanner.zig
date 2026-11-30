@@ -233,7 +233,7 @@ fn copyAndScanRecursive(
                 if (std.mem.endsWith(u8, entry.name, ext)) {
                     const base_stem = entry.name[0 .. entry.name.len - ext.len];
                     const stem = if (prefix.len > 0)
-                        try std.fmt.allocPrint(allocator, "{s}/{s}", .{ prefix, base_stem })
+                        try allocator.print("{s}/{s}", .{ prefix, base_stem })
                     else
                         try allocator.dupe(u8, base_stem);
                     try names.append(allocator, stem);
@@ -251,7 +251,7 @@ fn copyAndScanRecursive(
                 const sub_dst = try std.fs.path.join(allocator, &.{ dst_path, entry.name });
                 defer allocator.free(sub_dst);
                 const sub_prefix = if (prefix.len > 0)
-                    try std.fmt.allocPrint(allocator, "{s}/{s}", .{ prefix, entry.name })
+                    try allocator.print("{s}/{s}", .{ prefix, entry.name })
                 else
                     try allocator.dupe(u8, entry.name);
                 defer allocator.free(sub_prefix);
@@ -444,7 +444,7 @@ pub fn linkDirAbs(
     // Compute the relative target from the parent of the link to the
     // source. Using a relative link lets the project directory be moved
     // without breaking (absolute paths would snap on relocation).
-    const relative_target = try std.fs.path.relative(allocator, "", null, dst_parent, src_path);
+    const relative_target = try std.fs.path.relativeAlloc(allocator, "", null, dst_parent, src_path);
     defer allocator.free(relative_target);
 
     // Inspect whatever is at dst_path. `deleteTree` handles every
@@ -621,7 +621,7 @@ fn scanRecursive(
                 if (std.mem.endsWith(u8, entry.name, ext)) {
                     const base_stem = entry.name[0 .. entry.name.len - ext.len];
                     const stem = if (prefix.len > 0)
-                        try std.fmt.allocPrint(allocator, "{s}/{s}", .{ prefix, base_stem })
+                        try allocator.print("{s}/{s}", .{ prefix, base_stem })
                     else
                         try allocator.dupe(u8, base_stem);
                     // If `append` fails between the stem allocation
@@ -641,7 +641,7 @@ fn scanRecursive(
                 const sub_src = try std.fs.path.join(allocator, &.{ src_path, entry.name });
                 defer allocator.free(sub_src);
                 const sub_prefix = if (prefix.len > 0)
-                    try std.fmt.allocPrint(allocator, "{s}/{s}", .{ prefix, entry.name })
+                    try allocator.print("{s}/{s}", .{ prefix, entry.name })
                 else
                     try allocator.dupe(u8, entry.name);
                 defer allocator.free(sub_prefix);

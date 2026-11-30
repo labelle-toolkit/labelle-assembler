@@ -169,7 +169,7 @@ const StagedTranspileProject = struct {
     /// with FORWARD slashes and no escaping, on one line of its own; the
     /// stub splits that line at its first `:` and strips the quotes.
     fn stageEmittingFakeTsc(dir: std.Io.Dir, allocator: std.mem.Allocator, emit: []const Emit) ![:0]const u8 {
-        const windows = @import("builtin").os.tag == .windows;
+        const windows = @import("builtin").target.os.tag == .windows;
         const dir_abs = try dir.realPathFileAlloc(io, ".", allocator);
         defer allocator.free(dir_abs);
 
@@ -179,7 +179,7 @@ const StagedTranspileProject = struct {
         // produced a stub that parsed as garbage and exited 49 instead of
         // emitting anything. Files sidestep quoting in both shells.
         for (emit, 0..) |e, i| {
-            const payload = try std.fmt.allocPrint(allocator, "fake-tsc.emit{d}", .{i});
+            const payload = try allocator.print("fake-tsc.emit{d}", .{i});
             defer allocator.free(payload);
             var pf = try dir.createFile(io, payload, .{});
             defer pf.close(io);
@@ -258,9 +258,9 @@ const StagedTranspileProject = struct {
     /// Write `body` as an executable named `name` (`.cmd` on Windows) and
     /// return its absolute path.
     fn stageToolScript(dir: std.Io.Dir, allocator: std.mem.Allocator, name: []const u8, body: []const u8) ![:0]const u8 {
-        const windows = @import("builtin").os.tag == .windows;
+        const windows = @import("builtin").target.os.tag == .windows;
         const script_name = if (windows)
-            try std.fmt.allocPrint(allocator, "{s}.cmd", .{name})
+            try allocator.print("{s}.cmd", .{name})
         else
             try allocator.dupe(u8, name);
         defer allocator.free(script_name);
@@ -278,7 +278,7 @@ const StagedTranspileProject = struct {
     /// `<`, `>`, `&` and `|`; batch has no `printf "%s\n" "$@"`, so the
     /// argv walk is a `shift` loop (#699).
     fn stageRecordingFakeDeclare(dir: std.Io.Dir, allocator: std.mem.Allocator, schema_json: []const u8) ![:0]const u8 {
-        const windows = @import("builtin").os.tag == .windows;
+        const windows = @import("builtin").target.os.tag == .windows;
         const dir_abs = try dir.realPathFileAlloc(io, ".", allocator);
         defer allocator.free(dir_abs);
 
@@ -324,7 +324,7 @@ const StagedTranspileProject = struct {
     /// (where the real tsc prints diagnostics), `stderr_text` to stderr,
     /// then it exits `code`.
     fn stageReportingFakeTsc(dir: std.Io.Dir, allocator: std.mem.Allocator, stdout_text: []const u8, stderr_text: []const u8, code: u8) ![:0]const u8 {
-        const windows = @import("builtin").os.tag == .windows;
+        const windows = @import("builtin").target.os.tag == .windows;
         const dir_abs = try dir.realPathFileAlloc(io, ".", allocator);
         defer allocator.free(dir_abs);
 
@@ -393,7 +393,7 @@ const poison_stderr = "poison fake tsc MUST NOT RUN\n";
 fn sokolFixtureRepoAbs(allocator: std.mem.Allocator) ![]const u8 {
     const abs = try std.Io.Dir.cwd().realPathFileAlloc(io, "backends/sokol", allocator);
     defer allocator.free(abs);
-    return std.fmt.allocPrint(allocator, "local:{s}", .{abs});
+    return allocator.print("local:{s}", .{abs});
 }
 
 /// Read the generated tsconfig's `files` array back as parsed JSON —

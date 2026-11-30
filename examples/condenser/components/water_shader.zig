@@ -21,7 +21,7 @@ pub const WaterShader = struct {
     highlight_color: [4]f32 = color(0x425F6C),
     time: f32 = 0,
     ripple_count: usize = 0,
-    ripples: [8][4]f32 = .{.{ 0, 0, 0, 0 }} ** 8,
+    ripples: [8][4]f32 = @splat(.{ 0, 0, 0, 0 }),
 
     pub fn validate(self: WaterShader) !void {
         if (self.ripple_count > self.ripples.len) return error.InvalidRippleCount;
@@ -46,11 +46,11 @@ pub const WaterShader = struct {
     /// Validate a candidate before committing so a bad edit is atomic.
     pub fn patch(self: *WaterShader, changes: anytype) !void {
         var candidate = self.*;
-        inline for (std.meta.fields(@TypeOf(changes))) |field| {
-            const value = @field(changes, field.name);
+        inline for (@typeInfo(@TypeOf(changes)).@"struct".field_names) |field_name| {
+            const value = @field(changes, field_name);
             if (@typeInfo(@TypeOf(value)) == .optional) {
-                if (value) |v| @field(candidate, field.name) = v;
-            } else @field(candidate, field.name) = value;
+                if (value) |v| @field(candidate, field_name) = v;
+            } else @field(candidate, field_name) = value;
         }
         try candidate.validate();
         candidate.expire();

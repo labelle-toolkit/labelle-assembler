@@ -101,7 +101,7 @@ test "scene_keys: raw == decoded classification for every accepted escape at eve
         for (letters) |letter| {
             var pos: usize = 0;
             while (pos <= base.len) : (pos += 1) {
-                const raw = try std.fmt.bufPrint(&raw_buf, "{s}\\{c}{s}", .{ base[0..pos], letter, base[pos..] });
+                const raw = try std.mem.print(&raw_buf, "{s}\\{c}{s}", .{ base[0..pos], letter, base[pos..] });
                 const decoded = try scene_keys.decode(raw, &dec_buf);
                 errdefer std.debug.print("raw '{s}'\n", .{raw});
                 try std.testing.expectEqual(engineClass(decoded), scene_keys.classifyRaw(raw));
@@ -228,7 +228,7 @@ test "scene_name_lint: flat entity-scope refs follow the engine's key shape (tab
     };
     for (cases) |c| {
         errdefer std.debug.print("key '{s}'\n", .{c.key});
-        const src = try std.fmt.allocPrint(arena, "{{ \"prefab\": \"p\", \"{s}\": {{ \"Inner\": 1 }} }}", .{c.key});
+        const src = try arena.print("{{ \"prefab\": \"p\", \"{s}\": {{ \"Inner\": 1 }} }}", .{c.key});
         const names = try refNames(arena, src);
         if (c.is_ref) {
             try std.testing.expectEqual(@as(usize, 1), names.len);
@@ -303,13 +303,13 @@ test "pack rewrite: which flat keys ride into the wrapper follows the engine (ta
     };
     for (cases) |c| {
         errdefer std.debug.print("key '{s}'\n", .{c.key});
-        const src = try std.fmt.allocPrint(std.testing.allocator, "{{ \"prefab\": \"base\", \"Worker\": {{}}, \"{s}\": {{ \"v\": 1 }} }}", .{c.key});
+        const src = try std.testing.allocator.print("{{ \"prefab\": \"base\", \"Worker\": {{}}, \"{s}\": {{ \"v\": 1 }} }}", .{c.key});
         defer std.testing.allocator.free(src);
         const out = try rewrite(src);
         defer std.testing.allocator.free(out);
-        const moved = try std.fmt.allocPrint(std.testing.allocator, "{{ \"prefab\": \"base\", \"overrides\": {{ \"citizens__Worker\": {{}}, \"{s}\": {{ \"v\": 1 }} }} }}", .{c.key});
+        const moved = try std.testing.allocator.print("{{ \"prefab\": \"base\", \"overrides\": {{ \"citizens__Worker\": {{}}, \"{s}\": {{ \"v\": 1 }} }} }}", .{c.key});
         defer std.testing.allocator.free(moved);
-        const stayed = try std.fmt.allocPrint(std.testing.allocator, "{{ \"prefab\": \"base\", \"overrides\": {{ \"citizens__Worker\": {{}} }}, \"{s}\": {{ \"v\": 1 }} }}", .{c.key});
+        const stayed = try std.testing.allocator.print("{{ \"prefab\": \"base\", \"overrides\": {{ \"citizens__Worker\": {{}} }}, \"{s}\": {{ \"v\": 1 }} }}", .{c.key});
         defer std.testing.allocator.free(stayed);
         try expectSameShape(if (c.moves) moved else stayed, out);
     }

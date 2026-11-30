@@ -208,7 +208,7 @@ pub const ScriptScanner = struct {
                     self.allocator.free(dir_states);
                 };
 
-                const subdir_path = try std.fmt.allocPrint(self.allocator, "{s}/{s}", .{ scripts_dir, entry.name });
+                const subdir_path = try self.allocator.print("{s}/{s}", .{ scripts_dir, entry.name });
                 defer self.allocator.free(subdir_path);
 
                 // Reserve capacity for both shared-list appends *before*
@@ -280,7 +280,7 @@ pub const ScriptScanner = struct {
         // Generated code imports scripts via `@import("scripts/<rel_path>")`,
         // so plugin entries need a rel_path prefixed with `.plugin_<name>/`
         // — matching the on-disk layout root.zig laid down.
-        const rel_prefix = try std.fmt.allocPrint(self.allocator, ".plugin_{s}", .{plugin_name});
+        const rel_prefix = try self.allocator.print(".plugin_{s}", .{plugin_name});
         // rel_prefix is borrowed into per-entry rel_paths via allocPrint
         // below, not referenced directly — so free it at the end of the scan.
         defer self.allocator.free(rel_prefix);
@@ -293,7 +293,7 @@ pub const ScriptScanner = struct {
                 // Free `name_copy` if either the rel_path build or the
                 // entry append below OOMs (issue #75).
                 errdefer self.allocator.free(name_copy);
-                const rel_path = try std.fmt.allocPrint(self.allocator, "{s}/{s}", .{ rel_prefix, entry.name });
+                const rel_path = try self.allocator.print("{s}/{s}", .{ rel_prefix, entry.name });
                 errdefer self.allocator.free(rel_path);
                 try self.addEntryWithPath(name_copy, null, &.{}, rel_path);
             } else if (entry.kind == .directory) {
@@ -307,7 +307,7 @@ pub const ScriptScanner = struct {
                     self.allocator.free(dir_states);
                 };
 
-                const subdir_path = try std.fmt.allocPrint(self.allocator, "{s}/{s}", .{ plugin_scripts_dir, entry.name });
+                const subdir_path = try self.allocator.print("{s}/{s}", .{ plugin_scripts_dir, entry.name });
                 defer self.allocator.free(subdir_path);
 
                 // Reserve before duping `subdir_name` so the two shared-
@@ -323,7 +323,7 @@ pub const ScriptScanner = struct {
                 transferred = true;
                 // The relative-path prefix threads through recursion so
                 // nested plugin dirs end up with `.plugin_<name>/<state>/...`.
-                const rel_prefix_with_state = try std.fmt.allocPrint(self.allocator, "{s}/{s}", .{ rel_prefix, entry.name });
+                const rel_prefix_with_state = try self.allocator.print("{s}/{s}", .{ rel_prefix, entry.name });
                 defer self.allocator.free(rel_prefix_with_state);
                 try self.scanZigFilesRecursive(subdir_path, subdir_name, dir_states, rel_prefix_with_state);
             }
@@ -390,7 +390,7 @@ pub const ScriptScanner = struct {
             if (entry.kind == .file and std.mem.endsWith(u8, entry.name, ".zig")) {
                 const name_copy = try self.allocator.dupe(u8, entry.name);
                 errdefer self.allocator.free(name_copy);
-                const rel_path = try std.fmt.allocPrint(self.allocator, "{s}/{s}", .{ import_prefix, entry.name });
+                const rel_path = try self.allocator.print("{s}/{s}", .{ import_prefix, entry.name });
                 errdefer self.allocator.free(rel_path);
                 try self.addEntryWithPath(name_copy, null, &.{}, rel_path);
             } else if (entry.kind == .directory) {
@@ -402,7 +402,7 @@ pub const ScriptScanner = struct {
                     self.allocator.free(dir_states);
                 };
 
-                const subdir_path = try std.fmt.allocPrint(self.allocator, "{s}/{s}", .{ pack_scripts_dir, entry.name });
+                const subdir_path = try self.allocator.print("{s}/{s}", .{ pack_scripts_dir, entry.name });
                 defer self.allocator.free(subdir_path);
 
                 try self.shared_subdirs.ensureUnusedCapacity(self.allocator, 1);
@@ -416,7 +416,7 @@ pub const ScriptScanner = struct {
                 // Thread the target-relative rel prefix through recursion so
                 // nested organizational dirs end up as
                 // `packs/<name>/scripts/<state>/<sub>/...`.
-                const rel_prefix_with_state = try std.fmt.allocPrint(self.allocator, "{s}/{s}", .{ import_prefix, entry.name });
+                const rel_prefix_with_state = try self.allocator.print("{s}/{s}", .{ import_prefix, entry.name });
                 defer self.allocator.free(rel_prefix_with_state);
                 try self.scanZigFilesRecursive(subdir_path, subdir_name, dir_states, rel_prefix_with_state);
             }
@@ -508,7 +508,7 @@ pub const ScriptScanner = struct {
                 // Free `name_copy` if the rel_path build or the entry
                 // append below OOMs (issue #75).
                 errdefer self.allocator.free(name_copy);
-                const rel_path = try std.fmt.allocPrint(self.allocator, "{s}/{s}", .{ rel_prefix, entry.name });
+                const rel_path = try self.allocator.print("{s}/{s}", .{ rel_prefix, entry.name });
                 errdefer self.allocator.free(rel_path);
                 try self.addEntryWithPath(name_copy, state_dir_name, states, rel_path);
             } else if (entry.kind == .directory) {
@@ -517,9 +517,9 @@ pub const ScriptScanner = struct {
                 // tree, not this project's (#692).
                 if (scanner.isRepoRoot(dir, entry.name)) continue;
 
-                const sub_path = try std.fmt.allocPrint(self.allocator, "{s}/{s}", .{ dir_path, entry.name });
+                const sub_path = try self.allocator.print("{s}/{s}", .{ dir_path, entry.name });
                 defer self.allocator.free(sub_path);
-                const sub_rel = try std.fmt.allocPrint(self.allocator, "{s}/{s}", .{ rel_prefix, entry.name });
+                const sub_rel = try self.allocator.print("{s}/{s}", .{ rel_prefix, entry.name });
                 defer self.allocator.free(sub_rel);
                 try self.scanZigFilesRecursive(sub_path, state_dir_name, states, sub_rel);
             }

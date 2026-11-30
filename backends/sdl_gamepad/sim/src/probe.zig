@@ -86,7 +86,7 @@ pub fn main() void {
     std.debug.print("\nwatching live state for ~14s...\n", .{});
 
     var prev_btns: u16 = 0;
-    var prev_axis = [_]i16{0} ** axis_names.len;
+    var prev_axis = @as([axis_names.len]i16, @splat(0));
     var t: u32 = 0;
     while (t < 140) : (t += 1) {
         SDL_GameControllerUpdate();

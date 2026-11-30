@@ -24,7 +24,7 @@ const config = @import("../../config.zig");
 /// printed verbatim on bufPrint overflow so the user still sees *something*.
 fn stderrPrint(comptime fmt: []const u8, args: anytype) void {
     var buf: [4096]u8 = undefined;
-    const msg = std.fmt.bufPrint(&buf, fmt, args) catch fmt;
+    const msg = std.mem.print(&buf, fmt, args) catch fmt;
     std.Io.File.stderr().writeStreamingAll(config.globalIo(), msg) catch {};
 }
 /// Sanitize a plugin name (e.g. `labelle-box2d`) into a Zig identifier

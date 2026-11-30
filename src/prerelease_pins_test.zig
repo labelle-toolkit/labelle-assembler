@@ -31,7 +31,7 @@ test "parsePin: table — suffixed semver judged as MAJOR.MINOR.PATCH (#783)" {
         // Mechanism: the suffix is dropped, not merely ignored by `order`.
         try testing.expect(v.pre == null and v.build == null);
         var buf: [32]u8 = undefined;
-        try testing.expectEqualStrings(c.want, try std.fmt.bufPrint(&buf, "{d}.{d}.{d}", .{ v.major, v.minor, v.patch }));
+        try testing.expectEqualStrings(c.want, try std.mem.print(&buf, "{d}.{d}.{d}", .{ v.major, v.minor, v.patch }));
     }
     try testing.expect(try config.pinAtLeast("2.1.0-rc.1", "2.1.0"));
     try testing.expect(!try config.pinAtLeast("2.0.0+ci.5", "2.1.0"));
@@ -74,12 +74,15 @@ test "trio floor: suffixed subject and requirement are compared as their release
 }
 
 test "material gates: a suffixed official bgfx pin picks the toolchain and floor of its release (#783)" {
-    try testing.expectEqual(schema.toolchain_api142, material_pipeline.toolchain(bgfxCfg("0.23.0-rc.1", "2.1.0")));
+    // 0.23.0-rc.1 is judged as 0.23.0: bgfx API 142, no shaderc for it.
+    try testing.expectEqualStrings("0.23.0-rc.1", (try material_pipeline.toolchainViolation(bgfxCfg("0.23.0-rc.1", "2.1.0"))).?);
+    try testing.expect((try material_pipeline.toolchainViolation(bgfxCfg("0.24.0+b.1", "2.1.0"))) == null);
     try testing.expectEqual(schema.toolchain_api161, material_pipeline.toolchain(bgfxCfg("0.24.0+b.1", "2.1.0")));
     const v = (try material_pipeline.contractViolation(bgfxCfg("0.20.0-rc.1", "2.1.0"))).?;
     try testing.expectEqualStrings("labelle-bgfx", v.what);
     try testing.expectEqualStrings("0.20.0-rc.1", v.pinned);
-    // Control: a branch pin still falls back to the newest toolchain.
+    // Control: a branch pin is never judged.
+    try testing.expect((try material_pipeline.toolchainViolation(bgfxCfg("main", "2.1.0"))) == null);
     try testing.expectEqual(schema.toolchain_api161, material_pipeline.toolchain(bgfxCfg("main", "2.1.0")));
 }
 
@@ -114,7 +117,7 @@ test "upgrade backend: isStrictSemver / isRelease, and every builtinProvider def
     try testing.expect(!config.isTagVersion("1_0.2.3-rc.1"));
     try testing.expect(upgrade_backend.isRelease("1.2.3"));
     for ([_][]const u8{ "1.2.3-rc.1", "1.2.3+b.5", "1.2", "1.2.3.4" }) |v| try testing.expect(!upgrade_backend.isRelease(v));
-    inline for (@typeInfo(config.Backend).@"enum".fields) |f| {
-        try testing.expect(upgrade_backend.isRelease(config.ProjectConfig.builtinProvider(@enumFromInt(f.value)).?.version));
+    inline for (@typeInfo(config.Backend).@"enum".field_values) |f_value| {
+        try testing.expect(upgrade_backend.isRelease(config.ProjectConfig.builtinProvider(@fromBackingInt(f_value)).?.version));
     }
 }

@@ -2,11 +2,11 @@
     .fingerprint = 0x22c4445cd4528a3,
     .name = .labelle_zig_ecs,
     .version = "0.1.0",
-    .minimum_zig_version = "0.15.2",
+    .minimum_zig_version = "0.17.1",
     .dependencies = .{
         .zig_ecs = .{
-            .url = "git+https://github.com/prime31/zig-ecs#dcfaddf1011f4a543127e67df89c314d98387d8f",
-            .hash = "entt-1.0.0-qJPtbL7vAgBQJsEfw-QB-C5WSHXZ7dStpwj6cGwfDCc0",
+            .url = "git+https://github.com/prime31/zig-ecs#b8defed8f4837fad1426b9421ea67a12c6d03407",
+            .hash = "entt-1.0.0-qJPtbL7tAgBqs43my0PgJ5rmLaZNaYd7qN5M7QIf7rVs",
         },
     },
     .paths = .{

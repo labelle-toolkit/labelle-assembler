@@ -18,9 +18,9 @@ pub fn check(a: std.mem.Allocator, game: []const []const u8, packs: []const scan
     for (game) |stem| try insert(a, &seen, idents.pathToPascal(stem, &buf), stem);
     var prefix: [128]u8 = undefined;
     for (packs) |pack| for (pack.component_names) |stem| {
-        const key = try std.fmt.allocPrint(a, "{s}__{s}", .{ scan.packNamespacePrefix(pack.name, &prefix), idents.pathToPascal(stem, &buf) });
+        const key = try a.print("{s}__{s}", .{ scan.packNamespacePrefix(pack.name, &prefix), idents.pathToPascal(stem, &buf) });
         defer a.free(key);
-        const owner = try std.fmt.allocPrint(a, "pack {s}/{s}", .{ pack.name, stem });
+        const owner = try a.print("pack {s}/{s}", .{ pack.name, stem });
         defer a.free(owner);
         try insert(a, &seen, key, owner);
     };
@@ -44,13 +44,13 @@ pub const plugin_guard =
     \\    @setEvalBranchQuota(1000000);
     \\    for (plugins, 0..) |plugin, i| {
     \\        if (@hasDecl(plugin, "Components")) {
-    \\            for (@typeInfo(plugin.Components).@"struct".decls) |decl| {
+    \\            for (@typeInfo(plugin.Components).@"struct".decl_names) |decl_name| {
     \\                for (local_names) |name| {
-    \\                    if (std.mem.eql(u8, name, decl.name)) @compileError("duplicate component registration '" ++ name ++ "': game and " ++ @typeName(plugin));
+    \\                    if (std.mem.eql(u8, name, decl_name)) @compileError("duplicate component registration '" ++ name ++ "': game and " ++ @typeName(plugin));
     \\                }
     \\                for (plugins, 0..) |previous, j| {
     \\                    if (j >= i) break;
-    \\                    if (@hasDecl(previous, "Components") and @hasDecl(previous.Components, decl.name)) @compileError("duplicate component registration '" ++ decl.name ++ "': " ++ @typeName(previous) ++ " and " ++ @typeName(plugin));
+    \\                    if (@hasDecl(previous, "Components") and @hasDecl(previous.Components, decl_name)) @compileError("duplicate component registration '" ++ decl_name ++ "': " ++ @typeName(previous) ++ " and " ++ @typeName(plugin));
     \\                }
     \\            }
     \\        }

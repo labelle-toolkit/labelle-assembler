@@ -59,7 +59,7 @@ pub fn managedToolchainReady(
     const root = emsdk_env orelse return false;
     if (root.len == 0) return false;
     var buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
-    const managed_emcc = std.fmt.bufPrint(
+    const managed_emcc = std.mem.print(
         &buf,
         "{s}/upstream/emscripten/emcc",
         .{root},
@@ -86,6 +86,10 @@ pub const helper_fn =
     \\/// `...upstream/emscripten/emcc file_hash FileNotFound`.
     \\fn ensureEmsdkActivated(b: *std.Build) void {
     \\    const io = b.graph.io;
+    \\    // Reads `EMSDK` and probes the filesystem while build.zig runs. Zig
+    \\    // 0.17 caches the configure phase and neither is part of the cache
+    \\    // key, so the result must not be cached.
+    \\    b.graph.poisonCache();
     \\    // Managed toolchain (labelle cli#283): when `EMSDK` is set and its
     \\    // `upstream/emscripten/emcc` exists, the backend hook links via that
     \\    // managed emcc, so the zig-pkg emsdk need not be activated. Pass.
@@ -100,15 +104,17 @@ pub const helper_fn =
     \\    // first configure it returns null and the build runner fetches the
     \\    // package and re-runs build(); an eager entry resolves at once.
     \\    const emsdk_dep = b.lazyDependency("emsdk", .{}) orelse return;
-    \\    const root = emsdk_dep.builder.build_root.path orelse return;
-    \\    const emcc_path = b.pathJoin(&.{ root, "upstream", "emscripten", "emcc" });
-    \\    std.Io.Dir.cwd().access(io, emcc_path, .{}) catch {
+    \\    // The package root is a `Cache.Path` (a directory handle plus a sub
+    \\    // path), not a string: probe through it so the answer does not
+    \\    // depend on the directory `zig build` was started from.
+    \\    const root = emsdk_dep.builder.root;
+    \\    root.access(io, b.pathJoin(&.{ "upstream", "emscripten", "emcc" }), .{}) catch {
     \\        std.debug.print(
     \\            \\
     \\            \\[labelle] Emscripten (emsdk) is fetched but not activated — the wasm
     \\            \\build cannot find `emcc`. Download + activate the pinned toolchain once:
     \\            \\
-    \\            \\    cd "{s}" && ./emsdk install latest && ./emsdk activate latest
+    \\            \\    cd "{f}" && ./emsdk install latest && ./emsdk activate latest
     \\            \\
     \\            \\then re-run your `zig build` command. (labelle-assembler#492)
     \\            \\
@@ -141,14 +147,14 @@ test "helper_fn names the exact activation command" {
     // `emsdk install latest && emsdk activate latest` command, keyed off the
     // resolved package root, so the reader can copy-paste the fix.
     try std.testing.expect(std.mem.indexOf(u8, helper_fn, "./emsdk install latest && ./emsdk activate latest") != null);
-    try std.testing.expect(std.mem.indexOf(u8, helper_fn, "cd \"{s}\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, helper_fn, "cd \"{f}\"") != null);
 }
 
 test "helper_fn checks the emcc path the opaque error complains about" {
     // The residual failure is `.../upstream/emscripten/emcc file_hash FileNotFound`;
     // the guard must probe exactly that path so it triggers on the same condition.
     try std.testing.expect(std.mem.indexOf(u8, helper_fn, "\"upstream\", \"emscripten\", \"emcc\"") != null);
-    try std.testing.expect(std.mem.indexOf(u8, helper_fn, "std.Io.Dir.cwd().access(io, emcc_path, .{})") != null);
+    try std.testing.expect(std.mem.indexOf(u8, helper_fn, "root.access(io, b.pathJoin(&.{ \"upstream\", \"emscripten\", \"emcc\" }), .{})") != null);
 }
 
 test "helper_fn defines the fn the call site invokes" {
@@ -231,7 +237,7 @@ test "emitted #492 message is byte-identical (EMSDK-unset path unchanged)" {
         "            \\\\[labelle] Emscripten (emsdk) is fetched but not activated — the wasm\n" ++
         "            \\\\build cannot find `emcc`. Download + activate the pinned toolchain once:\n" ++
         "            \\\\\n" ++
-        "            \\\\    cd \"{s}\" && ./emsdk install latest && ./emsdk activate latest\n" ++
+        "            \\\\    cd \"{f}\" && ./emsdk install latest && ./emsdk activate latest\n" ++
         "            \\\\\n" ++
         "            \\\\then re-run your `zig build` command. (labelle-assembler#492)\n" ++
         "            \\\\\n" ++
@@ -248,9 +254,9 @@ test "emitted helper fn parses as valid Zig" {
     defer aw.deinit();
     try aw.writer.writeAll("const std = @import(\"std\");\n");
     try emitHelperFn(&aw.writer);
-    const src = try std.testing.allocator.dupeZ(u8, aw.written());
+    const src = try std.testing.allocator.dupeSentinel(u8, aw.written(), 0);
     defer std.testing.allocator.free(src);
-    var ast = try std.zig.Ast.parse(std.testing.allocator, src, .zig);
+    var ast = try std.zig.Ast.parse(std.testing.allocator, src, .{});
     defer ast.deinit(std.testing.allocator);
     try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
 }

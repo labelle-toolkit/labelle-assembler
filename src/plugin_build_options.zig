@@ -59,7 +59,7 @@ pub fn isProvided(name: []const u8) bool {
 /// type) is skipped with bracket balancing, so `?[]const u8`,
 /// `std.Build.LazyPath` or `enum { a, b }` all work.
 pub fn buildZigDeclaresOption(allocator: std.mem.Allocator, source: []const u8, option: []const u8) !bool {
-    const z = try allocator.dupeZ(u8, source);
+    const z = try allocator.dupeSentinel(u8, source, 0);
     defer allocator.free(z);
     var toks: std.ArrayList(std.zig.Token) = .empty;
     defer toks.deinit(allocator);

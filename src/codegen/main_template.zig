@@ -673,7 +673,7 @@ fn validateCameraTag(layer_name: []const u8, tag: []const u8) !void {
 
     const io = config.globalIo();
     var buf: [256]u8 = undefined;
-    const msg = std.fmt.bufPrint(
+    const msg = std.mem.print(
         &buf,
         "labelle-assembler: layer '{s}' has an invalid `.camera` tag \"{s}\" — a camera tag must be a non-empty identifier ([A-Za-z_][A-Za-z0-9_]*) of at most {d} characters.\n",
         .{ layer_name, tag, camera_tag_max_len },
@@ -764,9 +764,9 @@ fn renderLayers(layers: []const LayerDef) ![]u8 {
 /// accept. Self-contained — it does NOT resolve `@import`ed modules, so the
 /// generated arm need not have gfx's `LayerConfig.camera` field to exist yet.
 fn expectAstGenOk(src: []const u8) !void {
-    const src_z = try testing.allocator.dupeZ(u8, src);
+    const src_z = try testing.allocator.dupeSentinel(u8, src, 0);
     defer testing.allocator.free(src_z);
-    var ast = try std.zig.Ast.parse(testing.allocator, src_z, .zig);
+    var ast = try std.zig.Ast.parse(testing.allocator, src_z, .{});
     defer ast.deinit(testing.allocator);
     if (ast.errors.len != 0) {
         std.debug.print("expectAstGenOk: {d} parse error(s)\n", .{ast.errors.len});

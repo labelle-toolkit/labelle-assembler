@@ -34,7 +34,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 
-const is_windows = builtin.os.tag == .windows;
+const is_windows = builtin.target.os.tag == .windows;
 
 // Windows CRT wide-char stdio. Both are exported by MSVCRT/UCRT; `link_libc`
 // puts them on the link line. Declared here (rather than pulled from `std.c`)

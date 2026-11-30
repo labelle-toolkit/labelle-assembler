@@ -705,12 +705,12 @@ pub fn packWatchDirs(
     };
     probe.close(io);
 
-    const from_target = try std.fs.path.relative(allocator, "", null, target_dir, scripts_abs);
+    const from_target = try std.fs.path.relativeAlloc(allocator, "", null, target_dir, scripts_abs);
     errdefer allocator.free(from_target);
     for (from_target) |*ch| {
         if (ch.* == '\\') ch.* = '/';
     }
-    const from_root = try std.fs.path.relative(allocator, "", null, game_dir, scripts_abs);
+    const from_root = try std.fs.path.relativeAlloc(allocator, "", null, game_dir, scripts_abs);
     errdefer allocator.free(from_root);
     for (from_root) |*ch| {
         if (ch.* == '\\') ch.* = '/';
@@ -727,7 +727,7 @@ pub fn packWatchDirs(
 /// the match (no watch) rather than truncate into a false positive.
 pub fn packHasRegisteredScript(scripts: []const EmbedScript, pack_name: []const u8) bool {
     var buf: [128]u8 = undefined;
-    const prefix = std.fmt.bufPrint(&buf, "packs/{s}/", .{pack_name}) catch return false;
+    const prefix = std.mem.print(&buf, "packs/{s}/", .{pack_name}) catch return false;
     for (scripts) |sc| {
         if (std.mem.startsWith(u8, sc.file, prefix)) return true;
     }
@@ -850,7 +850,7 @@ pub fn emitHotReloadWatch(w: anytype, splice: ScriptingSplice) !void {
         );
     }
     try w.writeAll(
-        "    if (comptime (@import(\"builtin\").mode == .Debug and @hasDecl(scripting, \"hot_reload\"))) hot_reload: {\n" ++
+        "    if (comptime (@import(\"builtin\").mode == .debug and @hasDecl(scripting, \"hot_reload\"))) hot_reload: {\n" ++
             "        const HotReloadIo = struct {\n" ++
             "            var threaded: std.Io.Threaded = undefined;\n" ++
             "        };\n" ++
@@ -947,7 +947,7 @@ pub fn emitHotReloadWatch(w: anytype, splice: ScriptingSplice) !void {
 /// `ScriptingSplice.deinit`).
 fn dupDotExtension(allocator: std.mem.Allocator, ext: []const u8) ![]u8 {
     if (ext.len > 0 and ext[0] == '.') return allocator.dupe(u8, ext);
-    return std.fmt.allocPrint(allocator, ".{s}", .{ext});
+    return allocator.print(".{s}", .{ext});
 }
 
 /// Build the embed splice's `resolveScriptDir` probe: the runnable embed
@@ -1014,7 +1014,7 @@ fn spliceFromRow(
                 if (row.transpile) |t| {
                     const src_ext = try dupDotExtension(allocator, authored);
                     errdefer allocator.free(src_ext);
-                    const decl = try std.fmt.allocPrint(allocator, ".d{s}", .{src_ext});
+                    const decl = try allocator.print(".d{s}", .{src_ext});
                     transpile = .{ .source_extension = src_ext, .declaration_suffix = decl };
                     break :blk try dupDotExtension(allocator, t.emits);
                 }
@@ -1467,7 +1467,7 @@ fn collectDeclEmbedsWalk(
                 const sub_prefix = if (rel_prefix.len == 0)
                     try allocator.dupe(u8, entry.name)
                 else
-                    try std.fmt.allocPrint(allocator, "{s}/{s}", .{ rel_prefix, entry.name });
+                    try allocator.print("{s}/{s}", .{ rel_prefix, entry.name });
                 defer allocator.free(sub_prefix);
                 try collectDeclEmbedsWalk(allocator, io, sub, sub_prefix, splice, transpile, decl_dir, out);
             },
@@ -1502,14 +1502,14 @@ fn collectDeclEmbedsWalk(
                 const name = if (rel_prefix.len == 0)
                     try allocator.dupe(u8, stem)
                 else
-                    try std.fmt.allocPrint(allocator, "{s}/{s}", .{ rel_prefix, stem });
+                    try allocator.print("{s}/{s}", .{ rel_prefix, stem });
                 errdefer allocator.free(name);
                 // The embedded/declared file always carries the EMBED
                 // extension (`.js` for typescript — the emitted twin).
                 const file = if (rel_prefix.len == 0)
-                    try std.fmt.allocPrint(allocator, "{s}/{s}{s}", .{ decl_dir.dirName(), stem, splice.extension })
+                    try allocator.print("{s}/{s}{s}", .{ decl_dir.dirName(), stem, splice.extension })
                 else
-                    try std.fmt.allocPrint(allocator, "{s}/{s}/{s}{s}", .{ decl_dir.dirName(), rel_prefix, stem, splice.extension });
+                    try allocator.print("{s}/{s}/{s}{s}", .{ decl_dir.dirName(), rel_prefix, stem, splice.extension });
                 errdefer allocator.free(file);
                 try out.append(allocator, .{ .name = name, .file = file });
             },
@@ -1592,7 +1592,7 @@ fn embedScriptsFromStems(
     for (stems) |stem| {
         const name = try allocator.dupe(u8, stem);
         errdefer allocator.free(name);
-        const file = try std.fmt.allocPrint(allocator, "{s}/{s}{s}", .{ dir, stem, extension });
+        const file = try allocator.print("{s}/{s}{s}", .{ dir, stem, extension });
         errdefer allocator.free(file);
         out.appendAssumeCapacity(.{ .name = name, .file = file });
     }
@@ -1634,7 +1634,7 @@ fn collectOrderedTopLevelAbs(
             if (!std.mem.endsWith(u8, entry.name, splice.extension)) continue;
             const name = try allocator.dupe(u8, script_scanner.stripPrefixAndExt(entry.name, splice.extension));
             errdefer allocator.free(name);
-            const file = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ splice.dir, entry.name });
+            const file = try allocator.print("{s}/{s}", .{ splice.dir, entry.name });
             errdefer allocator.free(file);
             try entries.append(allocator, .{
                 .script = .{ .name = name, .file = file },
@@ -1830,7 +1830,7 @@ pub fn stageNativeSources(
 
     // The staged package — never the shared cache (module doc).
     var link_buf: [256]u8 = undefined;
-    const link_name = std.fmt.bufPrint(&link_buf, "labelle-{s}", .{splice.plugin_name}) catch
+    const link_name = std.mem.print(&link_buf, "labelle-{s}", .{splice.plugin_name}) catch
         return error.NameTooLong;
     const staged_pkg = try std.fs.path.join(allocator, &.{ output_dir, "deps", link_name });
     defer allocator.free(staged_pkg);
@@ -1898,7 +1898,7 @@ pub fn emitCsharpDevProject(
 
     // The csproj lives in the game root; the surface refs are relative to it,
     // '/'-separated (MSBuild accepts '/' on every OS — portable output).
-    const rel_raw = try std.fs.path.relative(allocator, "", null, game_dir, plugin_src_dir);
+    const rel_raw = try std.fs.path.relativeAlloc(allocator, "", null, game_dir, plugin_src_dir);
     defer allocator.free(rel_raw);
     const rel = try allocator.dupe(u8, rel_raw);
     defer allocator.free(rel);
@@ -1909,7 +1909,7 @@ pub fn emitCsharpDevProject(
     const body = try renderCsharpDevProject(allocator, rel);
     defer allocator.free(body);
 
-    const name = try std.fmt.allocPrint(allocator, "{s}.csproj", .{project_name});
+    const name = try allocator.print("{s}.csproj", .{project_name});
     defer allocator.free(name);
     const path = try std.fs.path.join(allocator, &.{ game_dir, name });
     defer allocator.free(path);
@@ -1923,7 +1923,7 @@ pub fn renderCsharpDevProject(
     allocator: std.mem.Allocator,
     plugin_src_rel: []const u8,
 ) ![]u8 {
-    return std.fmt.allocPrint(allocator,
+    return allocator.print(
         \\<Project Sdk="Microsoft.NET.Sdk">
         \\
         \\  <!--
@@ -3054,7 +3054,7 @@ test "stageNativeSources: LINKS the game dir over the placeholder — live view,
     // form (#710). Same pin as the scanner_symlink suite for embed dirs.
     var link_buf: [std.fs.max_path_bytes]u8 = undefined;
     const link_len = try fx.tmp.dir.readLink(testing.io, "out/deps/labelle-scripting/native/src/game", &link_buf);
-    if (@import("builtin").os.tag != .windows) {
+    if (@import("builtin").target.os.tag != .windows) {
         try testing.expect(!std.fs.path.isAbsolute(link_buf[0..link_len]));
     }
 
@@ -3517,7 +3517,7 @@ test "emitHotReloadWatch: capable embed splice emits the Debug-gated source-tree
     const out = aw.written();
 
     // The double comptime gate: Debug-only + @hasDecl version probe.
-    try testing.expect(std.mem.indexOf(u8, out, "if (comptime (@import(\"builtin\").mode == .Debug and @hasDecl(scripting, \"hot_reload\")))") != null);
+    try testing.expect(std.mem.indexOf(u8, out, "if (comptime (@import(\"builtin\").mode == .debug and @hasDecl(scripting, \"hot_reload\")))") != null);
     // Primary: the SOURCE tree relative to the target dir (the game's cwd
     // under `labelle run`), then the project-root-relative fallback.
     const primary = std.mem.indexOf(u8, out, "scripting.hot_reload.watchDir(hot_reload_io, std.heap.page_allocator, \"../../scripts\") catch {").?;

@@ -72,8 +72,8 @@ pub const Verdict = union(enum) {
 /// it will not compile anyway, and the compiler's own error is the useful
 /// one.
 pub fn judge(arena: std.mem.Allocator, source: []const u8) !Verdict {
-    const z = try arena.dupeZ(u8, source);
-    var tree = try Ast.parse(arena, z, .zig);
+    const z = try arena.dupeSentinel(u8, source, 0);
+    var tree = try Ast.parse(arena, z, .{});
     if (tree.errors.len != 0) return .absent;
 
     var found: std.ArrayList(Ast.full.VarDecl) = .empty;
@@ -89,10 +89,10 @@ pub fn judge(arena: std.mem.Allocator, source: []const u8) !Verdict {
     }
     const vd = found.items[0];
     const line = lineOf(tree, vd.ast.mut_token);
-    if (vd.visib_token == null) return .{ .incompatible = try std.fmt.allocPrint(arena, "the root `debug` (line {d}) is not `pub`, so std cannot read it", .{line}) };
-    if (!std.mem.eql(u8, tree.tokenSlice(vd.ast.mut_token), "const")) return .{ .incompatible = try std.fmt.allocPrint(arena, "the root `debug` (line {d}) is a `var`, not a `pub const`", .{line}) };
-    const init = vd.ast.init_node.unwrap() orelse return .{ .incompatible = try std.fmt.allocPrint(arena, "the root `debug` (line {d}) has no value", .{line}) };
-    if (!try iosValueHasSelfInfo(arena, tree, init)) return .{ .incompatible = try std.fmt.allocPrint(arena, "the root `debug` (line {d}) has no direct `pub const SelfInfo` in the value iOS selects", .{line}) };
+    if (vd.visib_token == null) return .{ .incompatible = try arena.print("the root `debug` (line {d}) is not `pub`, so std cannot read it", .{line}) };
+    if (!std.mem.eql(u8, tree.tokenSlice(vd.ast.mut_token), "const")) return .{ .incompatible = try arena.print("the root `debug` (line {d}) is a `var`, not a `pub const`", .{line}) };
+    const init = vd.ast.init_node.unwrap() orelse return .{ .incompatible = try arena.print("the root `debug` (line {d}) has no value", .{line}) };
+    if (!try iosValueHasSelfInfo(arena, tree, init)) return .{ .incompatible = try arena.print("the root `debug` (line {d}) has no direct `pub const SelfInfo` in the value iOS selects", .{line}) };
     return .provided;
 }
 
@@ -262,7 +262,7 @@ pub fn finalize(allocator: std.mem.Allocator, rendered: []const u8) ![]const u8 
 }
 
 fn printErr(arena: std.mem.Allocator, comptime fmt: []const u8, args: anytype) void {
-    const msg = std.fmt.allocPrint(arena, fmt, args) catch return;
+    const msg = arena.print(fmt, args) catch return;
     std.Io.File.stderr().writeStreamingAll(@import("../config.zig").globalIo(), msg) catch {};
 }
 
@@ -285,8 +285,8 @@ test "judge: none / provided / incompatible / duplicate" {
     // Provided: plain struct, and the conditional form with the iOS arm first.
     try testing.expectEqual(T.provided, try judgeTag("pub const debug = struct { pub const SelfInfo = void; };"));
     try testing.expectEqual(T.provided, try judgeTag("pub const debug = if (@import(\"builtin\").target.os.tag == .ios) struct {\n    pub const SelfInfo = void;\n} else struct {};"));
-    try testing.expectEqual(T.provided, try judgeTag("const builtin = @import(\"builtin\");\npub const debug = if (builtin.os.tag != .ios) struct {} else struct { pub const SelfInfo = void; };"));
-    try testing.expectEqual(T.provided, try judgeTag("pub const debug = if (.ios == @import(\"builtin\").os.tag) struct { pub const SelfInfo = void; } else struct {};"));
+    try testing.expectEqual(T.provided, try judgeTag("const builtin = @import(\"builtin\");\npub const debug = if (builtin.target.os.tag != .ios) struct {} else struct { pub const SelfInfo = void; };"));
+    try testing.expectEqual(T.provided, try judgeTag("pub const debug = if (.ios == @import(\"builtin\").target.os.tag) struct { pub const SelfInfo = void; } else struct {};"));
     // Unrecognisable condition: every branch must have it.
     try testing.expectEqual(T.provided, try judgeTag("pub const debug = if (want()) struct { pub const SelfInfo = void; } else struct { pub const SelfInfo = void; };"));
     try testing.expectEqual(T.incompatible, try judgeTag("pub const debug = if (want()) struct { pub const SelfInfo = void; } else struct {};"));
@@ -310,20 +310,20 @@ test "judge: only the build target's os.tag selects the iOS branch (#784)" {
     try testing.expectEqual(T.incompatible, try judgeTag("pub const debug = if (settings.target.os.tag == .ios) struct { pub const SelfInfo = void; } else struct {};"));
     try testing.expectEqual(T.incompatible, try judgeTag("pub const debug = if (@import(\"settings\").os.tag == .ios) struct { pub const SelfInfo = void; } else struct {};"));
     // `builtin` not bound to @import("builtin") in this file is not the target.
-    try testing.expectEqual(T.incompatible, try judgeTag("pub const debug = if (builtin.os.tag == .ios) struct { pub const SelfInfo = void; } else struct {};"));
+    try testing.expectEqual(T.incompatible, try judgeTag("pub const debug = if (builtin.target.os.tag == .ios) struct { pub const SelfInfo = void; } else struct {};"));
     try testing.expectEqual(T.incompatible, try judgeTag("const builtin = @import(\"my_builtin.zig\");\npub const debug = if (builtin.target.os.tag == .ios) struct { pub const SelfInfo = void; } else struct {};"));
     // ...but in every branch it is fine.
     try testing.expectEqual(T.provided, try judgeTag("pub const debug = if (settings.os.tag == .ios) struct { pub const SelfInfo = void; } else struct { pub const SelfInfo = void; };"));
     // The real builtin forms still select the iOS branch.
-    try testing.expectEqual(T.provided, try judgeTag("pub const debug = if (@import(\"builtin\").os.tag == .ios) struct { pub const SelfInfo = void; } else struct {};"));
+    try testing.expectEqual(T.provided, try judgeTag("pub const debug = if (@import(\"builtin\").target.os.tag == .ios) struct { pub const SelfInfo = void; } else struct {};"));
     try testing.expectEqual(T.provided, try judgeTag("const builtin = @import(\"builtin\");\npub const debug = if (builtin.target.os.tag == .ios) struct { pub const SelfInfo = void; } else struct {};"));
     try testing.expectEqual(T.provided, try judgeTag("pub const debug = if (bi.os.tag == .ios) struct { pub const SelfInfo = void; } else struct {};\nconst bi = @import(\"builtin\");"));
-    try testing.expectEqual(T.provided, try judgeTag("const @\"builtin\" = @import(\"builtin\");\npub const debug = if (builtin.os.tag == .ios) struct { pub const SelfInfo = void; } else struct {};"));
+    try testing.expectEqual(T.provided, try judgeTag("const @\"builtin\" = @import(\"builtin\");\npub const debug = if (builtin.target.os.tag == .ios) struct { pub const SelfInfo = void; } else struct {};"));
 }
 
 test "judge: a quoted builtin binding longer than 256 bytes still selects the iOS branch" {
     const T = std.meta.Tag(Verdict);
-    const long = "b" ** 300;
+    const long = &@as([300]u8, @splat('b'));
     // Bound quoted, referenced quoted; and bound bare, referenced quoted.
     try testing.expectEqual(T.provided, try judgeTag("const @\"" ++ long ++ "\" = @import(\"builtin\");\npub const debug = if (@\"" ++ long ++ "\".target.os.tag == .ios) struct { pub const SelfInfo = void; } else struct {};"));
     try testing.expectEqual(T.provided, try judgeTag("const " ++ long ++ " = @import(\"builtin\");\npub const debug = if (@\"" ++ long ++ "\".os.tag == .ios) struct { pub const SelfInfo = void; } else struct {};"));

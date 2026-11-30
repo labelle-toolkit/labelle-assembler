@@ -34,7 +34,8 @@ test {
 
 pub const MAIN_ZIG = struct {
     test "uses MockEcsBackend for mock ecs" {
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -46,7 +47,8 @@ pub const MAIN_ZIG = struct {
     }
 
     test "uses EcsAdapter for real ecs" {
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .zflecs,
@@ -58,7 +60,8 @@ pub const MAIN_ZIG = struct {
     }
 
     test "contains window dimensions" {
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .title = "My Game",
             .width = 1024,
@@ -76,7 +79,8 @@ pub const MAIN_ZIG = struct {
     }
 
     test "no gui uses StubGui" {
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -88,7 +92,8 @@ pub const MAIN_ZIG = struct {
     }
 
     test "resolved_gui wires gui_backend in main.zig" {
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -100,7 +105,8 @@ pub const MAIN_ZIG = struct {
     }
 
     test "resolved_gui with lifecycle generates init/shutdown" {
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -112,7 +118,8 @@ pub const MAIN_ZIG = struct {
     }
 
     test "resolved_gui render_interface omits init/shutdown" {
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -147,7 +154,8 @@ pub const MAIN_ZIG = struct {
     }
 
     test "sets renderer screen height" {
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .height = 768,
             .backend = .raylib,
@@ -160,7 +168,8 @@ pub const MAIN_ZIG = struct {
     }
 
     test "sdl generates loop-based main" {
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .sdl,
             .ecs = .mock,
@@ -174,7 +183,8 @@ pub const MAIN_ZIG = struct {
     test "bgfx android generates callback-driven main owning android_main" {
         h.setBgfxAndroidLifecycle();
         defer h.clearLifecycleOverrides();
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .bgfx,
             .platform = .android,
@@ -206,7 +216,8 @@ pub const MAIN_ZIG = struct {
         // registration lands in `android_main`, before `run`.
         h.setBgfxAndroidLifecycle();
         defer h.clearLifecycleOverrides();
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .bgfx,
             .platform = .android,
@@ -239,7 +250,8 @@ pub const MAIN_ZIG = struct {
         // forwards, so applyImmersiveUiThread is never referenced.
         h.setBgfxAndroidLifecycle();
         defer h.clearLifecycleOverrides();
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .bgfx,
             .platform = .android,
@@ -266,7 +278,8 @@ pub const MAIN_ZIG = struct {
     test "sokol desktop: manifest-declared lifecycle drives the sokol callback shape (#461)" {
         h.setSokolLifecycle();
         defer h.clearLifecycleOverrides();
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .sokol,
             .ecs = .mock,
@@ -285,7 +298,8 @@ pub const MAIN_ZIG = struct {
     test "bgfx android: manifest-declared lifecycle drives the bgfx-shell callback shape (#461)" {
         h.setBgfxAndroidLifecycle();
         defer h.clearLifecycleOverrides();
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .bgfx,
             .platform = .android,
@@ -303,7 +317,8 @@ pub const MAIN_ZIG = struct {
     test "sokol android registers the core Android backend seam before immersive (labelle-core#310)" {
         h.setSokolLifecycle();
         defer h.clearLifecycleOverrides();
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .sokol,
             .platform = .android,
@@ -340,7 +355,8 @@ pub const MAIN_ZIG = struct {
         // immersive call is gated on `.android.immersive_mode`.
         h.setSokolLifecycle();
         defer h.clearLifecycleOverrides();
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .sokol,
             .platform = .android,
@@ -358,7 +374,8 @@ pub const MAIN_ZIG = struct {
         // is gated to sokol + Android in `buildImmersiveEntryCode`.
         h.setSokolLifecycle();
         defer h.clearLifecycleOverrides();
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .sokol,
             .ecs = .mock,
@@ -597,7 +614,8 @@ pub const MAIN_ZIG = struct {
 
 pub const NULL_BACKEND = struct {
     test "null backend generates headless main with no sokol_app.run" {
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .null,
             .ecs = .mock,
@@ -616,7 +634,8 @@ pub const NULL_BACKEND = struct {
     }
 
     test "null backend wires LABELLE_PREVIEW env-var (control plane works)" {
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .null,
             .ecs = .mock,
@@ -634,7 +653,8 @@ pub const NULL_BACKEND = struct {
     }
 
     test "null backend does NOT emit PREVIEW_READBACK_* blocks" {
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .null,
             .ecs = .mock,
@@ -657,7 +677,8 @@ pub const NULL_BACKEND = struct {
         // generated main.zig asserts its modules satisfy labelle-core's render /
         // window / input contracts up front — a missing decl then fails with a
         // decl-naming message at this call site, not deep in engine wiring.
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend_package = .{ .name = "nullfixture", .repo = "local:../nf" },
             .ecs = .mock,
@@ -685,7 +706,8 @@ pub const NULL_BACKEND = struct {
         // covered by inspection here: we assert BOTH the `>`/provides and the
         // `<`/expects `@compileError` branches are present for every sub-surface,
         // so the failing comparison provably exists in the generated source.
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend_package = .{ .name = "nullfixture", .repo = "local:../nf" },
             .ecs = .mock,
@@ -752,7 +774,8 @@ pub const NULL_BACKEND = struct {
         // branch (cfg.backend sits at its `.raylib` default for an external
         // backend). Callback-style external backends aren't wired through codegen
         // yet — only loop-style are.
-        try std.testing.expectError(error.ExternalCallbackBackendUnsupported, generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        try std.testing.expectError(error.ExternalCallbackBackendUnsupported, generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .platform = .wasm,
             .backend_package = .{ .name = "cbexternal", .repo = "local:../cb" },
@@ -769,7 +792,8 @@ pub const NULL_BACKEND = struct {
         // main generates rather than erroring.
         h.setBgfxAndroidLifecycle();
         defer h.clearLifecycleOverrides();
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .bgfx,
             .platform = .android,
@@ -794,7 +818,8 @@ pub const NULL_BACKEND = struct {
         // init/frame/cleanup), not `error.ExternalCallbackBackendUnsupported`.
         h.setSokolLifecycle();
         defer h.clearLifecycleOverrides();
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .sokol,
             .platform = .desktop,
@@ -822,7 +847,8 @@ pub const NULL_BACKEND = struct {
         generate.main_template.lifecycle_override = h.acme_callback_lifecycle_decl;
         defer generate.main_template.lifecycle_override = null;
 
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .platform = .desktop,
             .backend_package = h.acme_callback_fixture_package,
@@ -854,7 +880,8 @@ pub const NULL_BACKEND = struct {
         generate.main_template.lifecycle_override = h.acme_callback_lifecycle_decl;
         defer generate.main_template.lifecycle_override = null;
 
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .platform = .desktop,
             .backend_package = h.acme_callback_fixture_package,
@@ -876,7 +903,8 @@ pub const NULL_BACKEND = struct {
         defer generate.main_template.loop_style_override = null;
         // lifecycle_override deliberately left at its null default.
 
-        try std.testing.expectError(error.ExternalCallbackBackendUnsupported, generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        try std.testing.expectError(error.ExternalCallbackBackendUnsupported, generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .platform = .desktop,
             .backend_package = .{ .name = "undeclaredcb", .repo = "local:../ucb" },
@@ -891,7 +919,8 @@ pub const NULL_BACKEND = struct {
         // `!isExternal()` — otherwise the `{{preview_setup}}`/`{{preview_readback}}`
         // holes (labelle-raylib's desktop template still carries them) fill EMPTY
         // and the editor preview connects but publishes no frames.
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .platform = .desktop,
@@ -912,7 +941,8 @@ pub const NULL_BACKEND = struct {
         // fail to compile. A backend whose resolved NAME is not "raylib" (here the
         // `nullfixture` package, `cfg.backend` at its `.raylib` enum default) keeps
         // the empty-readback path — same as null/sdl/bgfx/wgpu.
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .platform = .desktop,
             .backend_package = .{ .name = "nullfixture", .repo = "local:../nf" },
@@ -928,7 +958,8 @@ pub const NULL_BACKEND = struct {
         // Regression-lock: the headless main pattern must NOT appear in
         // raylib's or sokol's generated output, and each backend's
         // existing rendering wiring stays intact.
-        const raylib_main = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const raylib_main = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -945,7 +976,8 @@ pub const NULL_BACKEND = struct {
         // the loop path — its generation ran before the override is set).
         h.setSokolLifecycle();
         defer h.clearLifecycleOverrides();
-        const sokol_main = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const sokol_main = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .sokol,
             .ecs = .mock,
@@ -966,7 +998,8 @@ pub const PLUGIN_CONTROLLERS = struct {
     };
 
     test "plugins present emits PluginControllers scaffold with @hasDecl discovery" {
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -993,11 +1026,12 @@ pub const PLUGIN_CONTROLLERS = struct {
         // deinit is arity-dispatched (labelle-assembler#593): module-singleton
         // controllers declare `deinit()` (e.g. labelle-scripting's process-wide
         // VM), stateful ones keep `deinit(game)` — both must compile.
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "if (comptime @typeInfo(@TypeOf(C.deinit)).@\"fn\".params.len == 0) C.deinit() else C.deinit(game);") != null);
+        try std.testing.expect(std.mem.indexOf(u8, main_zig, "if (comptime @typeInfo(@TypeOf(C.deinit)).@\"fn\".param_types.len == 0) C.deinit() else C.deinit(game);") != null);
     }
 
     test "plugins present wires controllers into setup_code (loop backend)" {
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -1016,7 +1050,8 @@ pub const PLUGIN_CONTROLLERS = struct {
         // `drawGui` it is NOT nested in the imgui `guiBegin`/`guiEnd` pass and is
         // independent of `hasGui()` — this project has no GUI, yet the call is
         // still emitted (Spine world meshes must render without imgui).
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -1033,7 +1068,8 @@ pub const PLUGIN_CONTROLLERS = struct {
     test "plugins present wires controllers into init/cleanup (sokol callback backend)" {
         h.setSokolLifecycle();
         defer h.clearLifecycleOverrides();
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .sokol,
             .ecs = .mock,
@@ -1048,7 +1084,8 @@ pub const PLUGIN_CONTROLLERS = struct {
     }
 
     test "no plugins omits all controller scaffolding (backward-compat)" {
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -1079,7 +1116,8 @@ pub const PLUGIN_CONTROLLERS = struct {
         };
         const entries: []const generate.script_scanner.ScriptScanner.ScriptEntry = &.{plugin_script_entry};
 
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -1102,7 +1140,8 @@ pub const PLUGIN_CONTROLLERS = struct {
         // controller setup/deinit AND (later, step 3) the plugin-script block
         // order. This test pins the first invariant so a refactor can't silently
         // swap plugins around.
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -1124,7 +1163,8 @@ pub const SOKOL = struct {
     test "sets renderer screen height" {
         h.setSokolLifecycle();
         defer h.clearLifecycleOverrides();
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .height = 600,
             .backend = .sokol,
@@ -1138,7 +1178,8 @@ pub const SOKOL = struct {
     test "generates callback-style main" {
         h.setSokolLifecycle();
         defer h.clearLifecycleOverrides();
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .sokol,
             .ecs = .mock,
@@ -1153,7 +1194,8 @@ pub const SOKOL = struct {
     test "uses module-level runner var" {
         h.setSokolLifecycle();
         defer h.clearLifecycleOverrides();
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .sokol,
             .ecs = .mock,
@@ -1169,7 +1211,8 @@ pub const SOKOL = struct {
         h.setSokolLifecycle();
         defer h.clearLifecycleOverrides();
         const jsonc_scenes = &[_][]const u8{ "intro", "main_menu", "gameplay" };
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .sokol,
             .ecs = .mock,
@@ -1185,7 +1228,8 @@ pub const SOKOL = struct {
         h.setSokolLifecycle();
         defer h.clearLifecycleOverrides();
         const jsonc_scenes = &[_][]const u8{ "intro", "main_menu", "gameplay" };
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .sokol,
             .ecs = .mock,
@@ -1205,7 +1249,8 @@ pub const SOKOL = struct {
         h.setSokolLifecycle();
         defer h.clearLifecycleOverrides();
         const jsonc_scenes = &[_][]const u8{ "intro", "main_menu", "gameplay" };
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .sokol,
             .ecs = .mock,
@@ -1231,7 +1276,8 @@ pub const SOKOL = struct {
         h.setSokolLifecycle();
         defer h.clearLifecycleOverrides();
         const jsonc_scenes = &[_][]const u8{ "intro", "main_menu" };
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .sokol,
             .ecs = .mock,
@@ -1247,7 +1293,8 @@ pub const SOKOL = struct {
     test "--scene: no JSONC scenes, nothing to switch to, no hook" {
         h.setSokolLifecycle();
         defer h.clearLifecycleOverrides();
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .sokol,
             .ecs = .mock,
@@ -1285,7 +1332,8 @@ pub const SOKOL = struct {
     test "resolved_gui with lifecycle generates init in callback and shutdown in cleanup" {
         h.setSokolLifecycle();
         defer h.clearLifecycleOverrides();
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .sokol,
             .ecs = .mock,
@@ -1307,7 +1355,8 @@ pub const SOKOL = struct {
     test "wasm: no duplicate const allocator declaration in main.zig" {
         h.setSokolLifecycle();
         defer h.clearLifecycleOverrides();
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .sokol,
             .platform = .wasm,
@@ -1333,7 +1382,8 @@ pub const SOKOL = struct {
     test "desktop: initInner declares allocator from gpa" {
         h.setSokolLifecycle();
         defer h.clearLifecycleOverrides();
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .sokol,
             .platform = .desktop,
@@ -1349,7 +1399,8 @@ pub const SOKOL = struct {
 pub const EMBED_SCENES = struct {
     test "scenes are always embedded via @embedFile" {
         const jsonc_scenes = &[_][]const u8{ "intro", "gameplay" };
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -1388,7 +1439,8 @@ pub const GAME_EVENT_VARIANT_NAMES = struct {
 
     test "preserves underscores in event-file basename as variant name" {
         const event_names = &[_][]const u8{"anim_transition"};
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, events_test_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, events_test_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -1407,7 +1459,8 @@ pub const GAME_EVENT_VARIANT_NAMES = struct {
 
     test "multi-underscore basenames pass through verbatim" {
         const event_names = &[_][]const u8{ "worker_eat_start", "fight_started" };
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, events_test_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, events_test_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -1589,9 +1642,9 @@ pub const EDITOR_PREVIEW = struct {
     test "editor-preview main.zig is syntactically valid Zig" {
         const main_zig = try genBgfxWasm(true);
         defer std.testing.allocator.free(main_zig);
-        const dup = try std.testing.allocator.dupeZ(u8, main_zig);
+        const dup = try std.testing.allocator.dupeSentinel(u8, main_zig, 0);
         defer std.testing.allocator.free(dup);
-        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .zig);
+        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .{});
         defer ast.deinit(std.testing.allocator);
         try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
     }
@@ -1615,7 +1668,8 @@ pub const TILEMAP_EMBED = struct {
         generate.main_template.tilemap_registrations = &sample_regs;
         defer generate.main_template.tilemap_registrations = &.{};
 
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -1629,7 +1683,8 @@ pub const TILEMAP_EMBED = struct {
     test "no tilemap registrations → no addEmbeddedTilemapAsset call (purely additive)" {
         // Default (empty) — a tilemap-free project must be byte-identical to
         // the pre-Phase-4 output.
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -1710,9 +1765,9 @@ pub const WINDOW_ICON = struct {
     /// Zig front-end (parse → AstGen) over `src`; fails on any error. Does not
     /// resolve `@import`/`@embedFile`, so the snippet needs no engine or icon.
     fn expectAstGenOk(src: []const u8) !void {
-        const src_z = try std.testing.allocator.dupeZ(u8, src);
+        const src_z = try std.testing.allocator.dupeSentinel(u8, src, 0);
         defer std.testing.allocator.free(src_z);
-        var ast = try std.zig.Ast.parse(std.testing.allocator, src_z, .zig);
+        var ast = try std.zig.Ast.parse(std.testing.allocator, src_z, .{});
         defer ast.deinit(std.testing.allocator);
         if (ast.errors.len != 0) return error.AstGenParseError;
         var zir = try std.zig.AstGen.generate(std.testing.allocator, ast);
@@ -1801,7 +1856,6 @@ pub const WINDOW_ICON = struct {
         }
     }
 };
-
 
 pub const CURSOR_BINDING = struct {
     fn verify(source: []const u8) !void {

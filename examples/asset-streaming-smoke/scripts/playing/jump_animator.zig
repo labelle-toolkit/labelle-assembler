@@ -44,7 +44,7 @@ pub fn tick(game: anytype, state: anytype, _: anytype, dt: f32) void {
     state.timer = 0;
     state.frame = (state.frame + 1) % FRAME_COUNT;
 
-    const name = std.fmt.bufPrint(&state.name_buf, "jump_{d:0>4}.png", .{state.frame + 1}) catch return;
+    const name = std.mem.print(&state.name_buf, "jump_{d:0>4}.png", .{state.frame + 1}) catch return;
 
     var v = game.active_world.ecs_backend.view(.{ Sprite, JumpAnim }, .{});
     defer v.deinit();

@@ -17,14 +17,20 @@ pub const Descriptor = struct {
 ///
 /// It MUST come from the same bgfx API the game links: the shader container
 /// version and the GLSL dialect both changed at bgfx API 161 (labelle-bgfx
-/// v0.24.0), and each runtime rejects the other's container. So the generator
-/// picks one per project from its resolved bgfx pin
-/// (`material_pipeline.toolchain`), never a single global pin.
+/// v0.24.0), and each runtime rejects the other's container.
+///
+/// There is ONE toolchain now (`toolchain_api161`). Assemblers up to 0.127.x
+/// also carried an API 142 one (zbgfx 934372f, GLSL 120) for labelle-bgfx
+/// < 0.24.0. That zbgfx commit does not build on Zig 0.17 and has no Zig 0.17
+/// equivalent, and no labelle-bgfx below 0.24.0 builds on Zig 0.17 either, so
+/// a project that owns materials and pins such a backend is rejected at
+/// generate time (`material_pipeline.toolchainViolation`) instead of being
+/// handed a shaderc that cannot be built.
 pub const Toolchain = struct {
     url: []const u8,
     hash: []const u8,
     /// `-p` for `.glsl`. API 161's shaderc starts its GLSL profiles at 330
-    /// (and the GL renderer loads `#version 430`); API 142 took 120.
+    /// (and the GL renderer loads `#version 430`).
     glsl_profile: []const u8,
     /// The bgfx API this shaderc belongs to, as `shaderc --version` reports it
     /// (`version 1.19.<api>.`). Used to reject a `-Dshaderc`/`LABELLE_SHADERC`
@@ -52,21 +58,14 @@ test "shadercReportsApi reads the API off shaderc --version" {
     try std.testing.expect(!shadercReportsApi("version 1.19.1142.", "142"));
     try std.testing.expect(!shadercReportsApi("not a shaderc", "161"));
 }
-/// bgfx API 142: labelle-bgfx < 0.24.0. Container v11.
-pub const toolchain_api142: Toolchain = .{
-    .url = "https://github.com/labelle-toolkit/zbgfx/archive/934372f13b92e651c9e43613af6dff96d231e782.tar.gz",
-    .hash = "zbgfx-0.12.0-Sm4IxBGjywYbjOha8_dczGXQq53qynqGka3vWDhKI3pD",
-    .glsl_profile = "120",
-    .api = "142",
-};
 /// bgfx API 161: labelle-bgfx >= 0.24.0. Container v12. The same zbgfx pin
-/// as labelle-bgfx (labelle-toolkit/zbgfx#2: API 161 plus the web ASTC
-/// format-table fix, labelle-bgfx#147). The shader compiler doesn't use
-/// that table, so compiled materials are unchanged; the pin moves to keep
-/// one zbgfx commit across the toolkit.
+/// as labelle-bgfx v0.43.0 and labelle-imgui v0.16.0's bgfx bridge: zbgfx
+/// v0.13.0, the Zig 0.17 release of the API 161 line (v0.12.3's build.zig
+/// does not configure on Zig 0.17). Same bgfx sources, so compiled
+/// materials are unchanged; one zbgfx commit across the toolkit.
 pub const toolchain_api161: Toolchain = .{
-    .url = "https://github.com/labelle-toolkit/zbgfx/archive/refs/tags/v0.12.3.tar.gz",
-    .hash = "zbgfx-0.12.3-Sm4IxJtWDQcMwkbsyah3s3aOHfxmPZEUl3TZNwV9pXRU",
+    .url = "https://github.com/labelle-toolkit/zbgfx/archive/refs/tags/v0.13.0.tar.gz",
+    .hash = "zbgfx-0.13.0-Sm4IxAJXDQcDwnM2AIuhGSVZVenOKlymA3LhRLRpGa6G",
     .glsl_profile = "330",
     .api = "161",
 };
@@ -149,7 +148,7 @@ pub const UniformRegistry = struct {
     }
 
     fn message(self: *UniformRegistry, material: []const u8, name: []const u8, shape: Shape, count: u16, old: []const u8, old_shape: Shape, old_count: u16) ![]const u8 {
-        return std.fmt.allocPrint(self.allocator, "materials/{s}: uniform '{s}' is {s}[{d}], but {s}{s} declares it {s}[{d}]; bgfx uniforms are global by name (ParameterShapeMismatch)", .{ material, name, @tagName(shape), count, if (std.mem.startsWith(u8, old, "<")) "" else "materials/", old, @tagName(old_shape), old_count });
+        return self.allocator.print("materials/{s}: uniform '{s}' is {s}[{d}], but {s}{s} declares it {s}[{d}]; bgfx uniforms are global by name (ParameterShapeMismatch)", .{ material, name, @tagName(shape), count, if (std.mem.startsWith(u8, old, "<")) "" else "materials/", old, @tagName(old_shape), old_count });
     }
 
     /// Returns an owned diagnostic on conflict; caller frees it.
@@ -293,7 +292,7 @@ pub fn profile(target: Target, glsl_profile: []const u8) []const u8 {
 /// `#if BX_PLATFORM_*` in the shader (labelle-assembler#740).
 ///
 /// Names are shaderc's own spelling, read off `shaderc --help` for the pinned
-/// toolchain builds (API 142 and 161 list the same names) (android, asm.js, ios, linux, orbis, osx, windows) — note
+/// toolchain build (android, asm.js, ios, linux, orbis, osx, windows) — note
 /// Emscripten is spelled `asm.js`, not `emscripten` or `wasm`.
 ///
 /// Only the two ambiguous pairs are platform-keyed; every other
@@ -339,7 +338,7 @@ pub fn requiredTargets(project_platform: []const u8, darwin: ?bool) ?[]const Tar
 /// real target), so both report the same text.
 pub fn missingTargetsMessage(a: std.mem.Allocator, name: []const u8, project_platform: []const u8, darwin: ?bool, targets: []const Target) !?[]u8 {
     const required = requiredTargets(project_platform, darwin) orelse return null;
-    var missing: [@typeInfo(Target).@"enum".fields.len]Target = undefined;
+    var missing: [@typeInfo(Target).@"enum".field_names.len]Target = undefined;
     var n: usize = 0;
     for (required) |r| {
         if (std.mem.indexOfScalar(Target, targets, r) == null) {

@@ -93,7 +93,6 @@ fn setupFixture(allocator: std.mem.Allocator, tmp: *std.testing.TmpDir) !struct 
     return .{ .game_dir = game_dir, .target_dir = target_dir };
 }
 
-
 // ── Shared between section-split files (was inline between sections in the original) ──
 
 // Minimal stub template wired with just the {{all_scripts_block}}
@@ -133,7 +132,6 @@ const tiny_lifecycle_events =
     \\pub fn main() !void {}
     \\
 ;
-
 
 // ── RFC-PLUGIN-EVENTS phase 4 (labelle-assembler#175) ───────────────────
 //
@@ -182,8 +180,6 @@ const oncall_subgraph_flow_body =
     \\
 ;
 
-
-
 // ── RFC-PLUGIN-EVENTS phase 4: `GameHooks` receiver-tuple wiring ────
 //
 // Verifies the assembler threads flow handler structs through both
@@ -212,8 +208,6 @@ const tiny_lifecycle_hooks =
     \\// trailing — body is the embedded `lifecycle_marker.main`.
     \\
 ;
-
-
 
 // ── RFC-FLOW-VOCABULARY phase 2 (labelle-assembler#177) ─────────────────
 //
@@ -277,7 +271,8 @@ pub const FlowHandlerWiring = struct {
             },
         };
 
-        const cfg: generator.ProjectConfig = .{ .y_axis = .up,
+        const cfg: generator.ProjectConfig = .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -299,8 +294,8 @@ pub const FlowHandlerWiring = struct {
             &.{}, // scene_manifests
             &.{}, // component_names
             &.{}, // hook_names — zero engine-side hooks, so the
-                  // GameHooks tuple is ONLY the flow handler. This is
-                  // the bouncing-ball shape (no hooks/, one flow).
+            // GameHooks tuple is ONLY the flow handler. This is
+            // the bouncing-ball shape (no hooks/, one flow).
             &.{}, // event_names
             &.{}, // enum_names
             &.{}, // view_names
@@ -340,9 +335,9 @@ pub const FlowHandlerWiring = struct {
         // Sanity: the emitted Zig parses cleanly — the inline
         // `@import` inside a tuple literal is a common Zig 0.16
         // sharp-edge to keep an eye on.
-        const sentinel_src = try allocator.dupeZ(u8, main_zig);
+        const sentinel_src = try allocator.dupeSentinel(u8, main_zig, 0);
         defer allocator.free(sentinel_src);
-        var ast = try std.zig.Ast.parse(allocator, sentinel_src, .zig);
+        var ast = try std.zig.Ast.parse(allocator, sentinel_src, .{});
         defer ast.deinit(allocator);
         try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
     }
@@ -367,11 +362,12 @@ pub const FlowHandlerWiring = struct {
             .{ .name = "apple", .filename = "apple.zig", .states = &.{}, .sort_order = null, .subdir = null, .rel_path = "flows/apple.zig", .has_event_handler = true },
         };
 
-        const cfg: generator.ProjectConfig = .{ .y_axis = .up,
+        const cfg: generator.ProjectConfig = .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
-            .plugins = &.{ .{ .name = "box2d", .repo = "" } },
+            .plugins = &.{.{ .name = "box2d", .repo = "" }},
         };
 
         const main_zig = try generator.generateMainZigFromTemplate(
@@ -467,7 +463,8 @@ pub const FlowHandlerWiring = struct {
             },
         };
 
-        const cfg: generator.ProjectConfig = .{ .y_axis = .up,
+        const cfg: generator.ProjectConfig = .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -548,7 +545,8 @@ pub const FlowHandlerWiring = struct {
             },
         };
 
-        const cfg: generator.ProjectConfig = .{ .y_axis = .up,
+        const cfg: generator.ProjectConfig = .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -605,7 +603,8 @@ pub const FlowHandlerWiring = struct {
             },
         };
 
-        const cfg: generator.ProjectConfig = .{ .y_axis = .up,
+        const cfg: generator.ProjectConfig = .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,

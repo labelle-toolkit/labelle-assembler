@@ -828,7 +828,7 @@ pub fn generateAndReadBuildZig(
     try generate.generate(allocator, cfg, out_abs, ".", .{ .is_tests_target = true });
 
     // generate writes to `<output_dir>/<backendName>_<platform>/build.zig`.
-    const target_name = try std.fmt.allocPrint(allocator, "{s}_{s}", .{ cfg.backendName(), @tagName(cfg.platform) });
+    const target_name = try allocator.print("{s}_{s}", .{ cfg.backendName(), @tagName(cfg.platform) });
     defer allocator.free(target_name);
     const build_zig_rel = try std.fs.path.join(allocator, &.{ target_name, "build.zig" });
     defer allocator.free(build_zig_rel);

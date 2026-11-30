@@ -223,7 +223,7 @@ fn isSameFile(src: []const u8, dest: []const u8) bool {
 fn stageFile(allocator: std.mem.Allocator, src: []const u8, dest: []const u8) !bool {
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
-    const tmp = try std.fmt.allocPrint(allocator, "{s}.labelle-link", .{dest});
+    const tmp = try allocator.print("{s}.labelle-link", .{dest});
     defer allocator.free(tmp);
     cwd.deleteFile(io, tmp) catch {};
 
@@ -240,13 +240,13 @@ fn stageFile(allocator: std.mem.Allocator, src: []const u8, dest: []const u8) !b
 }
 
 fn hardLink(allocator: std.mem.Allocator, src: []const u8, dest: []const u8) !void {
-    if (comptime builtin.os.tag == .windows) return windowsHardLink(allocator, src, dest);
+    if (comptime builtin.target.os.tag == .windows) return windowsHardLink(allocator, src, dest);
     return std.Io.Dir.cwd().hardLink(src, std.Io.Dir.cwd(), dest, config.globalIo(), .{});
 }
 
 /// Windows hardlink via kernel32.CreateHardLinkW (NTFS, no admin needed).
 fn windowsHardLink(allocator: std.mem.Allocator, src: []const u8, dest: []const u8) !void {
-    if (comptime builtin.os.tag != .windows) unreachable;
+    if (comptime builtin.target.os.tag != .windows) unreachable;
     // Zig 0.16 removed `std.os.windows.sliceToPrefixedFileW`; convert the
     // UTF-8 paths to NUL-terminated UTF-16LE ourselves. CreateHardLinkW is a
     // Win32 (not NT) call, so a plain wide path — no `\??\` prefix.
@@ -458,10 +458,10 @@ test "syncTree: never stages zig-pkg/.labelle/.git/.zig-cache/zig-out, never swe
     var fx = try Fixture.init();
     defer fx.deinit();
     for (skip_dirs) |d| {
-        const p = try std.fmt.allocPrint(testing.allocator, "pkg/{s}/deep", .{d});
+        const p = try testing.allocator.print("pkg/{s}/deep", .{d});
         defer testing.allocator.free(p);
         try fx.tmp.dir.createDirPath(testing.io, p);
-        const f = try std.fmt.allocPrint(testing.allocator, "pkg/{s}/deep/x.txt", .{d});
+        const f = try testing.allocator.print("pkg/{s}/deep/x.txt", .{d});
         defer testing.allocator.free(f);
         try fx.tmp.dir.writeFile(testing.io, .{ .sub_path = f, .data = "x" });
     }

@@ -38,7 +38,8 @@ pub const RESOURCES = struct {
         // resolve null → lazy and the emitted call site would be
         // `registerAtlasFromMemory`. That separate default-flip
         // behavior is covered by the LAZY_DEFAULTS test block below.
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -59,7 +60,8 @@ pub const RESOURCES = struct {
     }
 
     test "omits atlas loading when no resources" {
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -70,7 +72,8 @@ pub const RESOURCES = struct {
     }
 
     test "explicit lazy=true emits registerAtlasFromMemory" {
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -92,7 +95,8 @@ pub const RESOURCES = struct {
         // `lazy = null` that isn't referenced by any scene stays eager
         // so legacy projects keep decoding their atlases at startup.
         // Picking `lazy` here would silently break unmigrated projects.
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -115,9 +119,9 @@ pub const RESOURCES = struct {
 // calling it, and bgfx caps being up (`initWindow`) before that line runs.
 pub const WEB_ASTC_FALLBACK = struct {
     fn expectAstGenOk(src: []const u8) !void {
-        const src_z = try std.testing.allocator.dupeZ(u8, src);
+        const src_z = try std.testing.allocator.dupeSentinel(u8, src, 0);
         defer std.testing.allocator.free(src_z);
-        var ast = try std.zig.Ast.parse(std.testing.allocator, src_z, .zig);
+        var ast = try std.zig.Ast.parse(std.testing.allocator, src_z, .{});
         defer ast.deinit(std.testing.allocator);
         if (ast.errors.len != 0) return error.AstGenParseError;
         var zir = try std.zig.AstGen.generate(std.testing.allocator, ast);
@@ -199,7 +203,8 @@ pub const WEB_ASTC_FALLBACK = struct {
 
 pub const RESOURCE_EMISSION = struct {
     test "atlas emission stays on the legacy loadAtlasFromMemory path" {
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -221,7 +226,8 @@ pub const RESOURCE_EMISSION = struct {
         // component resolves against — and, being eager, acquired at init
         // so the decode is enqueued without waiting for a scene's
         // `assets:` block to ask for it.
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -238,7 +244,8 @@ pub const RESOURCE_EMISSION = struct {
     }
 
     test "lazy image resource registers only — no eager acquire (#675)" {
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -258,7 +265,8 @@ pub const RESOURCE_EMISSION = struct {
         // three kinds honour via `.catch_panic_style`.
         h.setSokolLifecycle();
         defer h.clearLifecycleOverrides();
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .sokol,
             .ecs = .mock,
@@ -276,7 +284,8 @@ pub const RESOURCE_EMISSION = struct {
         // `.astc` / `.rgba` siblings carry their own container magic; the
         // emitted `file_type` must report what the bytes actually are
         // rather than a hard-coded ".png".
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -292,7 +301,8 @@ pub const RESOURCE_EMISSION = struct {
     test "atlas / sound / font emission is untouched by the image kind (#675)" {
         // #675 is purely additive: a project mixing all four kinds must
         // still emit the pre-existing three call shapes verbatim.
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -312,7 +322,8 @@ pub const RESOURCE_EMISSION = struct {
     }
 
     test "validation rejects image resource with unsupported extension (#675)" {
-        const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -328,7 +339,8 @@ pub const RESOURCE_EMISSION = struct {
         // legal declaration — but the `file_type` contract is the
         // LOWER-CASE extension. Emitting ".PNG" would hand a
         // case-sensitive backend `decodeImage` a type it doesn't match.
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -349,7 +361,8 @@ pub const RESOURCE_EMISSION = struct {
         // registration swallows `AssetAlreadyRegistered`, so a
         // duplicate would silently keep the FIRST image and resolve
         // every `acquire` to the wrong asset — reject before emission.
-        const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -366,7 +379,8 @@ pub const RESOURCE_EMISSION = struct {
         // image both named "hero". Equally silent at runtime, equally
         // rejected. Also covers the game-vs-pack shape: a merged
         // `<pack>__<name>` entry is just another entry in this list.
-        const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -382,7 +396,8 @@ pub const RESOURCE_EMISSION = struct {
         // The duplicate check keys on NAME, not path — two resources
         // pointing at one file is unusual but harmless (two catalog
         // entries, two registrations, no collision).
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -398,7 +413,8 @@ pub const RESOURCE_EMISSION = struct {
     }
 
     test "validation rejects `.image` mixed with the atlas pair (#675)" {
-        const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -415,7 +431,8 @@ pub const RESOURCE_EMISSION = struct {
         // therefore came from a surface the pass does not walk (a pack /
         // plugin `.resources` entry) — emitting it as a plain loose image
         // would silently drop every frame the grid was declared for.
-        const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -427,7 +444,8 @@ pub const RESOURCE_EMISSION = struct {
     }
 
     test "validation rejects `.grid` on a non-image resource (#675)" {
-        const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -443,7 +461,8 @@ pub const RESOURCE_EMISSION = struct {
         // synthesised manifest in the target dir, `.texture` at the source
         // PNG. Emission must not be able to tell it apart from a hand-written
         // atlas — that indistinguishability is the whole design.
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -457,7 +476,8 @@ pub const RESOURCE_EMISSION = struct {
     }
 
     test "sound resource emits loadSoundFromMemory with extension-derived file_type" {
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -473,7 +493,8 @@ pub const RESOURCE_EMISSION = struct {
     }
 
     test "lazy sound resource emits registerSoundFromMemory" {
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -491,7 +512,8 @@ pub const RESOURCE_EMISSION = struct {
         const ranges = [_]generate.CodepointRange{
             .{ .first = 0x20, .last = 0x7F },
         };
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -520,7 +542,8 @@ pub const RESOURCE_EMISSION = struct {
     }
 
     test "font resource without explicit font_params uses defaults" {
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -546,7 +569,8 @@ pub const RESOURCE_EMISSION = struct {
         // `std.mem.eql(u8, file_type, "wav")` (labelle-audio
         // `src/decode.zig`), so an emitted "WAV" fails at runtime with
         // `error.AudioUnsupportedFormat`.
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -570,7 +594,8 @@ pub const RESOURCE_EMISSION = struct {
         // implementations discard `file_type` today, so this one is about
         // keeping the generated source honest to the documented contract
         // rather than fixing an observable runtime failure.
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -588,7 +613,8 @@ pub const RESOURCE_EMISSION = struct {
     }
 
     test "mixed resources emit one call per kind, in declared order" {
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -611,7 +637,8 @@ pub const RESOURCE_EMISSION = struct {
     }
 
     test "validation rejects sound resource with unsupported extension" {
-        const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -623,7 +650,8 @@ pub const RESOURCE_EMISSION = struct {
     }
 
     test "validation rejects font resource with unsupported extension" {
-        const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -635,7 +663,8 @@ pub const RESOURCE_EMISSION = struct {
     }
 
     test "validation rejects no-path resource" {
-        const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -647,7 +676,8 @@ pub const RESOURCE_EMISSION = struct {
     }
 
     test "validation rejects atlas-incomplete resource" {
-        const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -659,7 +689,8 @@ pub const RESOURCE_EMISSION = struct {
     }
 
     test "validation rejects multiple-path resource" {
-        const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -677,7 +708,8 @@ pub const RESOURCE_EMISSION = struct {
         // name like "ui-font" would generate `const ui-font_ranges = ...`
         // which is uncompilable. Validation rejects up front with a
         // clean diagnostic naming the bad resource.
-        const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -689,7 +721,8 @@ pub const RESOURCE_EMISSION = struct {
     }
 
     test "validation rejects font resource name starting with digit" {
-        const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -701,7 +734,8 @@ pub const RESOURCE_EMISSION = struct {
     }
 
     test "validation rejects font resource name with dot" {
-        const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -717,7 +751,8 @@ pub const RESOURCE_EMISSION = struct {
         // atlas and sound names only appear inside string literals
         // in the emitted code, so they accept any name. This guard
         // ensures we don't over-restrict.
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -735,7 +770,8 @@ pub const RESOURCE_EMISSION = struct {
 
 pub const GATED_ADAPTER_WIRING = struct {
     test "no audio/font resources → only image adapter wiring emitted (raylib setup path)" {
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -751,7 +787,8 @@ pub const GATED_ADAPTER_WIRING = struct {
     }
 
     test "sound resource → audio adapter wiring emitted (raylib setup path)" {
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -768,7 +805,8 @@ pub const GATED_ADAPTER_WIRING = struct {
     }
 
     test "font resource → font adapter wiring emitted (raylib setup path)" {
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -785,7 +823,8 @@ pub const GATED_ADAPTER_WIRING = struct {
     }
 
     test "mixed resources → both audio and font adapters emitted" {
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -818,7 +857,8 @@ pub const GATED_ADAPTER_WIRING = struct {
         // buildSetupCode — the gating must hold there too.
         h.setSokolLifecycle();
         defer h.clearLifecycleOverrides();
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .sokol,
             .ecs = .mock,
@@ -835,7 +875,8 @@ pub const GATED_ADAPTER_WIRING = struct {
     test "sokol callback path: font-only project gets font adapter, not audio" {
         h.setSokolLifecycle();
         defer h.clearLifecycleOverrides();
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .sokol,
             .ecs = .mock,

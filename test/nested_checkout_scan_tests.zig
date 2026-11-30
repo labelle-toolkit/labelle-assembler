@@ -39,8 +39,8 @@ fn writeSample(dir: std.Io.Dir, rel: []const u8, content: []const u8) !void {
 /// The clean baseline: two real script files, nothing else.
 fn stageBaseline(dir: std.Io.Dir, root: []const u8) !void {
     var buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
-    try writeSample(dir, try std.fmt.bufPrint(&buf, "{s}/scripts/alpha.zig", .{root}), "// alpha");
-    try writeSample(dir, try std.fmt.bufPrint(&buf, "{s}/scripts/nested/beta.zig", .{root}), "// beta");
+    try writeSample(dir, try std.mem.print(&buf, "{s}/scripts/alpha.zig", .{root}), "// alpha");
+    try writeSample(dir, try std.mem.print(&buf, "{s}/scripts/nested/beta.zig", .{root}), "// beta");
 }
 
 fn scanScripts(allocator: std.mem.Allocator, tmp: *std.testing.TmpDir, root: []const u8) ![][]const u8 {
@@ -107,7 +107,7 @@ pub const NESTED_CHECKOUT_PRUNING = struct {
         try stageBaseline(tmp.dir, "dirty");
         for ([_][]const u8{ ".labelle", "zig-out", ".zig-cache", "zig-cache", "zig-pkg", "node_modules" }) |name| {
             var buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
-            try writeSample(tmp.dir, try std.fmt.bufPrint(&buf, "dirty/scripts/{s}/leaked.zig", .{name}), "// generated");
+            try writeSample(tmp.dir, try std.mem.print(&buf, "dirty/scripts/{s}/leaked.zig", .{name}), "// generated");
         }
 
         const clean = try scanScripts(allocator, &tmp, "clean");

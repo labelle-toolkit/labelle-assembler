@@ -213,7 +213,7 @@ pub fn resolvePinLabel(aa: std.mem.Allocator, cfg_src: []const u8, pname: []cons
         // label, which doesn't happen in any of the toolkit's
         // FlowNodes today.
         var field_buf: [128]u8 = undefined;
-        const field = std.fmt.bufPrint(&field_buf, ".{s}", .{pname}) catch return titlecaseFromIdent(aa, pname);
+        const field = std.mem.print(&field_buf, ".{s}", .{pname}) catch return titlecaseFromIdent(aa, pname);
         if (locateField(rhs, field)) |pin_rhs| {
             // pin_rhs starts at the `.{`. Scan ahead for `.label = "..."`.
             const lbl = scanFieldStringDup(aa, pin_rhs, ".label") catch null;
@@ -228,7 +228,7 @@ pub fn resolvePinLabel(aa: std.mem.Allocator, cfg_src: []const u8, pname: []cons
 pub fn scanPinDefault(aa: std.mem.Allocator, cfg_src: []const u8, pname: []const u8) !?[]const u8 {
     const pins_rhs = locateField(cfg_src, ".pins") orelse return null;
     var field_buf: [128]u8 = undefined;
-    const field = std.fmt.bufPrint(&field_buf, ".{s}", .{pname}) catch return null;
+    const field = std.mem.print(&field_buf, ".{s}", .{pname}) catch return null;
     const pin_rhs = locateField(pins_rhs, field) orelse return null;
     return try scanFieldStringDup(aa, pin_rhs, ".default");
 }

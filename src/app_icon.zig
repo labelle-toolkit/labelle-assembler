@@ -155,7 +155,7 @@ pub fn readIconBytes(allocator: std.mem.Allocator, cfg: ProjectConfig, game_dir:
     defer allocator.free(path);
     return std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(64 << 20)) catch |err| {
         var buf: [1024]u8 = undefined;
-        const msg = std.fmt.bufPrint(
+        const msg = std.mem.print(
             &buf,
             "labelle-assembler: app_icon not found or unreadable at {s} ({s})\n  `.app_icon` in project.labelle is resolved relative to the project root.\n  Fix the path or remove `.app_icon` to use the bundled default icon.\n",
             .{ path, @errorName(err) },
@@ -215,7 +215,7 @@ pub fn writeDesktopIconArtifacts(allocator: std.mem.Allocator, cfg: ProjectConfi
             error.IcoFallbackUnrepresentable => "it could not be decoded (interlaced or damaged PNG) and its size cannot be described in a Windows .ico — re-save it as a NON-INTERLACED, square PNG of at most 256x256",
             else => "it could not be encoded as a Windows .ico",
         };
-        const msg = std.fmt.bufPrint(
+        const msg = std.mem.print(
             &buf,
             "labelle-assembler: WARNING: using the bundled default icon for the Windows exe icon — app_icon {s}: {s} ({s})\n",
             .{ effectiveIconPath(cfg), why, @errorName(err) },
@@ -370,7 +370,7 @@ test "writeDesktopIconArtifacts: an undecodable custom icon degrades to the defa
 
     // A real PNG, 512x512 per its IHDR, that does not decode — the one shape
     // `buildIco` can neither read nor describe verbatim.
-    const png = try ico.encodePng(allocator, &[_]u8{0} ** (4 * 4 * 4), 4, 4);
+    const png = try ico.encodePng(allocator, &@as([4 * 4 * 4]u8, @splat(0)), 4, 4);
     defer allocator.free(png);
     std.mem.writeInt(u32, png[16..20], 512, .big);
     std.mem.writeInt(u32, png[20..24], 512, .big);
@@ -496,7 +496,7 @@ test "writeDesktopIconArtifacts: a custom icon is staged as app_icon.png and its
     try cwd.createDirPath(io, game_dir);
     try cwd.createDirPath(io, target_dir);
 
-    const px = [_]u8{ 1, 2, 3, 255 } ** (8 * 8);
+    const px: [8 * 8 * 4]u8 = @bitCast(@as([8 * 8][4]u8, @splat(.{ 1, 2, 3, 255 })));
     const png = try ico.encodePng(allocator, &px, 8, 8);
     defer allocator.free(png);
     const src_icon = try std.fs.path.join(allocator, &.{ game_dir, "icon.png" });

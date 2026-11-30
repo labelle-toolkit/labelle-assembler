@@ -135,9 +135,9 @@ fn indexOfOrFail(haystack: []const u8, needle: []const u8) !usize {
 /// uses for its emitted fragments (it does NOT resolve `@import`s, so the
 /// whole generated main checks without the engine present).
 fn expectAstGenOk(src: []const u8) !void {
-    const src_z = try std.testing.allocator.dupeZ(u8, src);
+    const src_z = try std.testing.allocator.dupeSentinel(u8, src, 0);
     defer std.testing.allocator.free(src_z);
-    var ast = try std.zig.Ast.parse(std.testing.allocator, src_z, .zig);
+    var ast = try std.zig.Ast.parse(std.testing.allocator, src_z, .{});
     defer ast.deinit(std.testing.allocator);
     if (ast.errors.len != 0) {
         std.debug.print("expectAstGenOk: {d} parse error(s)\n", .{ast.errors.len});
@@ -234,7 +234,7 @@ pub const SCRIPTING_MAIN_SPLICE = struct {
 
         // Controller teardown is arity-dispatched (labelle-assembler#593):
         // labelle-scripting's module-singleton `deinit()` takes no game.
-        _ = try indexOfOrFail(main_zig, "if (comptime @typeInfo(@TypeOf(C.deinit)).@\"fn\".params.len == 0) C.deinit() else C.deinit(game);");
+        _ = try indexOfOrFail(main_zig, "if (comptime @typeInfo(@TypeOf(C.deinit)).@\"fn\".param_types.len == 0) C.deinit() else C.deinit(game);");
 
         // The whole generated main still passes Zig's front-end (parse +
         // AstGen — imports unresolved, so no engine checkout needed).
@@ -545,8 +545,7 @@ pub const HOT_RELOAD_SPLICE = struct {
         // output — the optimize mode IS the dev signal, so release builds
         // fold the whole block out) + the @hasDecl version probe (older
         // scripting → comptime no-op, never a compile error).
-        const gate = try indexOfOrFail(main_zig,
-            "if (comptime (@import(\"builtin\").mode == .Debug and @hasDecl(scripting, \"hot_reload\")))");
+        const gate = try indexOfOrFail(main_zig, "if (comptime (@import(\"builtin\").mode == .debug and @hasDecl(scripting, \"hot_reload\")))");
 
         // After the VM boot (the plugin's documented watchDir call site).
         const controllers_setup = try indexOfOrFail(main_zig, "PluginControllers.setup(&g)");
@@ -556,10 +555,8 @@ pub const HOT_RELOAD_SPLICE = struct {
         // cwd under `labelle run`); fallback = the project-root-relative
         // dir. NEVER the staged copy — on Windows staging can be a real
         // COPY where edits would go unseen.
-        const primary = try indexOfOrFail(main_zig,
-            "scripting.hot_reload.watchDir(hot_reload_io, std.heap.page_allocator, \"../../scripts\") catch {");
-        const fallback = try indexOfOrFail(main_zig,
-            "scripting.hot_reload.watchDir(hot_reload_io, std.heap.page_allocator, \"scripts\") catch |watch_err| {");
+        const primary = try indexOfOrFail(main_zig, "scripting.hot_reload.watchDir(hot_reload_io, std.heap.page_allocator, \"../../scripts\") catch {");
+        const fallback = try indexOfOrFail(main_zig, "scripting.hot_reload.watchDir(hot_reload_io, std.heap.page_allocator, \"scripts\") catch |watch_err| {");
         try std.testing.expect(gate < primary);
         try std.testing.expect(primary < fallback);
 
@@ -612,12 +609,10 @@ pub const HOT_RELOAD_SPLICE = struct {
         // watcher filters `.js`, so the `.ts` source tree would never
         // match. labelle-scripting#47's documented v1 limitation: live TS
         // dev edits the emitted .js (or re-runs generate for .ts changes).
-        _ = try indexOfOrFail(main_zig,
-            "scripting.hot_reload.watchDir(hot_reload_io, std.heap.page_allocator, \"scripts\") catch |watch_err| {");
+        _ = try indexOfOrFail(main_zig, "scripting.hot_reload.watchDir(hot_reload_io, std.heap.page_allocator, \"scripts\") catch |watch_err| {");
         try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, main_zig, "watchDir"));
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "../../scripts") == null);
-        _ = try indexOfOrFail(main_zig,
-            "edit the generated scripts/*.js (emitted output; re-run generate for authored-source changes) and save");
+        _ = try indexOfOrFail(main_zig, "edit the generated scripts/*.js (emitted output; re-run generate for authored-source changes) and save");
 
         try expectAstGenOk(main_zig);
     }
@@ -640,10 +635,8 @@ pub const HOT_RELOAD_SPLICE = struct {
         // runnable files, so the watch is the ruby/lua source-tree shape
         // (primary ../../scripts, cwd fallback) — the reload model reads
         // the watched SOURCE file, Windows-correct where staging copies.
-        const primary = try indexOfOrFail(main_zig,
-            "scripting.hot_reload.watchDir(hot_reload_io, std.heap.page_allocator, \"../../scripts\") catch {");
-        const fallback = try indexOfOrFail(main_zig,
-            "scripting.hot_reload.watchDir(hot_reload_io, std.heap.page_allocator, \"scripts\") catch |watch_err| {");
+        const primary = try indexOfOrFail(main_zig, "scripting.hot_reload.watchDir(hot_reload_io, std.heap.page_allocator, \"../../scripts\") catch {");
+        const fallback = try indexOfOrFail(main_zig, "scripting.hot_reload.watchDir(hot_reload_io, std.heap.page_allocator, \"scripts\") catch |watch_err| {");
         try std.testing.expect(primary < fallback);
         _ = try indexOfOrFail(main_zig, "edit scripts/*.js and save");
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "emitted output") == null);
@@ -694,7 +687,7 @@ pub const HOT_RELOAD_SPLICE = struct {
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "HotReloadIo") == null);
     }
 
-    test "build wiring: a capable dep passes .hot_reload = optimize == .Debug; siblings + the incapable shape stay untouched" {
+    test "build wiring: a capable dep passes .hot_reload = optimize == .debug; siblings + the incapable shape stay untouched" {
         const build_zig = try h.genSokolBuildZigV2(std.testing.allocator, .{
             .name = "test-game",
             .backend = .sokol,
@@ -707,7 +700,7 @@ pub const HOT_RELOAD_SPLICE = struct {
 
         // Debug builds (labelle run's default) compile the watcher in;
         // release builds leave the plugin option at its off default.
-        _ = try indexOfOrFail(build_zig, "const plugin_scripting_dep = b.dependency(\"labelle_scripting\", .{ .target = target, .optimize = optimize, .language = .ruby, .hot_reload = optimize == .Debug });");
+        _ = try indexOfOrFail(build_zig, "const plugin_scripting_dep = b.dependency(\"labelle_scripting\", .{ .target = target, .optimize = optimize, .language = .ruby, .hot_reload = optimize == .debug });");
         _ = try indexOfOrFail(build_zig, "const plugin_pathfinding_dep = b.dependency(\"labelle_pathfinding\", .{ .target = target, .optimize = optimize });");
 
         // The incapable twin (default false — pre-v0.12.0 plugins, where an
@@ -817,7 +810,7 @@ const StagedTsProject = struct {
 fn sokolFixtureRepoAbs(allocator: std.mem.Allocator) ![]const u8 {
     const abs = try std.Io.Dir.cwd().realPathFileAlloc(e2e_io, "backends/sokol", allocator);
     defer allocator.free(abs);
-    return std.fmt.allocPrint(allocator, "local:{s}", .{abs});
+    return allocator.print("local:{s}", .{abs});
 }
 
 pub const TYPESCRIPT_SPLICE_E2E = struct {
@@ -972,12 +965,9 @@ pub const HOT_RELOAD_E2E = struct {
         // toolchain — the transpile suite owns that path).
         const main_zig = try staged.tmp.dir.readFileAlloc(e2e_io, "out/sokol_desktop/main.zig", allocator, .limited(1 << 20));
         defer allocator.free(main_zig);
-        _ = try indexOfOrFail(main_zig,
-            "if (comptime (@import(\"builtin\").mode == .Debug and @hasDecl(scripting, \"hot_reload\")))");
-        const primary = try indexOfOrFail(main_zig,
-            "scripting.hot_reload.watchDir(hot_reload_io, std.heap.page_allocator, \"../../game/scripts\") catch {");
-        const fallback = try indexOfOrFail(main_zig,
-            "scripting.hot_reload.watchDir(hot_reload_io, std.heap.page_allocator, \"scripts\") catch |watch_err| {");
+        _ = try indexOfOrFail(main_zig, "if (comptime (@import(\"builtin\").mode == .debug and @hasDecl(scripting, \"hot_reload\")))");
+        const primary = try indexOfOrFail(main_zig, "scripting.hot_reload.watchDir(hot_reload_io, std.heap.page_allocator, \"../../game/scripts\") catch {");
+        const fallback = try indexOfOrFail(main_zig, "scripting.hot_reload.watchDir(hot_reload_io, std.heap.page_allocator, \"scripts\") catch |watch_err| {");
         try std.testing.expect(primary < fallback);
         _ = try indexOfOrFail(main_zig, "edit scripts/*.js and save");
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "emitted output") == null);
@@ -985,8 +975,7 @@ pub const HOT_RELOAD_E2E = struct {
         // Generated build: the dep rides `-Dhot_reload` as the Debug proxy.
         const build_zig = try staged.tmp.dir.readFileAlloc(e2e_io, "out/sokol_desktop/build.zig", allocator, .limited(1 << 20));
         defer allocator.free(build_zig);
-        _ = try indexOfOrFail(build_zig,
-            "const plugin_scripting_dep = b.dependency(\"labelle_scripting\", .{ .target = target, .optimize = optimize, .language = .typescript, .hot_reload = optimize == .Debug });");
+        _ = try indexOfOrFail(build_zig, "const plugin_scripting_dep = b.dependency(\"labelle_scripting\", .{ .target = target, .optimize = optimize, .language = .typescript, .hot_reload = optimize == .debug });");
     }
 
     test "a capable LUA (direct-run) plugin watches the COMPUTED source-tree path with the cwd fallback" {
@@ -1023,15 +1012,12 @@ pub const HOT_RELOAD_E2E = struct {
         // project-root-relative fallback.
         const main_zig = try staged.tmp.dir.readFileAlloc(e2e_io, "out/sokol_desktop/main.zig", allocator, .limited(1 << 20));
         defer allocator.free(main_zig);
-        _ = try indexOfOrFail(main_zig,
-            "scripting.hot_reload.watchDir(hot_reload_io, std.heap.page_allocator, \"../../game/scripts\") catch {");
-        _ = try indexOfOrFail(main_zig,
-            "scripting.hot_reload.watchDir(hot_reload_io, std.heap.page_allocator, \"scripts\") catch |watch_err| {");
+        _ = try indexOfOrFail(main_zig, "scripting.hot_reload.watchDir(hot_reload_io, std.heap.page_allocator, \"../../game/scripts\") catch {");
+        _ = try indexOfOrFail(main_zig, "scripting.hot_reload.watchDir(hot_reload_io, std.heap.page_allocator, \"scripts\") catch |watch_err| {");
 
         const build_zig = try staged.tmp.dir.readFileAlloc(e2e_io, "out/sokol_desktop/build.zig", allocator, .limited(1 << 20));
         defer allocator.free(build_zig);
-        _ = try indexOfOrFail(build_zig,
-            "const plugin_scripting_dep = b.dependency(\"labelle_scripting\", .{ .target = target, .optimize = optimize, .language = .lua, .hot_reload = optimize == .Debug });");
+        _ = try indexOfOrFail(build_zig, "const plugin_scripting_dep = b.dependency(\"labelle_scripting\", .{ .target = target, .optimize = optimize, .language = .lua, .hot_reload = optimize == .debug });");
     }
 
     test "the TESTS target of the same capable project never compiles the watcher in" {

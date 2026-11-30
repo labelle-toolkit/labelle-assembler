@@ -82,13 +82,28 @@ pub fn build(b: *std.Build) void {
     // 2.2.0 and engine 3.4.1 are the latest releases on the 2.x line; their
     // build.zig.zon pins (gfx → core 2.0.0, engine → gfx 2.0.0) sit below
     // this set, which the trio floors allow.
+    //
+    // core 3.0.0 / gfx 3.0.0 / engine 5.0.0 (the Zig 0.17.1 set): from this
+    // assembler on, the generated build.zig / main.zig are Zig 0.17 code and
+    // the generated build.zig.zon declares minimum_zig_version 0.17.1, so the
+    // defaults have to be releases that build there. These are the first:
+    // core 3.0.0, gfx 3.0.0 (pins core 3.0.0), engine 5.0.0 (pins gfx 3.0.0),
+    // with the builtin providers moved in the same change (labelle-bgfx
+    // 0.43.0, labelle-raylib 0.4.0, labelle-null 0.4.0, labelle-sdl 0.5.0;
+    // `src/config.zig` builtinProvider). Every earlier release of the trio
+    // is Zig 0.16 code and does not compile under this assembler's output.
+    // Verified end to end: a real bgfx desktop game (imgui 0.16.0, web 0.6.0,
+    // pathfinding 5.0.0) installed from the published tarballs into an empty
+    // LABELLE_HOME, generated, built and tested with no override.
+    // `cli_version` above is NOT moved: no labelle-cli release drives Zig
+    // 0.17 yet, so it stays the last real release until one exists.
     // Bump all three together when moving the engine default (their
     // build.zig.zon pins/floors must agree — read them from the tags), and
     // keep `src/init_cmd.zig`'s "scaffold pins a MUTUALLY COMPATIBLE trio"
     // test satisfied — it encodes the floors below as assertions.
-    const core_version: []const u8 = b.option([]const u8, "core_version", "Default core library version") orelse "2.1.0";
-    const engine_version: []const u8 = b.option([]const u8, "engine_version", "Default engine library version") orelse "3.4.1";
-    const gfx_version: []const u8 = b.option([]const u8, "gfx_version", "Default gfx library version") orelse "2.2.0";
+    const core_version: []const u8 = b.option([]const u8, "core_version", "Default core library version") orelse "3.0.0";
+    const engine_version: []const u8 = b.option([]const u8, "engine_version", "Default engine library version") orelse "5.0.0";
+    const gfx_version: []const u8 = b.option([]const u8, "gfx_version", "Default gfx library version") orelse "3.0.0";
     // Version this assembler binary stamps into a freshly scaffolded
     // project.labelle's `assembler_version` field.
     //
@@ -160,7 +175,7 @@ pub fn build(b: *std.Build) void {
     b.installArtifact(assembler_exe);
 
     const assembler_run = b.addRunArtifact(assembler_exe);
-    if (b.args) |args| assembler_run.addArgs(args);
+    assembler_run.addPassthruArgs();
     const run_step = b.step("run", "Run the labelle-assembler binary");
     run_step.dependOn(&assembler_run.step);
 
@@ -235,9 +250,9 @@ pub fn build(b: *std.Build) void {
     const material_test_zbgfx = b.option([]const u8, "material-test-zbgfx", "Pinned zbgfx directory for material integration test");
     const material_integration = b.step("test-material-integration", "Compile shaders/descriptors and verify include cache invalidation with a real shaderc");
     if (shaderc_test_exe != null and material_test_core != null and material_test_zbgfx != null) {
-        const python = b.option([]const u8, "python", "Python executable for integration tests") orelse (if (@import("builtin").os.tag == .windows) "py" else "python3");
+        const python = b.option([]const u8, "python", "Python executable for integration tests") orelse (if (@import("builtin").target.os.tag == .windows) "py" else "python3");
         const integration = b.addSystemCommand(&.{python});
-        if (@import("builtin").os.tag == .windows and std.mem.eql(u8, python, "py")) integration.addArg("-3");
+        if (@import("builtin").target.os.tag == .windows and std.mem.eql(u8, python, "py")) integration.addArg("-3");
         integration.addFileArg(b.path("test/material_pipeline_e2e.py"));
         integration.addArgs(&.{ "--zig", b.graph.zig_exe, "--shaderc", shaderc_test_exe.?, "--core", material_test_core.?, "--zbgfx", material_test_zbgfx.? });
         material_integration.dependOn(&integration.step);
@@ -586,7 +601,15 @@ fn assertMaterialTestRootCoverage(b: *std.Build) void {
     const root_scan = @import("src/material_root_scan.zig");
     const root_rel = "src/material_test_root.zig";
     const io = b.graph.io;
-    const source = b.build_root.handle.readFileAlloc(
+    // Zig 0.17 caches the configure phase, so what this guard reads has to be
+    // declared or a later `zig build` would reuse a verdict reached against
+    // an older tree: the root file's contents and `src/`'s entry list.
+    b.dependOnFileContents(b.path(root_rel));
+    b.dependOnDirectoryContents(b.path("src"));
+    var root_dir = b.root.root_dir.handle.openDir(io, b.root.subPathOrDot(), .{}) catch |err|
+        std.debug.panic("test-materials guard: cannot open the build root: {s}", .{@errorName(err)});
+    defer root_dir.close(io);
+    const source = root_dir.readFileAlloc(
         io,
         root_rel,
         b.allocator,
@@ -595,7 +618,7 @@ fn assertMaterialTestRootCoverage(b: *std.Build) void {
 
     const scan = root_scan.scan(b.allocator, source) catch @panic("OOM");
 
-    var src_dir = b.build_root.handle.openDir(io, "src", .{ .iterate = true }) catch |err|
+    var src_dir = root_dir.openDir(io, "src", .{ .iterate = true }) catch |err|
         std.debug.panic("test-materials guard: cannot open src/: {s}", .{@errorName(err)});
     defer src_dir.close(io);
 

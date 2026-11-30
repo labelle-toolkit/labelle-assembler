@@ -1173,7 +1173,7 @@ test "emitTilemapRegistrations: escapes backslashes + quotes into valid Zig" {
     // And the whole emitted snippet is valid Zig.
     const wrapped = try std.fmt.allocPrintSentinel(testing.allocator, "pub fn f(g: anytype) !void {{\n{s}}}\n", .{out}, 0);
     defer testing.allocator.free(wrapped);
-    var ast = try std.zig.Ast.parse(testing.allocator, wrapped, .zig);
+    var ast = try std.zig.Ast.parse(testing.allocator, wrapped, .{});
     defer ast.deinit(testing.allocator);
     try testing.expectEqual(@as(usize, 0), ast.errors.len);
 }

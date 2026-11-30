@@ -77,7 +77,7 @@ fn indexOfOrFail(haystack: []const u8, needle: []const u8) !usize {
 fn sokolFixtureRepoAbs(allocator: std.mem.Allocator) ![]const u8 {
     const abs = try std.Io.Dir.cwd().realPathFileAlloc(io, "backends/sokol", allocator);
     defer allocator.free(abs);
-    return std.fmt.allocPrint(allocator, "local:{s}", .{abs});
+    return allocator.print("local:{s}", .{abs});
 }
 
 /// The PR #17 manifest, `zig build-lib`-flavored: `.params_schema` with
@@ -94,7 +94,7 @@ fn rustManifest(allocator: std.mem.Allocator) ![]const u8 {
     // macOS, where the path has no backslashes to trip over.
     const zig_exe = try generate.escapeZonString(allocator, test_options.zig_exe);
     defer allocator.free(zig_exe);
-    return std.fmt.allocPrint(allocator,
+    return allocator.print(
         \\.{{
         \\    .name = "scripting",
         \\    .manifest_version = 1,
@@ -262,7 +262,7 @@ pub const NATIVE_SPLICE_E2E = struct {
         _ = try indexOfOrFail(build_zig, "const plugin_scripting_dep = b.dependency(\"labelle_scripting\", .{ .target = target, .optimize = optimize, .language = .rust });");
         // The .language_builds step rides the #586 wiring verbatim.
         _ = try indexOfOrFail(build_zig, "// .build step 'rust-scripts' of plugin 'scripting'");
-        _ = try indexOfOrFail(build_zig, "const plugin_scripting_build_cache = b.pathFromRoot(\"plugin-build/scripting\");");
+        _ = try indexOfOrFail(build_zig, "const plugin_scripting_build_cache = b.root.joinString(b.graph.arena, \"plugin-build/scripting\") catch @panic(\"OOM\");");
         // {staticlib:NAME}: shared prefix/ext consts + b.fmt in the argv
         // and the artifact path (windows `.lib` vs unix `lib….a`).
         _ = try indexOfOrFail(build_zig, "const plugin_build_lib_prefix: []const u8 = if (target.result.os.tag == .windows) \"\" else \"lib\";");
@@ -320,7 +320,7 @@ pub const NATIVE_SPLICE_E2E = struct {
         try staged.tmp.dir.createDirPath(io, "e2e/plugin-build/scripting");
         var e2e_dir = try staged.tmp.dir.openDir(io, "e2e", .{});
         defer e2e_dir.close(io);
-        const e2e_build = try std.fmt.allocPrint(allocator,
+        const e2e_build = try allocator.print(
             \\const std = @import("std");
             \\pub fn build(b: *std.Build) void {{
             \\    const target = b.standardTargetOptions(.{{}});
@@ -361,7 +361,7 @@ pub const NATIVE_SPLICE_E2E = struct {
             }
         }
         // The staticlib landed under its HOST-expanded name.
-        const host_lib_name = if (builtin.os.tag == .windows)
+        const host_lib_name = if (builtin.target.os.tag == .windows)
             "plugin-build/scripting/labelle_rust_scripts.lib"
         else
             "plugin-build/scripting/liblabelle_rust_scripts.a";

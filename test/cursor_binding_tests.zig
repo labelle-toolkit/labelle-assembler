@@ -14,7 +14,7 @@ test "generated cursor binding runs on a new engine and compiles away on an old 
             "const AssembledGame = struct { calls: u32 = 0, pub fn bindCursorWindow(self: *@This(), comptime W: type) void { self.calls += 1; _ = W; } };\n"
         else
             "const AssembledGame = struct { calls: u32 = 0 };\n";
-        const source = try std.fmt.allocPrint(allocator, "{s}const window = struct {{}};\nvar g = AssembledGame{{}};\ntest \"binding\" {{\n{s}\ntry @import(\"std\").testing.expectEqual(@as(u32, {d}), g.calls);\n}}\n", .{ header, setup[start..end], @intFromBool(modern) });
+        const source = try allocator.print("{s}const window = struct {{}};\nvar g = AssembledGame{{}};\ntest \"binding\" {{\n{s}\ntry @import(\"std\").testing.expectEqual(@as(u32, {d}), g.calls);\n}}\n", .{ header, setup[start..end], @intFromBool(modern) });
         defer allocator.free(source);
         var tmp = std.testing.tmpDir(.{});
         defer tmp.cleanup();

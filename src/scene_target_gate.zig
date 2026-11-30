@@ -62,7 +62,7 @@ pub fn findTargetKeyUsage(
     names: []const []const u8,
 ) !?[]const u8 {
     for (names) |name| {
-        const rel = try std.fmt.allocPrint(allocator, "{s}/{s}.jsonc", .{ dir, name });
+        const rel = try allocator.print("{s}/{s}.jsonc", .{ dir, name });
         errdefer allocator.free(rel);
         const source = std.Io.Dir.cwd().readFileAlloc(config.globalIo(), rel, allocator, .limited(16 * 1024 * 1024)) catch |err| switch (err) {
             error.StreamTooLong => {

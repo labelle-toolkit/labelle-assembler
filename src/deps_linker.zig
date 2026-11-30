@@ -121,8 +121,8 @@ pub fn createDepsLinks(
         // A `local:` plugin declares its locality in `.repo`, not `.version`,
         // so it needs its own skip — it is already self-describing.
         if (!plugin.isLocal()) cache.warnIfLocallySourced(allocator, plugin.name, plugin.version, plugin_path);
-        const zon_name = try std.fmt.allocPrint(allocator, "labelle_{s}", .{plugin.name});
-        const link_name = try std.fmt.allocPrint(allocator, "labelle-{s}", .{plugin.name});
+        const zon_name = try allocator.print("labelle_{s}", .{plugin.name});
+        const link_name = try allocator.print("labelle-{s}", .{plugin.name});
         try deps.append(allocator, .{ .zon_name = zon_name, .link_name = link_name, .abs_path = plugin_path });
     }
 
@@ -239,7 +239,7 @@ pub fn createDepsLinks(
                 .mock => unreachable,
             };
             var subpath_buf: [128]u8 = undefined;
-            const subpath = std.fmt.bufPrint(&subpath_buf, "ecs/{s}", .{ecs_dir}) catch unreachable;
+            const subpath = std.mem.print(&subpath_buf, "ecs/{s}", .{ecs_dir}) catch unreachable;
             const ecs_path = try cache.resolveBundledPackage(allocator, cfg.labelle_version, cfg.assembler_version, project_dir, subpath);
             const ecs_link_name: []const u8 = switch (cfg.ecs) {
                 .zig_ecs => "labelle-zig-ecs",
@@ -328,7 +328,7 @@ pub fn createDepsLinks(
         for (cfg.plugins) |plugin| {
             if (!plugin.isLocal()) continue;
 
-            const link_name = try std.fmt.allocPrint(allocator, "labelle-{s}", .{plugin.name});
+            const link_name = try allocator.print("labelle-{s}", .{plugin.name});
             defer allocator.free(link_name);
 
             const dest = try std.fs.path.join(allocator, &.{ deps_dir, link_name });
@@ -367,7 +367,7 @@ pub fn createDepsLinks(
         if (cfg.backend_package) |bp| blk: {
             if (!bp.isLocal()) break :blk;
 
-            const link_name = try std.fmt.allocPrint(allocator, "labelle-{s}", .{bp.name});
+            const link_name = try allocator.print("labelle-{s}", .{bp.name});
             defer allocator.free(link_name);
 
             const dest = try std.fs.path.join(allocator, &.{ deps_dir, link_name });
@@ -457,7 +457,6 @@ fn pruneStaleDeps(allocator: std.mem.Allocator, deps_dir: []const u8, staged: []
         try cwd.deleteTree(io, p);
     }
 }
-
 
 /// Resolve src/dest to absolute paths and call rewriteZonPaths.
 /// `project_dir` is used to remap abs_src to its main-checkout equivalent
@@ -629,13 +628,13 @@ fn firstPathDepResolvesInWorktree(allocator: std.mem.Allocator, abs_src: []const
 
 fn computeRelativePath(allocator: std.mem.Allocator, from_dir: []const u8, to_path: []const u8) ![]u8 {
     // Resolve `..` components in to_path before computing relative path.
-    const resolved_to = try std.fs.path.resolve(allocator, &.{to_path});
+    const resolved_to = try std.fs.path.resolveAlloc(allocator, &.{to_path});
     defer allocator.free(resolved_to);
 
-    const rel = try std.fs.path.relative(allocator, "", null, from_dir, resolved_to);
+    const rel = try std.fs.path.relativeAlloc(allocator, "", null, from_dir, resolved_to);
 
     // ZON files should always use forward slashes.
-    if (comptime @import("builtin").os.tag == .windows) {
+    if (comptime @import("builtin").target.os.tag == .windows) {
         for (rel) |*c| if (c.* == '\\') {
             c.* = '/';
         };
@@ -789,8 +788,8 @@ test "stagesSdlGamepad: every built-in is now external → stages NOTHING" {
     // the assembler never stages the sibling sub-package — even with
     // `.gamepad = .auto`. (The `.raylib, .sokol, .bgfx` switch arm is now
     // defensive dead code, reachable only if a future backend ships bundled.)
-    inline for (@typeInfo(config.Backend).@"enum".fields) |f| {
-        const tag = @field(config.Backend, f.name);
+    inline for (@typeInfo(config.Backend).@"enum".field_names) |f_name| {
+        const tag = @field(config.Backend, f_name);
         try std.testing.expect(!stagesSdlGamepad(.{ .name = "g", .backend = tag, .gamepad = .auto }));
         try std.testing.expect(!stagesSdlGamepad(.{ .name = "g", .backend = tag, .gamepad = .none }));
     }
@@ -815,8 +814,8 @@ test "stagesAndroidGamepad: every built-in is now external → stages NOTHING" {
     // provider, so the android-gamepad staging switch is gated OFF for them all
     // (sokol included). Each external backend carries its own android gamepad
     // source; the `.sokol, .bgfx` switch arm is now defensive dead code.
-    inline for (@typeInfo(config.Backend).@"enum".fields) |f| {
-        const tag = @field(config.Backend, f.name);
+    inline for (@typeInfo(config.Backend).@"enum".field_names) |f_name| {
+        const tag = @field(config.Backend, f_name);
         try std.testing.expect(!stagesAndroidGamepad(.{ .name = "g", .backend = tag }));
     }
 }

@@ -33,7 +33,7 @@ pub fn getContext() *c.nk_context {
 }
 
 pub fn wantsMouse() bool {
-    return c.nk_item_is_any_active(nk_bridge_get_context()) != 0;
+    return c.nk_item_is_any_active(nk_bridge_get_context());
 }
 
 pub fn wantsKeyboard() bool {
@@ -41,7 +41,7 @@ pub fn wantsKeyboard() bool {
     // typically a text input or similar active editor. Reporting
     // false unconditionally (the pre-fix behaviour) meant games
     // happily consumed keypresses meant for an active text field.
-    return c.nk_item_is_any_active(nk_bridge_get_context()) != 0;
+    return c.nk_item_is_any_active(nk_bridge_get_context());
 }
 
 // ── Standard widget API ────────────────────────────────────

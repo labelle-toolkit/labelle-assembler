@@ -301,12 +301,14 @@ pub const EXPLICIT_ORDER = struct {
     test "equal ranks fall back to baseline order" {
         const allocator = std.testing.allocator;
         var cfg = baseCfg();
-        cfg.hooks = .{ .order = &.{
-            // Declared in the REVERSE of baseline order, to prove the
-            // tie-break is the baseline and not declaration order.
-            .{ .handler = "hooks/zulu_hooks", .rank = 7 },
-            .{ .handler = "hooks/alpha_hooks", .rank = 7 },
-        } };
+        cfg.hooks = .{
+            .order = &.{
+                // Declared in the REVERSE of baseline order, to prove the
+                // tie-break is the baseline and not declaration order.
+                .{ .handler = "hooks/zulu_hooks", .rank = 7 },
+                .{ .handler = "hooks/alpha_hooks", .rank = 7 },
+            },
+        };
         const main_zig = try gen(allocator, cfg, &.{ "alpha_hooks", "zulu_hooks" }, &.{}, &.{});
         defer allocator.free(main_zig);
 
@@ -508,7 +510,7 @@ pub const RECEIVER_ID_TABLE = struct {
         // Ids appear in the table in exactly that sequence…
         var cursor = ids_at;
         for (expected) |want| {
-            const quoted = try std.fmt.allocPrint(allocator, "\"{s}\"", .{want});
+            const quoted = try allocator.print("\"{s}\"", .{want});
             defer allocator.free(quoted);
             const found = std.mem.indexOfPos(u8, main_zig, cursor, quoted) orelse
                 return error.IdMissingFromTable;
@@ -628,7 +630,7 @@ pub const RECEIVER_ID_TABLE = struct {
             else
                 id;
             const pascal = try pascalOf(aa, stem);
-            const want = try std.fmt.allocPrint(aa, ".{s}", .{pascal});
+            const want = try aa.print(".{s}", .{pascal});
             if (!std.mem.endsWith(u8, tuple_entry, want)) {
                 std.debug.print(
                     "slot {d}: table says `{s}` (expects tuple type `{s}`) but the tuple has `{s}`\n",

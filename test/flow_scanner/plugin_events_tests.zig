@@ -93,7 +93,6 @@ fn setupFixture(allocator: std.mem.Allocator, tmp: *std.testing.TmpDir) !struct 
     return .{ .game_dir = game_dir, .target_dir = target_dir };
 }
 
-
 // ── Shared between section-split files (was inline between sections in the original) ──
 
 // Minimal stub template wired with just the {{all_scripts_block}}
@@ -133,7 +132,6 @@ const tiny_lifecycle_events =
     \\pub fn main() !void {}
     \\
 ;
-
 
 // ── RFC-PLUGIN-EVENTS phase 4 (labelle-assembler#175) ───────────────────
 //
@@ -182,8 +180,6 @@ const oncall_subgraph_flow_body =
     \\
 ;
 
-
-
 // ── RFC-PLUGIN-EVENTS phase 4: `GameHooks` receiver-tuple wiring ────
 //
 // Verifies the assembler threads flow handler structs through both
@@ -212,8 +208,6 @@ const tiny_lifecycle_hooks =
     \\// trailing — body is the embedded `lifecycle_marker.main`.
     \\
 ;
-
-
 
 // ── RFC-FLOW-VOCABULARY phase 2 (labelle-assembler#177) ─────────────────
 //
@@ -248,7 +242,8 @@ pub const PluginEvents = struct {
     test "no plugins, no game events: AllHookPayloads stays the original engine.HookPayload form" {
         const allocator = std.testing.allocator;
 
-        const cfg: generator.ProjectConfig = .{ .y_axis = .up,
+        const cfg: generator.ProjectConfig = .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -300,7 +295,8 @@ pub const PluginEvents = struct {
         // but here we drive the codegen directly with a pre-built
         // `plugin_events` slice so the test doesn't depend on a real
         // checkout on disk.
-        const cfg: generator.ProjectConfig = .{ .y_axis = .up,
+        const cfg: generator.ProjectConfig = .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -365,9 +361,9 @@ pub const PluginEvents = struct {
         // Validate the emitted Zig parses cleanly — a literal
         // `union(enum)` with the wrong field syntax would silently
         // round-trip past the indexOf checks above.
-        const sentinel_src = try allocator.dupeZ(u8, main_zig);
+        const sentinel_src = try allocator.dupeSentinel(u8, main_zig, 0);
         defer allocator.free(sentinel_src);
-        var ast = try std.zig.Ast.parse(allocator, sentinel_src, .zig);
+        var ast = try std.zig.Ast.parse(allocator, sentinel_src, .{});
         defer ast.deinit(allocator);
         try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
     }
@@ -378,7 +374,8 @@ pub const PluginEvents = struct {
         // A hyphenated name (`labelle-imgui`) is a plausible
         // project.labelle entry; the variant tag `<plugin>__<event>`
         // must collapse `-` to `_` so it parses as a Zig identifier.
-        const cfg: generator.ProjectConfig = .{ .y_axis = .up,
+        const cfg: generator.ProjectConfig = .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -424,7 +421,8 @@ pub const PluginEvents = struct {
     test "GameEvents widens to fold PluginEvents into the same AllHookPayloads merge" {
         const allocator = std.testing.allocator;
 
-        const cfg: generator.ProjectConfig = .{ .y_axis = .up,
+        const cfg: generator.ProjectConfig = .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -483,7 +481,8 @@ pub const PluginEvents = struct {
     test "every plugin event elided (#630): v1 shape kept, elision comments emitted, no PluginEvents decl" {
         const allocator = std.testing.allocator;
 
-        const cfg: generator.ProjectConfig = .{ .y_axis = .up,
+        const cfg: generator.ProjectConfig = .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,

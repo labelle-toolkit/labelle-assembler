@@ -33,7 +33,7 @@ pub fn stderrPrint(comptime fmt: []const u8, args: anytype) void {
     const io = config.globalIo();
     const stderr = std.Io.File.stderr();
     var buf: [4096]u8 = undefined;
-    if (std.fmt.bufPrint(&buf, fmt, args)) |formatted| {
+    if (std.mem.print(&buf, fmt, args)) |formatted| {
         stderr.writeStreamingAll(io, formatted) catch {};
     } else |_| {
         // Buffer overflow — best-effort: write the unformatted template
@@ -977,7 +977,7 @@ pub fn parseSceneDir(
     }
 
     for (scene_names) |name| {
-        const rel = try std.fmt.allocPrint(allocator, "{s}/{s}.jsonc", .{ scenes_dir, name });
+        const rel = try allocator.print("{s}/{s}.jsonc", .{ scenes_dir, name });
         defer allocator.free(rel);
 
         const source = std.Io.Dir.cwd().readFileAlloc(config.globalIo(), rel, allocator, .limited(1024 * 1024)) catch |err| {

@@ -46,8 +46,8 @@ pub fn main() void {
     Source.init();
 
     var prev_avail = false;
-    var prev_btn = [_]bool{false} ** (MAX_BTN + 1);
-    var prev_axis = [_]f32{0} ** axis_names.len;
+    var prev_btn = @as([MAX_BTN + 1]bool, @splat(false));
+    var prev_axis = @as([axis_names.len]f32, @splat(0));
 
     const ticks = seconds * 10; // 100ms per tick
     var t: u64 = 0;
@@ -59,8 +59,8 @@ pub fn main() void {
             std.debug.print("[{d:>5.1}s] slot0 {s}\n", .{ tenths(t), if (avail) "CONNECTED" else "disconnected" });
             prev_avail = avail;
             // reset edge state on (dis)connect
-            prev_btn = [_]bool{false} ** (MAX_BTN + 1);
-            prev_axis = [_]f32{0} ** axis_names.len;
+            prev_btn = @splat(false);
+            prev_axis = @splat(0);
         }
 
         if (avail) {

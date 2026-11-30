@@ -1,19 +1,20 @@
 //! Shared project schema, mirrored by the CLI and assembler.
 const std = @import("std");
+const zon_owned = @import("zon_owned.zig");
 
 pub const Entry = struct { package: []const u8, file: []const u8 };
 
 pub fn validateProject(a: std.mem.Allocator, source: [:0]const u8) !void {
     const entries = try parse(a, source);
-    defer std.zon.parse.free(a, entries);
+    defer zon_owned.free(a, entries);
     if (entries.len == 0) return;
     // Validate before parsing the full ProjectConfig, whose static defaults
     // cannot be safely released with zon.parse.free on a later rejection.
     const References = struct { plugins: []const struct { name: []const u8 } = &.{} };
-    var diag: std.zon.parse.Diagnostics = .{};
+    var diag: zon_owned.Diagnostics = .{};
     defer diag.deinit(a);
-    const refs = try std.zon.parse.fromSliceAlloc(References, a, source, &diag, .{ .ignore_unknown_fields = true });
-    defer std.zon.parse.free(a, refs);
+    const refs = try zon_owned.fromSliceAlloc(References, a, source, &diag, .{ .ignore_unknown_fields = true });
+    defer zon_owned.free(a, refs);
     try validate(entries, refs.plugins);
 }
 
@@ -36,27 +37,21 @@ pub fn validate(entries: []const Entry, plugins: anytype) !void {
 }
 
 /// Strictly parse this subtree even when a caller ignores other project fields.
-/// Caller frees the returned entries with std.zon.parse.free.
+/// Caller frees the returned entries with zon_owned.free.
 pub fn parse(a: std.mem.Allocator, source: [:0]const u8) ![]const Entry {
-    var transferred = false;
-    var ast = try std.zig.Ast.parse(a, source, .zon);
-    defer if (!transferred) ast.deinit(a);
+    var ast = try std.zig.Ast.parse(a, source, .{ .mode = .zon });
+    defer ast.deinit(a);
     if (ast.errors.len != 0) return error.ParseZon;
     var zoir = try std.zig.ZonGen.generate(a, ast, .{ .parse_str_lits = false });
-    defer if (!transferred) zoir.deinit(a);
+    defer zoir.deinit(a);
     if (zoir.hasCompileErrors()) return error.ParseZon;
-    const fields = switch (std.zig.Zoir.Node.Index.root.get(zoir)) {
+    const fields = switch (std.zig.Zoir.Node.Index.root.get(&zoir)) {
         .struct_literal => |fields| fields,
         else => return &.{}, // The owning project parser diagnoses the root.
     };
     for (fields.names, 0..) |name, i| {
-        if (std.mem.eql(u8, name.get(zoir), "provider_config")) {
-            // Diagnostics takes ownership of the AST/ZOIR and any error text.
-            // Passing null leaks unexpected-field diagnostics in Zig 0.16.
-            var diag: std.zon.parse.Diagnostics = .{};
-            transferred = true;
-            defer diag.deinit(a);
-            return std.zon.parse.fromZoirNodeAlloc([]const Entry, a, ast, zoir, fields.vals.at(@intCast(i)), &diag, .{});
+        if (std.mem.eql(u8, name.get(&zoir), "provider_config")) {
+            return zon_owned.fromZoirNodeAlloc([]const Entry, a, ast, zoir, fields.vals.at(@intCast(i)), null, .{});
         }
     }
     return &.{};
@@ -65,7 +60,7 @@ pub fn parse(a: std.mem.Allocator, source: [:0]const u8) ![]const Entry {
 test "provider settings: strict mapping, declarations and portable paths" {
     const a = std.testing.allocator;
     const entries = try parse(a, ".{ .unrelated = true, .provider_config = .{ .{ .package = \"fixture\", .file = \"providers/settings.json\" } } }");
-    defer std.zon.parse.free(a, entries);
+    defer zon_owned.free(a, entries);
     const plugins = [_]struct { name: []const u8 }{.{ .name = "fixture" }};
     try validate(entries, &plugins);
     try std.testing.expectError(error.ParseZon, parse(a, ".{ .provider_config = .{ .{ .package = \"fixture\", .file = \"x\", .typo = true } } }"));

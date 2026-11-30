@@ -272,7 +272,7 @@ pub fn Mixin(comptime Self: type) type {
                 //     scripts/ dir).
                 var expr_buf: [640]u8 = undefined;
                 const import_expr: []const u8 = if (is_promoted)
-                    std.fmt.bufPrint(&expr_buf, "@import(\"script__{s}\")", .{ident}) catch return error.NameTooLong
+                    std.mem.print(&expr_buf, "@import(\"script__{s}\")", .{ident}) catch return error.NameTooLong
                 else if (entry.import_base.len == 0) blk: {
                     // `""` import_base is only ever set by
                     // `scanPackScriptsDir`, which always stamps the owning
@@ -282,8 +282,8 @@ pub fn Mixin(comptime Self: type) type {
                     const pfx = scan.packNamespacePrefix(pack_name, &pfx_buf);
                     var rel_ident_buf: [256]u8 = undefined;
                     const rel_ident = pathToIdent(pack_root.packRelScriptPath(entry.rel_path, pack_name), &rel_ident_buf);
-                    break :blk std.fmt.bufPrint(&expr_buf, "@import(\"pack__{s}\").scripts.{s}", .{ pfx, rel_ident }) catch return error.NameTooLong;
-                } else std.fmt.bufPrint(&expr_buf, "@import(\"{s}{s}\")", .{ entry.import_base, entry.rel_path }) catch return error.NameTooLong;
+                    break :blk std.mem.print(&expr_buf, "@import(\"pack__{s}\").scripts.{s}", .{ pfx, rel_ident }) catch return error.NameTooLong;
+                } else std.mem.print(&expr_buf, "@import(\"{s}{s}\")", .{ entry.import_base, entry.rel_path }) catch return error.NameTooLong;
                 if (entry.states.len == 0) {
                     try w.print("    pub const {s} = {s};\n", .{ ident, import_expr });
                 } else {

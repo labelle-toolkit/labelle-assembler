@@ -49,7 +49,7 @@ pub fn promotedScriptModuleName(
     allocator: std.mem.Allocator,
     module_sanitized: []const u8,
 ) ![]u8 {
-    return std.fmt.allocPrint(allocator, "script__{s}", .{module_sanitized});
+    return allocator.print("script__{s}", .{module_sanitized});
 }
 
 /// Collect the deduplicated set of game scripts that must be promoted to

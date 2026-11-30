@@ -329,7 +329,7 @@ pub fn scanSource(
     file: []const u8,
     ctx: Context,
 ) !void {
-    const src_z = try arena.dupeZ(u8, src);
+    const src_z = try arena.dupeSentinel(u8, src, 0);
     const toks = try tokenize(arena, src_z);
 
     var i: usize = 0;
@@ -390,8 +390,7 @@ fn scanAccessorCall(
             .string_literal => if (is_string) {
                 if (decodeStringLiteral(src[t.start..t.end])) |val| {
                     if (foreignPrefixOf(val, ctx)) |pfx| {
-                        const msg = try std.fmt.allocPrint(
-                            arena,
+                        const msg = try arena.print(
                             "pack '{s}' reads foreign registry name \"{s}\" (owned by pack '{s}') via {s}(...); cross-pack reads must go through the owner's published queries — a pack's own names resolve via @import(\"pack\").Registry, and foreign names die there at compile time; only the anytype `game` param still resolves them, which is exactly what this lint nets (RFC §6 / #498)",
                             .{ ctx.current_prefix, val, pfx, accessor },
                         );
@@ -402,8 +401,7 @@ fn scanAccessorCall(
             .identifier => if (is_view) {
                 const cname = src[t.start..t.end];
                 if (foreignComponentOwner(cname, ctx)) |owner_pfx| {
-                    const msg = try std.fmt.allocPrint(
-                        arena,
+                    const msg = try arena.print(
                         "pack '{s}' views foreign component '{s}' (owned by pack '{s}') via {s}(...); a pack's components are private — read through the owner's published queries. Since the pack module wall (#498) this also fails to compile; this lint is the fast pre-build diagnostic (RFC §6)",
                         .{ ctx.current_prefix, cname, owner_pfx, accessor },
                     );
@@ -438,8 +436,7 @@ fn checkGlobalFacetWrite(
         // confidently attribute to the facet — stay silent for precision.
         if (ident_i > 0 and toks[ident_i - 1].tag == .period) return;
 
-        const msg = try std.fmt.allocPrint(
-            arena,
+        const msg = try arena.print(
             "pack '{s}' constructs the shared '.global' facet '{s}' directly (`{s}{{...}}`); global facets are multi-writer coordination primitives and must be mutated via their sanctioned API (e.g. `{s}.tryAcquire`), never a raw component write (RFC §6)",
             .{ ctx.current_prefix, name, name, name },
         );
@@ -463,8 +460,7 @@ fn checkEventDirection(
         // Inversion iff the owner is *higher* than the current pack — i.e.
         // the owner (transitively) depends_on the current pack.
         if (containsStr(ctx.dependents_of_current, ev.owner_prefix)) {
-            const msg = try std.fmt.allocPrint(
-                arena,
+            const msg = try arena.print(
                 "pack '{s}' references event '{s}' owned by pack '{s}', which depends on '{s}' — a lower pack must not react to a higher pack's event (events point up the DAG; RFC §6)",
                 .{ ctx.current_prefix, name, ev.owner_prefix, ctx.current_prefix },
             );
@@ -510,7 +506,7 @@ fn checkCrossPackImport(
     // walker produced, so the result shares a canonical base with the foreign
     // pack dirs (both come from the same `resolvePlugin` realpath pass).
     const dir = std.fs.path.dirname(file) orelse ".";
-    const resolved = std.fs.path.resolve(arena, &.{ dir, path }) catch return;
+    const resolved = std.fs.path.resolveAlloc(arena, &.{ dir, path }) catch return;
 
     // Staying inside the current pack is always fine.
     if (pathUnder(resolved, ctx.current_pack_dir)) return;
@@ -518,8 +514,7 @@ fn checkCrossPackImport(
     for (ctx.foreign_packs) |fp| {
         if (!pathUnder(resolved, fp.dir)) continue;
         if (fp.allowed) return; // declared dependency (or contracts) — permitted
-        const msg = try std.fmt.allocPrint(
-            arena,
+        const msg = try arena.print(
             "pack '{s}' @imports \"{s}\", a source file inside pack '{s}' — which it does not declare in depends_on; a pack may not reach around the ACL by importing another pack's files directly (add '{s}' to depends_on and go through its published surface, or drop the import). Since the pack module wall (#498) this also fails to compile; this lint is the fast pre-build diagnostic. RFC §6 / engine #656",
             .{ ctx.current_prefix, path, fp.name, fp.name },
         );
@@ -839,7 +834,7 @@ test "rule 3: a higher pack referencing a lower pack's event is clean" {
 /// come from one `resolvePlugin` realpath pass — which is exactly what the
 /// comment on `checkCrossPackImport` promises.
 fn fixturePath(arena: std.mem.Allocator, posix: []const u8) ![]const u8 {
-    return std.fs.path.resolve(arena, &.{posix});
+    return std.fs.path.resolveAlloc(arena, &.{posix});
 }
 
 test "rule 4: importing a non-dependency pack's file is flagged" {

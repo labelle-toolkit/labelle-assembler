@@ -126,11 +126,11 @@ pub fn cmdCheck(allocator: std.mem.Allocator, io: std.Io, args: *std.process.Arg
     try report(arena, io, .{ .findings = filtered.kept, .pack_count = result.pack_count });
 
     if (filtered.suppressed > 0) {
-        const msg = try std.fmt.allocPrint(arena, "labelle check: {d} known finding(s) suppressed by {s}\n", .{ filtered.suppressed, ALLOWLIST_BASENAME });
+        const msg = try arena.print("labelle check: {d} known finding(s) suppressed by {s}\n", .{ filtered.suppressed, ALLOWLIST_BASENAME });
         writeStdout(io, msg);
     }
     for (filtered.stale) |e| {
-        const msg = try std.fmt.allocPrint(arena, "labelle check: warning: {s}:{d} matched no finding — remove the stale entry: '{s}'\n", .{ ALLOWLIST_BASENAME, e.line_no, e.raw });
+        const msg = try arena.print("labelle check: warning: {s}:{d} matched no finding — remove the stale entry: '{s}'\n", .{ ALLOWLIST_BASENAME, e.line_no, e.raw });
         writeStderr(io, msg);
     }
 
@@ -317,7 +317,7 @@ fn scanSceneNames(
     // Pack components: bare un-prefixed Pascal → namespaced registry key.
     var pack_components: std.ArrayList(scene_name_lint.PackComponent) = .empty;
     for (shared.components) |c| {
-        const namespaced = try std.fmt.allocPrint(arena, "{s}__{s}", .{ c.owner_prefix, c.pascal });
+        const namespaced = try arena.print("{s}__{s}", .{ c.owner_prefix, c.pascal });
         try pack_components.append(arena, .{ .bare = c.pascal, .namespaced = namespaced });
     }
     // No pack components → nothing a bare name could collide with.
@@ -457,7 +457,7 @@ fn discoverPacks(arena: std.mem.Allocator, io: std.Io, cfg: ProjectConfig, root:
         var quals: std.ArrayList([]const u8) = .empty;
         for (event_stems) |stem| {
             const variant = idents.eventVariantName(stem);
-            try quals.append(arena, try std.fmt.allocPrint(arena, "{s}__{s}", .{ prefix, variant }));
+            try quals.append(arena, try arena.print("{s}__{s}", .{ prefix, variant }));
         }
 
         try list.append(arena, .{
@@ -500,7 +500,7 @@ fn collectStemsRec(
                 const next_prefix = if (rel_prefix.len == 0)
                     try arena.dupe(u8, entry.name)
                 else
-                    try std.fmt.allocPrint(arena, "{s}/{s}", .{ rel_prefix, entry.name });
+                    try arena.print("{s}/{s}", .{ rel_prefix, entry.name });
                 try collectStemsRec(arena, io, sub, next_prefix, out);
             },
             .file => {
@@ -509,7 +509,7 @@ fn collectStemsRec(
                 const full = if (rel_prefix.len == 0)
                     try arena.dupe(u8, stem)
                 else
-                    try std.fmt.allocPrint(arena, "{s}/{s}", .{ rel_prefix, stem });
+                    try arena.print("{s}/{s}", .{ rel_prefix, stem });
                 try out.append(arena, full);
             },
             else => {},
@@ -653,7 +653,7 @@ fn dfsReach(
 fn report(arena: std.mem.Allocator, io: std.Io, result: LintResult) !void {
     const findings = result.findings;
     if (findings.len == 0) {
-        const msg = try std.fmt.allocPrint(arena, "labelle check: {d} pack(s) scanned, no violations found\n", .{result.pack_count});
+        const msg = try arena.print("labelle check: {d} pack(s) scanned, no violations found\n", .{result.pack_count});
         writeStdout(io, msg);
         return;
     }
@@ -690,7 +690,7 @@ fn readProjectConfig(allocator: std.mem.Allocator, io: std.Io, project_dir: []co
     @setEvalBranchQuota(10000);
     const labelle_path = try std.fs.path.join(allocator, &.{ project_dir, "project.labelle" });
     const source_raw = try std.Io.Dir.cwd().readFileAlloc(io, labelle_path, allocator, .limited(1024 * 1024));
-    const source = try allocator.dupeZ(u8, source_raw);
+    const source = try allocator.dupeSentinel(u8, source_raw, 0);
     // Params-tolerant parse (#591) — `labelle check` must not choke on a
     // project whose plugins take schema-declared params.
     return try @import("plugin_params.zig").parseProjectConfig(allocator, source);

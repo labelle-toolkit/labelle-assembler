@@ -93,7 +93,7 @@ pub fn Mixin(comptime Self: type) type {
             try bw.writeAll("            if (@hasDecl(mod, \"Controller\")) {\n");
             try bw.writeAll("                const C = @field(mod, \"Controller\");\n");
             try bw.writeAll("                if (@hasDecl(C, \"deinit\")) {\n");
-            try bw.writeAll("                    if (comptime @typeInfo(@TypeOf(C.deinit)).@\"fn\".params.len == 0) C.deinit() else C.deinit(game);\n");
+            try bw.writeAll("                    if (comptime @typeInfo(@TypeOf(C.deinit)).@\"fn\".param_types.len == 0) C.deinit() else C.deinit(game);\n");
             try bw.writeAll("                }\n");
             try bw.writeAll("            }\n");
             try bw.writeAll("        }\n");
@@ -457,9 +457,9 @@ pub fn Mixin(comptime Self: type) type {
             try bw.writeAll("    /// edge-emission time to decide whether a wire across mismatched\n");
             try bw.writeAll("    /// types is accepted via a declared coercion (RFC §2 rule 3).\n");
             try bw.writeAll("    pub fn findByTypes(comptime From: type, comptime To: type) ?[]const u8 {\n");
-            try bw.writeAll("        const decls = @typeInfo(@This()).@\"struct\".decls;\n");
+            try bw.writeAll("        const decls = @typeInfo(@This()).@\"struct\".decl_names;\n");
             try bw.writeAll("        inline for (decls) |d| {\n");
-            try bw.writeAll("            const entry = @field(@This(), d.name);\n");
+            try bw.writeAll("            const entry = @field(@This(), d);\n");
             try bw.writeAll("            const ET = @TypeOf(entry);\n");
             try bw.writeAll("            // Skip non-coercion decls (e.g. the resolve/findByTypes fns\n");
             try bw.writeAll("            // themselves and any future helpers). A coercion entry is a\n");
@@ -467,7 +467,7 @@ pub fn Mixin(comptime Self: type) type {
             try bw.writeAll("            // anything else (functions, plain ints, etc.) is filtered.\n");
             try bw.writeAll("            if (@typeInfo(ET) != .@\"struct\") continue;\n");
             try bw.writeAll("            if (!@hasDecl(ET, \"__is_labelle_coercion\")) continue;\n");
-            try bw.writeAll("            if (ET.From == From and ET.To == To) return d.name;\n");
+            try bw.writeAll("            if (ET.From == From and ET.To == To) return d;\n");
             try bw.writeAll("        }\n");
             try bw.writeAll("        return null;\n");
             try bw.writeAll("    }\n");

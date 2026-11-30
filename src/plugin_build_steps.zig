@@ -171,6 +171,7 @@
 //! output is never linked — the worst kind of silent no-op.
 
 const std = @import("std");
+const zon_owned = @import("zon_owned.zig");
 const config = @import("config.zig");
 const cache = @import("cache.zig");
 
@@ -274,7 +275,7 @@ pub const BuildSteps = struct {
     allocator: std.mem.Allocator,
 
     pub fn deinit(self: *BuildSteps) void {
-        std.zon.parse.free(self.allocator, self.steps);
+        zon_owned.free(self.allocator, self.steps);
         self.steps = &.{};
     }
 };
@@ -301,7 +302,7 @@ pub const LanguageBuilds = struct {
     allocator: std.mem.Allocator,
 
     pub fn deinit(self: *LanguageBuilds) void {
-        std.zon.parse.free(self.allocator, self.entry);
+        zon_owned.free(self.allocator, self.entry);
         self.entry = .{ .language = "" };
         self.steps = &.{};
     }
@@ -676,7 +677,7 @@ pub fn loadFromDir(
     };
     defer allocator.free(raw_bytes);
 
-    const raw_z = try allocator.dupeZ(u8, raw_bytes);
+    const raw_z = try allocator.dupeSentinel(u8, raw_bytes, 0);
     defer allocator.free(raw_z);
 
     return loadFromSource(allocator, raw_z, plugin_name, manifest_path);
@@ -701,7 +702,7 @@ fn parseManifestZon(
     plugin_name: []const u8,
     manifest_path: []const u8,
 ) !ParsedZon {
-    var ast = try std.zig.Ast.parse(allocator, source, .zon);
+    var ast = try std.zig.Ast.parse(allocator, source, .{ .mode = .zon });
     errdefer ast.deinit(allocator);
     if (ast.errors.len != 0) {
         // A syntactically broken manifest is `plugin_manifest.loadFromDir`'s
@@ -729,10 +730,10 @@ fn parseManifestZon(
 /// The root struct's `name` field node, or null (absent key / non-struct
 /// root — both "no such block").
 fn rootStructField(zoir: std.zig.Zoir, name: []const u8) ?std.zig.Zoir.Node.Index {
-    return switch (std.zig.Zoir.Node.Index.root.get(zoir)) {
+    return switch (std.zig.Zoir.Node.Index.root.get(&zoir)) {
         .struct_literal => |sl| {
             for (sl.names, 0..) |n, i| {
-                if (std.mem.eql(u8, n.get(zoir), name)) return sl.vals.at(@intCast(i));
+                if (std.mem.eql(u8, n.get(&zoir), name)) return sl.vals.at(@intCast(i));
             }
             return null;
         },
@@ -754,8 +755,8 @@ fn parseStrictSubtree(
     comptime block_label: []const u8,
     comptime allowed_hint: []const u8,
 ) !T {
-    var pdiag: std.zon.parse.Diagnostics = .{};
-    return std.zon.parse.fromZoirNodeAlloc(
+    var pdiag: zon_owned.Diagnostics = .{};
+    return zon_owned.fromZoirNodeAlloc(
         T,
         allocator,
         parsed_zon.ast,
@@ -771,19 +772,12 @@ fn parseStrictSubtree(
                     "  unknown keys are rejected (typos must not silently drop a step's wiring)",
                 .{ plugin_name, manifest_path, &pdiag },
             );
-            // `fromZoirNodeAlloc` stored BORROWED views of our ast/zoir in
-            // the diagnostics; the type-check failure (and its message) is
-            // parser-allocated and ours to free. Detach the borrowed views
-            // before deinit so the caller's deinits don't double-free.
-            pdiag.ast = .{ .source = "", .tokens = .empty, .nodes = .empty, .extra_data = &.{}, .mode = .zon, .errors = &.{} };
-            pdiag.zoir = .{ .nodes = .empty, .extra = &.{}, .limbs = &.{}, .string_bytes = &.{}, .compile_errors = &.{}, .error_notes = &.{} };
             pdiag.deinit(allocator);
             return error.PluginBuildParseError;
         },
         error.OutOfMemory => return error.OutOfMemory,
     };
-    // On success nothing in `pdiag` is parser-owned (type_check is null and
-    // ast/zoir are our borrows) — no deinit.
+    // On success `pdiag` owns nothing — no deinit.
 }
 
 /// Per-step validation shared by `.build` and `.language_builds` (module
@@ -882,12 +876,12 @@ fn validateSteps(plugin_name: []const u8, block_label: []const u8, steps: []cons
                 );
                 return error.PluginBuildSystemLibsWithoutLink;
             }
-            inline for (@typeInfo(SystemLibs).@"struct".fields) |f| {
-                for (@field(step.system_libs, f.name)) |lib| {
+            inline for (@typeInfo(SystemLibs).@"struct".field_names) |f_name| {
+                for (@field(step.system_libs, f_name)) |lib| {
                     if (!isSafeSystemLibName(lib)) {
                         diag(
                             "plugin '{s}' {s} step '{s}' .system_libs.{s} names an invalid library \"{s}\" ([A-Za-z0-9_.+-], 1..64 chars)",
-                            .{ plugin_name, block_label, step.name, f.name, lib },
+                            .{ plugin_name, block_label, step.name, f_name, lib },
                         );
                         return error.PluginBuildBadSystemLibName;
                     }
@@ -921,8 +915,8 @@ fn validateSteps(plugin_name: []const u8, block_label: []const u8, steps: []cons
         }
         for (step.os) |o| {
             const known = blk: {
-                inline for (@typeInfo(SystemLibs).@"struct".fields) |f| {
-                    if (std.mem.eql(u8, o, f.name)) break :blk true;
+                inline for (@typeInfo(SystemLibs).@"struct".field_names) |f_name| {
+                    if (std.mem.eql(u8, o, f_name)) break :blk true;
                 }
                 break :blk false;
             };
@@ -936,8 +930,8 @@ fn validateSteps(plugin_name: []const u8, block_label: []const u8, steps: []cons
         }
         for (step.platforms) |p| {
             const known = blk: {
-                inline for (@typeInfo(config.Platform).@"enum".fields) |f| {
-                    if (std.mem.eql(u8, p, f.name)) break :blk true;
+                inline for (@typeInfo(config.Platform).@"enum".field_names) |f_name| {
+                    if (std.mem.eql(u8, p, f_name)) break :blk true;
                 }
                 break :blk false;
             };
@@ -977,7 +971,7 @@ pub fn loadFromSource(
         ".build",
         ".build = .{{ .steps = .{{ .{{ .name, .command, .cwd, .artifact, .link, .system_libs, .platforms }}, … }} }}",
     );
-    errdefer std.zon.parse.free(allocator, parsed);
+    errdefer zon_owned.free(allocator, parsed);
 
     try validateSteps(plugin_name, ".build", parsed.steps);
 
@@ -985,7 +979,7 @@ pub fn loadFromSource(
         // `.build = .{}` / empty steps: a declared no-op. Free and treat as
         // absent so downstream wiring (and its byte-identity invariant)
         // never sees an empty entry.
-        std.zon.parse.free(allocator, parsed);
+        zon_owned.free(allocator, parsed);
         return null;
     }
 
@@ -1002,24 +996,15 @@ fn parseNodeLenient(
     parsed_zon: ParsedZon,
     node: std.zig.Zoir.Node.Index,
 ) error{ OutOfMemory, ParseZon }!T {
-    var pdiag: std.zon.parse.Diagnostics = .{};
-    return std.zon.parse.fromZoirNodeAlloc(
+    return zon_owned.fromZoirNodeAlloc(
         T,
         allocator,
         parsed_zon.ast,
         parsed_zon.zoir,
         node,
-        &pdiag,
+        null,
         .{ .ignore_unknown_fields = true },
-    ) catch |err| switch (err) {
-        error.ParseZon => {
-            pdiag.ast = .{ .source = "", .tokens = .empty, .nodes = .empty, .extra_data = &.{}, .mode = .zon, .errors = &.{} };
-            pdiag.zoir = .{ .nodes = .empty, .extra = &.{}, .limbs = &.{}, .string_bytes = &.{}, .compile_errors = &.{}, .error_notes = &.{} };
-            pdiag.deinit(allocator);
-            return error.ParseZon;
-        },
-        error.OutOfMemory => return error.OutOfMemory,
-    };
+    );
 }
 
 /// Best-effort unknown-key scan of a NON-selected `.language_builds`
@@ -1048,11 +1033,11 @@ fn warnUnknownEntryKeys(
         }
     }.add;
 
-    switch (node.get(parsed_zon.zoir)) {
+    switch (node.get(&parsed_zon.zoir)) {
         .struct_literal => |sl| {
             var steps_node: ?std.zig.Zoir.Node.Index = null;
             for (sl.names, 0..) |n, i| {
-                const key = n.get(parsed_zon.zoir);
+                const key = n.get(&parsed_zon.zoir);
                 if (std.mem.eql(u8, key, "steps")) {
                     steps_node = sl.vals.at(@intCast(i));
                 } else if (!std.mem.eql(u8, key, "language")) {
@@ -1060,17 +1045,17 @@ fn warnUnknownEntryKeys(
                 }
             }
             if (steps_node) |sn| {
-                switch (sn.get(parsed_zon.zoir)) {
+                switch (sn.get(&parsed_zon.zoir)) {
                     .array_literal => |steps| {
                         var si: u32 = 0;
                         while (si < steps.len) : (si += 1) {
-                            switch (steps.at(si).get(parsed_zon.zoir)) {
+                            switch (steps.at(si).get(&parsed_zon.zoir)) {
                                 .struct_literal => |step_sl| {
                                     for (step_sl.names) |stn| {
-                                        const key = stn.get(parsed_zon.zoir);
+                                        const key = stn.get(&parsed_zon.zoir);
                                         const known = blk: {
-                                            inline for (@typeInfo(Step).@"struct".fields) |f| {
-                                                if (std.mem.eql(u8, key, f.name)) break :blk true;
+                                            inline for (@typeInfo(Step).@"struct".field_names) |f_name| {
+                                                if (std.mem.eql(u8, key, f_name)) break :blk true;
                                             }
                                             break :blk false;
                                         };
@@ -1133,7 +1118,7 @@ pub fn loadLanguageBuildsFromSource(
     // The CONTAINER shape stays strict (a list of entries — this is the
     // schema-stable spine selection depends on); only entry INTERIORS get
     // the forward-compat treatment.
-    const elems = switch (lb_node.get(parsed_zon.zoir)) {
+    const elems = switch (lb_node.get(&parsed_zon.zoir)) {
         .empty_literal => return null,
         .array_literal => |arr| arr,
         else => {
@@ -1176,7 +1161,7 @@ pub fn loadLanguageBuildsFromSource(
                 continue;
             },
         };
-        defer std.zon.parse.free(allocator, probe);
+        defer zon_owned.free(allocator, probe);
 
         // The selection key itself is schema-stable: empty/unsafe names
         // are authoring errors for EVERY assembler version, not schema
@@ -1216,7 +1201,7 @@ pub fn loadLanguageBuildsFromSource(
                 ".language_builds",
                 ".language_builds = .{{ .{{ .language = \"…\", .steps = .{{ <#586 steps> }} }}, … }}",
             );
-            errdefer std.zon.parse.free(allocator, entry);
+            errdefer zon_owned.free(allocator, entry);
             try validateSteps(plugin_name, ".language_builds", entry.steps);
             result = LanguageBuilds{ .entry = entry, .steps = entry.steps, .allocator = allocator };
         } else {
@@ -1255,7 +1240,7 @@ pub fn loadLanguageBuildsFromDir(
     };
     defer allocator.free(raw_bytes);
 
-    const raw_z = try allocator.dupeZ(u8, raw_bytes);
+    const raw_z = try allocator.dupeSentinel(u8, raw_bytes, 0);
     defer allocator.free(raw_z);
 
     return loadLanguageBuildsFromSource(allocator, raw_z, plugin_name, manifest_path, language);

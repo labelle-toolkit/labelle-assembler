@@ -3,13 +3,13 @@
 .{
     .cli_version = "3.0.0",
     .resolved = .{
-        .core = .{ .version = "2.0.0" },
-        .engine = .{ .version = "3.0.0" },
-        .gfx = .{ .version = "2.0.0" },
+        .core = .{ .version = "3.0.0" },
+        .engine = .{ .version = "5.0.0" },
+        .gfx = .{ .version = "3.0.0" },
         .labelle = .{ .version = "3.0.0" },
         .ecs = .{ .name = "zig_ecs" },
     },
     .plugins = .{
-        .{ .name = "web", .repo = "github.com/labelle-toolkit/labelle-web", .version = "0.3.2" },
+        .{ .name = "web", .repo = "github.com/labelle-toolkit/labelle-web", .version = "0.6.0" },
     },
 }

@@ -53,7 +53,7 @@ const io = std.testing.io;
 /// a hardcoded POSIX `e2e` simply is not there on Windows (#699). Spelled as
 /// a comptime const rather than `builtin.target.exeFileExt()` inline, which
 /// does not const-fold inside a `++`.
-const exe_suffix = if (builtin.os.tag == .windows) ".exe" else "";
+const exe_suffix = if (builtin.target.os.tag == .windows) ".exe" else "";
 
 test {
     zspec.runAll(@This());
@@ -78,7 +78,7 @@ fn indexOfOrFail(haystack: []const u8, needle: []const u8) !usize {
 fn sokolFixtureRepoAbs(allocator: std.mem.Allocator) ![]const u8 {
     const abs = try std.Io.Dir.cwd().realPathFileAlloc(io, "backends/sokol", allocator);
     defer allocator.free(abs);
-    return std.fmt.allocPrint(allocator, "local:{s}", .{abs});
+    return allocator.print("local:{s}", .{abs});
 }
 
 /// The crystal manifest entry, `zig`-flavored for a runnable suite: the
@@ -96,7 +96,7 @@ fn crystalManifest(allocator: std.mem.Allocator) ![]const u8 {
     // macOS, where the path has no backslashes to trip over.
     const zig_exe = try generate.escapeZonString(allocator, test_options.zig_exe);
     defer allocator.free(zig_exe);
-    return std.fmt.allocPrint(allocator,
+    return allocator.print(
         \\.{{
         \\    .name = "scripting",
         \\    .manifest_version = 1,
@@ -143,15 +143,15 @@ const crystal_build_step_oses = [_]std.Target.Os.Tag{ .macos, .linux };
 
 /// Whether the fixture declares any crystal build step for the host OS.
 ///
-/// Deliberately a RUNTIME predicate, not a comptime one. `builtin.os.tag` is
-/// comptime-known, so `if (builtin.os.tag == ...) return error.SkipZigTest;`
+/// Deliberately a RUNTIME predicate, not a comptime one. `builtin.target.os.tag` is
+/// comptime-known, so `if (builtin.target.os.tag == ...) return error.SkipZigTest;`
 /// would make the rest of the test body statically unreachable and therefore
 /// UNANALYSED — the trap recorded in #699, where a guard like that was hiding
 /// code that did not compile rather than a test that failed. Laundering the
 /// tag through a runtime local keeps the branch a real one, so everything
 /// after the skip is still type-checked and compiled on every platform.
 fn hostHasCrystalBuildSteps() bool {
-    var host: std.Target.Os.Tag = builtin.os.tag;
+    var host: std.Target.Os.Tag = builtin.target.os.tag;
     _ = &host;
     for (crystal_build_step_oses) |tag| {
         if (host == tag) return true;
@@ -270,12 +270,12 @@ const StagedCrystalProject = struct {
 
 /// The host's expected localization-step name — the fixture declares one
 /// per OS and the generate must select exactly the host's.
-const host_localize_name = switch (builtin.os.tag) {
+const host_localize_name = switch (builtin.target.os.tag) {
     .macos => "localize-main-macos",
     .linux => "localize-main-linux",
     else => "localize-unsupported-host",
 };
-const other_localize_name = switch (builtin.os.tag) {
+const other_localize_name = switch (builtin.target.os.tag) {
     .macos => "localize-main-linux",
     .linux => "localize-main-macos",
     else => "localize-unsupported-host",
@@ -331,9 +331,9 @@ pub const CRYSTAL_SPLICE_E2E = struct {
         defer allocator.free(build_zig);
         _ = try indexOfOrFail(build_zig, "const plugin_scripting_dep = b.dependency(\"labelle_scripting\", .{ .target = target, .optimize = optimize, .language = .crystal });");
         // Exactly the HOST's localization step; the other OS's is absent.
-        const host_pin = try std.fmt.allocPrint(allocator, "// .build step '{s}' of plugin 'scripting'", .{host_localize_name});
+        const host_pin = try allocator.print("// .build step '{s}' of plugin 'scripting'", .{host_localize_name});
         defer allocator.free(host_pin);
-        const other_pin = try std.fmt.allocPrint(allocator, "'{s}'", .{other_localize_name});
+        const other_pin = try allocator.print("'{s}'", .{other_localize_name});
         defer allocator.free(other_pin);
         _ = try indexOfOrFail(build_zig, host_pin);
         try std.testing.expect(std.mem.indexOf(u8, build_zig, other_pin) == null);
@@ -346,8 +346,8 @@ pub const CRYSTAL_SPLICE_E2E = struct {
         _ = try indexOfOrFail(build_zig, "exe.step.dependOn(&plugin_scripting_build_step_1.step);");
         // The resolved library paths: the {crystal_env:…} token became the
         // SPLIT entries (never one bogus whole-value path).
-        const lp_a = try indexOfOrFail(build_zig, "exe.root_module.addLibraryPath(.{ .cwd_relative = \"/fake/liba\" });");
-        const lp_b = try indexOfOrFail(build_zig, "exe.root_module.addLibraryPath(.{ .cwd_relative = \"/fake/libb\" });");
+        const lp_a = try indexOfOrFail(build_zig, "exe.root_module.addLibraryPath(b.graph.cwdRelativePath(\"/fake/liba\"));");
+        const lp_b = try indexOfOrFail(build_zig, "exe.root_module.addLibraryPath(b.graph.cwdRelativePath(\"/fake/libb\"));");
         try std.testing.expect(lp_a < lp_b);
         try std.testing.expect(std.mem.indexOf(u8, build_zig, "/fake/liba:/fake/libb") == null);
         // The per-OS system libs ride the switch emission.
@@ -392,7 +392,7 @@ pub const CRYSTAL_SPLICE_E2E = struct {
         try staged.tmp.dir.createDirPath(io, "e2e/plugin-build/scripting");
         var e2e_dir = try staged.tmp.dir.openDir(io, "e2e", .{});
         defer e2e_dir.close(io);
-        const e2e_build = try std.fmt.allocPrint(allocator,
+        const e2e_build = try allocator.print(
             \\const std = @import("std");
             \\pub fn build(b: *std.Build) void {{
             \\    const target = b.standardTargetOptions(.{{}});

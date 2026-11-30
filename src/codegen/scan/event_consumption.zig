@@ -401,9 +401,9 @@ pub fn filterConsumedEvents(
         allocator.free(needles);
     }
     for (entries, 0..) |e, i| {
-        const qualified = try std.fmt.allocPrint(allocator, "{s}__{s}", .{ e.plugin_sanitized, e.event_name });
+        const qualified = try allocator.print("{s}__{s}", .{ e.plugin_sanitized, e.event_name });
         errdefer allocator.free(qualified);
-        const dotted = try std.fmt.allocPrint(allocator, "{s}.{s}", .{ e.plugin_import_name, e.event_name });
+        const dotted = try allocator.print("{s}.{s}", .{ e.plugin_import_name, e.event_name });
         needles[i] = .{ .qualified = qualified, .dotted = dotted };
         needles_built = i + 1;
     }
@@ -579,9 +579,9 @@ pub fn detectUngatedEmits(
         }
         for (idxs.items, 0..) |entry_idx, j| {
             const e = entries[entry_idx];
-            const dot_tag = try std.fmt.allocPrint(allocator, ".{s}__{s}", .{ e.plugin_sanitized, e.event_name });
+            const dot_tag = try allocator.print(".{s}__{s}", .{ e.plugin_sanitized, e.event_name });
             errdefer allocator.free(dot_tag);
-            const quoted_tag = try std.fmt.allocPrint(allocator, "\"{s}__{s}\"", .{ e.plugin_sanitized, e.event_name });
+            const quoted_tag = try allocator.print("\"{s}__{s}\"", .{ e.plugin_sanitized, e.event_name });
             needles[j] = .{ .qualified = dot_tag, .dotted = "", .quoted = quoted_tag };
             needles_built = j + 1;
         }
@@ -860,7 +860,7 @@ fn isFlowsDir(parent_dir: []const u8, child_name: []const u8) bool {
 fn isOrphanFlowSidecar(allocator: std.mem.Allocator, dir_path: []const u8, file_name: []const u8) !bool {
     if (!std.mem.endsWith(u8, file_name, ".zig")) return false;
     const stem = file_name[0 .. file_name.len - ".zig".len];
-    const source_name = try std.fmt.allocPrint(allocator, "{s}.flow.jsonc", .{stem});
+    const source_name = try allocator.print("{s}.flow.jsonc", .{stem});
     defer allocator.free(source_name);
     const source_path = try std.fs.path.join(allocator, &.{ dir_path, source_name });
     defer allocator.free(source_path);
@@ -1462,7 +1462,7 @@ test "filterConsumedEvents: the TESTS-target pass keeps scanning tests/ so the r
 }
 
 test "filterConsumedEvents: a consumer inside a SYMLINKED convention dir is found (dir symlinks followed) (#631 codex)" {
-    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    if (@import("builtin").target.os.tag == .windows) return error.SkipZigTest;
     const io = testing.io;
     const allocator = testing.allocator;
     var tmp = testing.tmpDir(.{});
@@ -1495,7 +1495,7 @@ test "filterConsumedEvents: a consumer inside a SYMLINKED convention dir is foun
 }
 
 test "filterConsumedEvents: a directory-symlink loop terminates (visited-set cycle protection) (#631 codex)" {
-    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    if (@import("builtin").target.os.tag == .windows) return error.SkipZigTest;
     const io = testing.io;
     const allocator = testing.allocator;
     var tmp = testing.tmpDir(.{});
@@ -1520,7 +1520,7 @@ test "filterConsumedEvents: a directory-symlink loop terminates (visited-set cyc
 }
 
 test "filterConsumedEvents: a symlink INTO an excluded dependency root cannot smuggle it back in (#631 codex)" {
-    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    if (@import("builtin").target.os.tag == .windows) return error.SkipZigTest;
     const io = testing.io;
     const allocator = testing.allocator;
     var tmp = testing.tmpDir(.{});
@@ -1546,7 +1546,7 @@ test "filterConsumedEvents: a symlink INTO an excluded dependency root cannot sm
 }
 
 test "filterConsumedEvents: a symlink to a CHILD of an excluded root cannot smuggle it back in (ancestor-aware exclusion) (#631 codex)" {
-    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    if (@import("builtin").target.os.tag == .windows) return error.SkipZigTest;
     const io = testing.io;
     const allocator = testing.allocator;
     var tmp = testing.tmpDir(.{});
@@ -2059,7 +2059,7 @@ test "detectUngatedEmits + filterConsumedEvents: ungated tag with no consumer an
     }
     for (ungated_test_entries, flags) |e, is_ungated| {
         if (!is_ungated) continue;
-        const tag = try std.fmt.allocPrint(allocator, "{s}__{s}", .{ e.plugin_sanitized, e.event_name });
+        const tag = try allocator.print("{s}__{s}", .{ e.plugin_sanitized, e.event_name });
         errdefer allocator.free(tag);
         try force_tags.append(allocator, tag);
     }
@@ -2137,7 +2137,7 @@ test "resolveDeclaredConsume + filterConsumedEvents: a declared consume keeps th
     });
 
     const matched = try resolveDeclaredConsume(&test_entries, "consumer", "box2d.collision_begin");
-    const tag = try std.fmt.allocPrint(allocator, "{s}__{s}", .{ matched.plugin_sanitized, matched.event_name });
+    const tag = try allocator.print("{s}__{s}", .{ matched.plugin_sanitized, matched.event_name });
     defer allocator.free(tag);
 
     const root = try tmp.dir.realPathFileAlloc(io, ".", allocator);

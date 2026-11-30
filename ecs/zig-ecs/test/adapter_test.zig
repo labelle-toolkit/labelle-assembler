@@ -152,7 +152,7 @@ test "view after destroyEntity returns clean results" {
 }
 
 test "double destroyEntity is safe in release mode" {
-    if (comptime @import("builtin").mode == .Debug) return;
+    if (comptime @import("builtin").mode == .debug) return;
     var ecs = Adapter.init(testing.allocator);
     defer ecs.deinit();
 

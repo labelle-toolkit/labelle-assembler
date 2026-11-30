@@ -115,14 +115,14 @@ pub fn parseTarget(target: []const u8) ?config.Platform {
 /// " desktop ios android wasm" — the accepted target names, for messages.
 pub const target_list = blk: {
     var out: []const u8 = "";
-    for (@typeInfo(config.Platform).@"enum".fields) |f| out = out ++ " " ++ f.name;
+    for (@typeInfo(config.Platform).@"enum".field_names) |f_name| out = out ++ " " ++ f_name;
     break :blk out;
 };
 
 /// The generated target directory name (without `.labelle/`), exactly as
 /// `generate` computes it.
 pub fn targetDirName(allocator: std.mem.Allocator, cfg: ProjectConfig, target: []const u8) ![]const u8 {
-    return std.fmt.allocPrint(allocator, "{s}_{s}", .{ cfg.backendName(), target });
+    return allocator.print("{s}_{s}", .{ cfg.backendName(), target });
 }
 
 /// A first-party manifest's `.capabilities`, recorded at the version
@@ -136,16 +136,16 @@ const BuiltinSnapshot = struct {
 };
 
 const builtin_snapshots = [_]BuiltinSnapshot{
-    // labelle-bgfx v0.30.0 backend.manifest.v2.zon
-    .{ .backend = .bgfx, .version = "0.30.0", .capabilities = &.{ .android, .surface_loss, .compressed_textures, .screenshots, .gamepad_polling, .raw_gui_adapter, .wasm } },
+    // labelle-bgfx v0.43.0 backend.manifest.v2.zon
+    .{ .backend = .bgfx, .version = "0.43.0", .capabilities = &.{ .android, .surface_loss, .compressed_textures, .screenshots, .gamepad_polling, .raw_gui_adapter, .wasm } },
     // labelle-wgpu v0.3.0
     .{ .backend = .wgpu, .version = "0.3.0", .capabilities = &.{.compressed_textures} },
-    // labelle-null v0.3.0
-    .{ .backend = .null, .version = "0.3.0", .capabilities = &.{.headless} },
-    // labelle-sdl v0.3.1
-    .{ .backend = .sdl, .version = "0.3.1", .capabilities = &.{.gamepad_polling} },
-    // labelle-raylib v0.3.0
-    .{ .backend = .raylib, .version = "0.3.0", .capabilities = &.{ .screenshots, .compressed_textures, .fonts, .gamepad_polling, .wasm, .audio_ogg } },
+    // labelle-null v0.4.0
+    .{ .backend = .null, .version = "0.4.0", .capabilities = &.{.headless} },
+    // labelle-sdl v0.5.0
+    .{ .backend = .sdl, .version = "0.5.0", .capabilities = &.{.gamepad_polling} },
+    // labelle-raylib v0.4.0
+    .{ .backend = .raylib, .version = "0.4.0", .capabilities = &.{ .screenshots, .compressed_textures, .fonts, .gamepad_polling, .wasm, .audio_ogg } },
     // labelle-sokol v0.8.0
     .{ .backend = .sokol, .version = "0.8.0", .capabilities = &.{ .screenshots, .compressed_textures, .fonts, .gamepad_polling, .raw_gui_adapter, .surface_loss, .wasm, .android, .ios, .audio_ogg } },
 };
@@ -231,7 +231,7 @@ pub fn describeWith(arena: std.mem.Allocator, cfg_in: ProjectConfig, project_dir
 
     var desc: Description = .{
         .target = target,
-        .target_dir = try std.fmt.allocPrint(arena, ".labelle/{s}", .{try targetDirName(arena, cfg, target)}),
+        .target_dir = try arena.print(".labelle/{s}", .{try targetDirName(arena, cfg, target)}),
         .backend = .{
             .name = name,
             .id = null,
@@ -275,11 +275,11 @@ pub fn describeWith(arena: std.mem.Allocator, cfg_in: ProjectConfig, project_dir
         } else if (state == .missing and bp != null) {
             if (builtinSnapshot(bp.?) != null) {
                 desc.capabilities_source = .builtin;
-                desc.backend.id = try std.fmt.allocPrint(arena, "labelle.{s}", .{name});
+                desc.backend.id = try arena.print("labelle.{s}", .{name});
             }
         }
         desc.supported = false;
-        desc.reason = try std.fmt.allocPrint(arena, "backend '{s}' has no target '{s}': this assembler generates for{s}", .{ name, target, target_list });
+        desc.reason = try arena.print("backend '{s}' has no target '{s}': this assembler generates for{s}", .{ name, target, target_list });
         return desc;
     }
 
@@ -304,9 +304,9 @@ pub fn describeWith(arena: std.mem.Allocator, cfg_in: ProjectConfig, project_dir
         // "supported" for a package describe never saw (#777).
         desc.supported = false;
         desc.reason = if (resolved == null) blk: {
-            const why = if (bp) |b| try path_key.problem(arena, @import("builtin").os.tag, b.repo, b.version) else null;
-            break :blk try std.fmt.allocPrint(arena, "labelle-assembler: {s}", .{why orelse "the backend package cannot be used as a cache path on this system"});
-        } else try std.fmt.allocPrint(arena, "labelle-assembler: cannot access backend package directory '{s}': {s}", .{ pkg_dir, @errorName(state.inaccessible) });
+            const why = if (bp) |b| try path_key.problem(arena, @import("builtin").target.os.tag, b.repo, b.version) else null;
+            break :blk try arena.print("labelle-assembler: {s}", .{why orelse "the backend package cannot be used as a cache path on this system"});
+        } else try arena.print("labelle-assembler: cannot access backend package directory '{s}': {s}", .{ pkg_dir, @errorName(state.inaccessible) });
         return desc;
     }
 
@@ -322,7 +322,7 @@ pub fn describeWith(arena: std.mem.Allocator, cfg_in: ProjectConfig, project_dir
     desc.capabilities_source = .builtin;
     // A first-party provider's id is derivable without its manifest
     // (`validateProviderIdentity`: "a built-in derives labelle.<name>").
-    desc.backend.id = try std.fmt.allocPrint(arena, "labelle.{s}", .{name});
+    desc.backend.id = try arena.print("labelle.{s}", .{name});
     if (!desc.supported) return desc;
     const required = try capabilities.requiredCapabilities(arena, cfg);
     if (try capabilities.missingMessage(arena, required, snap.capabilities, desc.backend.id.?)) |msg| {
@@ -443,7 +443,7 @@ const Fixture = struct {
     }
 
     fn parse(f: *Fixture, source: []const u8) !ProjectConfig {
-        const z = try f.arena().dupeZ(u8, source);
+        const z = try f.arena().dupeSentinel(u8, source, 0);
         return @import("plugin_params.zig").parseProjectConfig(f.arena(), z);
     }
 
@@ -541,7 +541,7 @@ test "describe: a third-party .backend_package with no .backend names the target
     try testing.expect(i.package_dir != null);
     try testing.expectEqual(CapabilitySource.manifest, i.capabilities_source);
     try testing.expect(i.supported);
-    const gen_name = try std.fmt.allocPrint(f.arena(), "{s}_{s}", .{ cfg.backendName(), @tagName(config.Platform.desktop) });
+    const gen_name = try f.arena().print("{s}_{s}", .{ cfg.backendName(), @tagName(config.Platform.desktop) });
     try testing.expectEqualStrings(i.target_dir[".labelle/".len..], gen_name);
 }
 
@@ -611,7 +611,7 @@ test "describe: JSON shape (golden)" {
         \\    "name": "raylib",
         \\    "id": "labelle.raylib",
         \\    "repo": "github.com/labelle-toolkit/labelle-raylib",
-        \\    "version": "0.3.0",
+        \\    "version": "0.4.0",
         \\    "local_path": null
         \\  },
         \\  "asset_format": "astc",
@@ -624,7 +624,7 @@ test "describe: JSON shape (golden)" {
     try testing.expectEqualStrings(golden, out.written());
 
     // And the installed, supported form carries `package_dir` and no `reason`.
-    try f.installPackage("plugins/github.com/labelle-toolkit/labelle-raylib/0.3.0", try manifestV2(f.arena(), "labelle.raylib", ".screenshots", loop_desktop));
+    try f.installPackage("plugins/github.com/labelle-toolkit/labelle-raylib/0.4.0", try manifestV2(f.arena(), "labelle.raylib", ".screenshots", loop_desktop));
     const i = try describe(f.arena(), cfg, f.dir, "desktop");
     var out2: std.Io.Writer.Allocating = .init(f.arena());
     try writeJson(&out2.writer, i);
@@ -641,11 +641,11 @@ test "describe: builtin snapshots track builtinProvider's default versions" {
     // version's `.capabilities` here would make `describe` answer for a
     // version nobody installs. Every Backend tag must have a snapshot, at
     // exactly the default version.
-    inline for (@typeInfo(config.Backend).@"enum".fields) |field| {
-        const tag: config.Backend = @enumFromInt(field.value);
+    inline for (@typeInfo(config.Backend).@"enum".field_names, @typeInfo(config.Backend).@"enum".field_values) |field_name, field_value| {
+        const tag: config.Backend = @fromBackingInt(field_value);
         const official = ProjectConfig.builtinProvider(tag).?;
         const snap = builtinSnapshot(official) orelse {
-            std.debug.print("no describe snapshot for builtin '{s}' at {s}\n", .{ field.name, official.version });
+            std.debug.print("no describe snapshot for builtin '{s}' at {s}\n", .{ field_name, official.version });
             return error.TestExpectedSnapshot;
         };
         try testing.expectEqual(tag, snap.backend);
@@ -671,7 +671,7 @@ test "describe: human output" {
 fn writeTemplates(dir: std.Io.Dir, pkg_rel: []const u8) !void {
     var buf: [512]u8 = undefined;
     for ([_][]const u8{ "t/d.txt", "t/a.txt", "templates/desktop.txt", "templates/android.txt" }) |t| {
-        const path = try std.fmt.bufPrint(&buf, "{s}/{s}", .{ pkg_rel, t });
+        const path = try std.mem.print(&buf, "{s}/{s}", .{ pkg_rel, t });
         try dir.createDirPath(testing.io, std.fs.path.dirname(path).?);
         try dir.writeFile(testing.io, .{ .sub_path = path, .data = "" });
     }
@@ -680,8 +680,8 @@ fn writeTemplates(dir: std.Io.Dir, pkg_rel: []const u8) !void {
 /// A v2 manifest for the fixtures. `id` null omits `.id`; `platforms` is
 /// the `.platforms` body.
 fn manifestV2(a: std.mem.Allocator, id: ?[]const u8, caps: []const u8, platforms: []const u8) ![]const u8 {
-    const id_line = if (id) |i| try std.fmt.allocPrint(a, "    .id = \"{s}\",\n", .{i}) else "";
-    return std.fmt.allocPrint(a,
+    const id_line = if (id) |i| try a.print("    .id = \"{s}\",\n", .{i}) else "";
+    return a.print(
         \\.{{
         \\    .manifest_version = 2,
         \\    .dir_name = "x",
@@ -710,7 +710,7 @@ fn caseManifest(a: std.mem.Allocator, c: Case) ![]const u8 {
         if (!std.mem.eql(u8, r, "BUILD_HOOK")) return r;
         const base = try manifestV2(a, "acme.acme", ".screenshots", loop_desktop);
         // Splice `.build_hook` in before the closing brace.
-        return std.fmt.allocPrint(a, "{s}    .build_hook = \"backend.hook.zig\",\n}}", .{base[0 .. base.len - 1]});
+        return a.print("{s}    .build_hook = \"backend.hook.zig\",\n}}", .{base[0 .. base.len - 1]});
     }
     return manifestV2(a, c.id, c.caps, c.platforms);
 }
@@ -852,7 +852,7 @@ test "describe: an unknown target still reads the installed manifest for backend
 test "describe: an installed package dir with no manifest keeps capabilities_source unknown" {
     var f = try Fixture.init();
     defer f.deinit();
-    try f.installFile("plugins/github.com/labelle-toolkit/labelle-raylib/0.3.0", null, "");
+    try f.installFile("plugins/github.com/labelle-toolkit/labelle-raylib/0.4.0", null, "");
     const d = try describe(f.arena(), try f.parse(".{ .name = \"g\", .backend = .raylib }"), f.dir, "desktop");
     try testing.expect(!d.supported);
     try testing.expectEqual(CapabilitySource.unknown, d.capabilities_source);
@@ -862,7 +862,7 @@ test "describe: an installed package dir with no manifest keeps capabilities_sou
 test "describe: installed-but-no-manifest human wording follows package_dir, not 'not installed' (#777)" {
     var f = try Fixture.init();
     defer f.deinit();
-    try f.installFile("plugins/github.com/labelle-toolkit/labelle-raylib/0.3.0", null, "");
+    try f.installFile("plugins/github.com/labelle-toolkit/labelle-raylib/0.4.0", null, "");
     const d = try describe(f.arena(), try f.parse(".{ .name = \"g\", .backend = .raylib }"), f.dir, "desktop");
     try testing.expect(d.package_dir != null);
     try testing.expectEqual(CapabilitySource.unknown, d.capabilities_source);
@@ -914,7 +914,7 @@ test "describe: a git+https spelling of the official repo is not answered from t
     defer f.deinit();
     const a = f.arena();
     const v = ProjectConfig.builtinProvider(.sokol).?.version;
-    const src = try std.fmt.allocPrint(a, ".{{ .name = \"g\", .y_axis = .up, .backend = .sokol, .backend_package = .{{ .name = \"sokol\", .repo = \"git+https://github.com/labelle-toolkit/labelle-sokol\", .version = \"{s}\" }} }}", .{v});
+    const src = try a.print(".{{ .name = \"g\", .y_axis = .up, .backend = .sokol, .backend_package = .{{ .name = \"sokol\", .repo = \"git+https://github.com/labelle-toolkit/labelle-sokol\", .version = \"{s}\" }} }}", .{v});
     const cfg = try f.parse(src);
 
     // Not installed: previously `builtin` + supported (sameRemote accepted
@@ -928,7 +928,7 @@ test "describe: a git+https spelling of the official repo is not answered from t
     try testing.expect(d.backend.id == null);
 
     // The installed half needs that path on disk — POSIX only (#782).
-    if (@import("builtin").os.tag == .windows) return;
+    if (@import("builtin").target.os.tag == .windows) return;
 
     // Installed with its real `labelle.sokol` id: the identity check (the
     // classification the snapshot now shares) refuses it, and describe says so.

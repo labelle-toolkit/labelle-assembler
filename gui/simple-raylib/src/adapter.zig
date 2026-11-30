@@ -141,7 +141,7 @@ pub fn devOverlay(fps: i32, entity_count: u32, draw_calls: u32) void {
 
     // FPS
     var fps_buf: [32]u8 = undefined;
-    const fps_str = std.fmt.bufPrint(&fps_buf, "FPS: {d}", .{fps}) catch "FPS: ?";
+    const fps_str = std.mem.print(&fps_buf, "FPS: {d}", .{fps}) catch "FPS: ?";
     fps_buf[fps_str.len] = 0;
     const fps_z: [:0]const u8 = fps_buf[0..fps_str.len :0];
     const fps_color: rl.Color = if (fps >= 55) .{ .r = 100, .g = 255, .b = 100, .a = 255 } else if (fps >= 30) .{ .r = 255, .g = 255, .b = 100, .a = 255 } else .{ .r = 255, .g = 100, .b = 100, .a = 255 };
@@ -149,14 +149,14 @@ pub fn devOverlay(fps: i32, entity_count: u32, draw_calls: u32) void {
 
     // Entity count
     var ent_buf: [32]u8 = undefined;
-    const ent_str = std.fmt.bufPrint(&ent_buf, "Entities: {d}", .{entity_count}) catch "Entities: ?";
+    const ent_str = std.mem.print(&ent_buf, "Entities: {d}", .{entity_count}) catch "Entities: ?";
     ent_buf[ent_str.len] = 0;
     const ent_z: [:0]const u8 = ent_buf[0..ent_str.len :0];
     rl.drawText(ent_z, ox + 8, oy + 26, 16, .{ .r = 200, .g = 200, .b = 200, .a = 255 });
 
     // Draw calls
     var dc_buf: [32]u8 = undefined;
-    const dc_str = std.fmt.bufPrint(&dc_buf, "Draw calls: {d}", .{draw_calls}) catch "Draw calls: ?";
+    const dc_str = std.mem.print(&dc_buf, "Draw calls: {d}", .{draw_calls}) catch "Draw calls: ?";
     dc_buf[dc_str.len] = 0;
     const dc_z: [:0]const u8 = dc_buf[0..dc_str.len :0];
     rl.drawText(dc_z, ox + 8, oy + 46, 16, .{ .r = 200, .g = 200, .b = 200, .a = 255 });

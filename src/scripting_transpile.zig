@@ -263,8 +263,7 @@ fn tscPlatformRow(os_tag: std.Target.Os.Tag, arch: std.Target.Cpu.Arch) ?TscPlat
 
 /// The registry tarball URL for a platform row. Caller frees.
 fn tscTarballUrl(allocator: std.mem.Allocator, row: TscPlatform) ![]u8 {
-    return std.fmt.allocPrint(
-        allocator,
+    return allocator.print(
         "https://registry.npmjs.org/@typescript/typescript-{s}/-/typescript-{s}-{s}.tgz",
         .{ row.npm_suffix, row.npm_suffix, TSC_VERSION },
     );
@@ -281,7 +280,7 @@ fn tscBinaryRelPath(os_tag: std.Target.Os.Tag) []const u8 {
 fn diag(comptime fmt: []const u8, args: anytype) void {
     const io = config.globalIo();
     var buf: [1024]u8 = undefined;
-    const msg = std.fmt.bufPrint(&buf, "labelle-assembler: " ++ fmt ++ "\n", args) catch
+    const msg = std.mem.print(&buf, "labelle-assembler: " ++ fmt ++ "\n", args) catch
         "labelle-assembler: typescript transpile: diagnostic too long\n";
     std.Io.File.stderr().writeStreamingAll(io, msg) catch {};
 }
@@ -415,7 +414,7 @@ fn fetchAndStageTool(allocator: std.mem.Allocator, cache_root: []const u8, t: Re
     const unique = std.fmt.bytesToHex(raw, .lower);
 
     var slug_buf: [160]u8 = undefined;
-    const slug = std.fmt.bufPrint(&slug_buf, "{s}-{s}-{s}", .{ t.version, t.label, unique }) catch
+    const slug = std.mem.print(&slug_buf, "{s}-{s}-{s}", .{ t.version, t.label, unique }) catch
         return error.NameTooLong;
     const archive = try cache.getTempPath(allocator, "labelle-tsc", slug);
     defer allocator.free(archive);
@@ -436,7 +435,7 @@ fn fetchAndStageTool(allocator: std.mem.Allocator, cache_root: []const u8, t: Re
     // keeps it visually apart from real platform dirs). `--strip-components=1`
     // drops the npm `package/` wrapper, so `lib/tsc` lands directly under it.
     var staging_name_buf: [96]u8 = undefined;
-    const staging_name = std.fmt.bufPrint(&staging_name_buf, ".staging-{s}-{s}", .{ t.label, unique }) catch
+    const staging_name = std.mem.print(&staging_name_buf, ".staging-{s}-{s}", .{ t.label, unique }) catch
         return error.NameTooLong;
     const staging_dir = try std.fs.path.join(allocator, &.{ version_dir, staging_name });
     defer allocator.free(staging_dir);
@@ -463,7 +462,7 @@ fn fetchAndStageTool(allocator: std.mem.Allocator, cache_root: []const u8, t: Re
     try assertBinaryWithinStaging(allocator, staging_dir, staged_bin, t.name);
     // npm tarballs carry the executable bit and system tar preserves it;
     // belt-and-braces for exotic tar/umask setups (windows needs none).
-    if (builtin.os.tag != .windows) ensureExecutable(staged_bin);
+    if (builtin.target.os.tag != .windows) ensureExecutable(staged_bin);
 
     try promoteStagedTool(staging_dir, tool_dir, bin_path);
     return bin_path;
@@ -560,10 +559,10 @@ fn ensureExecutable(path: []const u8) void {
 fn ensureTscTool(allocator: std.mem.Allocator) ![]const u8 {
     if (tsc_tool_override) |p| return p;
 
-    const row = tscPlatformRow(builtin.os.tag, builtin.cpu.arch) orelse {
+    const row = tscPlatformRow(builtin.target.os.tag, builtin.target.cpu.arch) orelse {
         diag(
             "no pinned typescript {s} native compiler for {s}-{s} (pinned platforms: darwin-arm64/x64, linux-x64/arm64, win32-x64) — author .js against contract/labelle.d.ts on this host, or add the platform row",
-            .{ TSC_VERSION, @tagName(builtin.os.tag), @tagName(builtin.cpu.arch) },
+            .{ TSC_VERSION, @tagName(builtin.target.os.tag), @tagName(builtin.target.cpu.arch) },
         );
         return error.TscToolUnsupportedPlatform;
     };
@@ -688,7 +687,7 @@ fn fetchGenericToolAt(
     // platform) tuple is a distinct dir — a cold, re-verified fetch — never
     // a hit on a binary proven against a stale pin.
     const slug = cacheHashSlug(sha512);
-    const platform_dir = try std.fmt.allocPrint(allocator, "{s}-{s}", .{ platform.platform, &slug });
+    const platform_dir = try allocator.print("{s}-{s}", .{ platform.platform, &slug });
     defer allocator.free(platform_dir);
 
     return fetchAndStageTool(allocator, cache_root, .{
@@ -724,8 +723,8 @@ fn hostArchName(arch: std.Target.Cpu.Arch) ?[]const u8 {
 /// The `.platforms` pin matching this host, or null (unknown host, or no
 /// row covers it).
 fn selectHostPlatform(cap: plugin_manifest.TranspileCapability) ?plugin_manifest.TranspilePlatform {
-    const os_name = hostOsName(builtin.os.tag) orelse return null;
-    const arch_name = hostArchName(builtin.cpu.arch) orelse return null;
+    const os_name = hostOsName(builtin.target.os.tag) orelse return null;
+    const arch_name = hostArchName(builtin.target.cpu.arch) orelse return null;
     for (cap.platforms) |p| {
         if (std.mem.eql(u8, p.os, os_name) and std.mem.eql(u8, p.arch, arch_name)) return p;
     }
@@ -740,7 +739,7 @@ fn diagUnsupportedHost(cap: plugin_manifest.TranspileCapability) void {
     var w = std.Io.Writer.fixed(&buf);
     w.print(
         "labelle-assembler: no pinned \"{s}\" transpile toolchain for {s}-{s} — the scripting plugin's `.transpile` platforms are:",
-        .{ cap.toolchain, @tagName(builtin.os.tag), @tagName(builtin.cpu.arch) },
+        .{ cap.toolchain, @tagName(builtin.target.os.tag), @tagName(builtin.target.cpu.arch) },
     ) catch {};
     for (cap.platforms) |p| {
         w.print(" {s}-{s}", .{ p.os, p.arch }) catch {};
@@ -1010,7 +1009,7 @@ fn collectDtsComponents(
         var prefix_buf: [128]u8 = undefined;
         const prefix = scan.packNamespacePrefix(pack.name, &prefix_buf);
         for (pack_decls) |decl| {
-            const key = try std.fmt.allocPrint(aa, "{s}__{s}", .{ prefix, decl.name });
+            const key = try aa.print("{s}__{s}", .{ prefix, decl.name });
             try list.append(aa, .{ .key = key, .fields = try mapParsedFields(aa, decl.fields) });
         }
     }
@@ -2056,8 +2055,8 @@ test "runPhase: a .ts/.js stem collision fails BEFORE tool resolution (poison ov
 /// A one-row `.transpile` platform pin for the CURRENT host (null when the
 /// host is outside the shipped os/arch set — the caller skips the test).
 fn hostPlatformRow(sha512: ?[]const u8) ?plugin_manifest.TranspilePlatform {
-    const os_name = hostOsName(builtin.os.tag) orelse return null;
-    const arch_name = hostArchName(builtin.cpu.arch) orelse return null;
+    const os_name = hostOsName(builtin.target.os.tag) orelse return null;
+    const arch_name = hostArchName(builtin.target.cpu.arch) orelse return null;
     return .{ .os = os_name, .arch = arch_name, .platform = "host-pkg", .binary = "lib/tsc", .sha512 = sha512 };
 }
 
@@ -2153,7 +2152,7 @@ test "fetchGenericToolAt: a pre-staged binary at the HASH-BOUND cache path is a 
     // `tools/<toolchain>/<version>/<platform>-<sha512-slug>/<binary>`, so a
     // pre-staged binary there is returned without any download — and the
     // slug pins the hash into the path (rev 18 point 5).
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const row = hostPlatformRow("gowzar9MwS/aRWp6f3a4KUqzRjAZ==") orelse return error.SkipZigTest;
     const cap = plugin_manifest.TranspileCapability{
         .emits = "js",
@@ -2168,15 +2167,14 @@ test "fetchGenericToolAt: a pre-staged binary at the HASH-BOUND cache path is a 
     defer tmp.cleanup();
 
     const slug = cacheHashSlug(row.sha512.?);
-    const leaf = try std.fmt.allocPrint(
-        testing.allocator,
+    const leaf = try testing.allocator.print(
         "cache-root/tools/tsc/7.0.2/{s}-{s}/lib",
         .{ row.platform, slug[0..] },
     );
     defer testing.allocator.free(leaf);
     try tmp.dir.createDirPath(tio, leaf);
     {
-        const bin_rel = try std.fmt.allocPrint(testing.allocator, "{s}/tsc", .{leaf});
+        const bin_rel = try testing.allocator.print("{s}/tsc", .{leaf});
         defer testing.allocator.free(bin_rel);
         var f = try tmp.dir.createFile(tio, bin_rel, .{ .permissions = .executable_file });
         defer f.close(tio);
@@ -2225,11 +2223,11 @@ test "resolveTranspileTool: a staged manifest `.transpile` row drives resolution
     // row's `.toolchain` ("acme-tsc", deliberately NOT "typescript"), so a
     // returned binary under `tools/acme-tsc/...` can only be the generic
     // path's doing.
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
     const allocator = testing.allocator;
     const tio = testing.io;
-    const os_name = hostOsName(builtin.os.tag) orelse return error.SkipZigTest;
-    const arch_name = hostArchName(builtin.cpu.arch) orelse return error.SkipZigTest;
+    const os_name = hostOsName(builtin.target.os.tag) orelse return error.SkipZigTest;
+    const arch_name = hostArchName(builtin.target.cpu.arch) orelse return error.SkipZigTest;
 
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
@@ -2242,7 +2240,7 @@ test "resolveTranspileTool: a staged manifest `.transpile` row drives resolution
         var f = try tmp.dir.createFile(tio, "out/deps/labelle-scripting/plugin.labelle", .{});
         defer f.close(tio);
         var buf: [1024]u8 = undefined;
-        const body = try std.fmt.bufPrint(&buf,
+        const body = try std.mem.print(&buf,
             \\.{{
             \\    .name = "scripting",
             \\    .manifest_version = 1,
@@ -2261,11 +2259,11 @@ test "resolveTranspileTool: a staged manifest `.transpile` row drives resolution
 
     // Pre-stage the binary at the HASH-BOUND generic cache leaf.
     const slug = cacheHashSlug("AbC123/def+GHI==");
-    const leaf = try std.fmt.allocPrint(allocator, "cache/tools/acme-tsc/9.9.9/host-pkg-{s}/lib", .{slug[0..]});
+    const leaf = try allocator.print("cache/tools/acme-tsc/9.9.9/host-pkg-{s}/lib", .{slug[0..]});
     defer allocator.free(leaf);
     try tmp.dir.createDirPath(tio, leaf);
     {
-        const bin_rel = try std.fmt.allocPrint(allocator, "{s}/tsc", .{leaf});
+        const bin_rel = try allocator.print("{s}/tsc", .{leaf});
         defer allocator.free(bin_rel);
         var f = try tmp.dir.createFile(tio, bin_rel, .{ .permissions = .executable_file });
         defer f.close(tio);

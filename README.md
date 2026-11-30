@@ -21,7 +21,11 @@ up.
 
 ## Build
 
-Requires [Zig 0.15.2+](https://ziglang.org/download/).
+Requires [Zig 0.17.1](https://ziglang.org/download/) (the generated build
+trees target the same version).
+
+Zig 0.16 is no longer supported from v0.128.0 on; the last Zig 0.16 line is
+v0.127.x, kept on the `zig-0.16` branch.
 
 ```bash
 zig build

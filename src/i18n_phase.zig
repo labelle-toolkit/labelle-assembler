@@ -158,7 +158,7 @@ pub fn runPhase(
     var parsed: []locales_mod.Locale = try arena.alloc(locales_mod.Locale, tags.items.len);
     var had_error = false;
     for (tags.items, 0..) |tag, i| {
-        const fname = try std.fmt.allocPrint(arena, "{s}.jsonc", .{tag});
+        const fname = try arena.print("{s}.jsonc", .{tag});
         const source = src_dir.readFileAlloc(io, fname, arena, .limited(4 * 1024 * 1024)) catch |err| switch (err) {
             error.StreamTooLong => {
                 std.debug.print("locales/{s}: file exceeds 4 MiB\n", .{fname});
@@ -321,7 +321,7 @@ pub fn runPhase(
             var missing_cats: std.ArrayList([]const u8) = .empty;
             for (reach, 0..) |needed, ci| {
                 if (needed and set[ci] == null) {
-                    try missing_cats.append(arena, @tagName(@as(plurals.Category, @enumFromInt(ci))));
+                    try missing_cats.append(arena, @tagName(@as(plurals.Category, @fromBackingInt(@intCast(ci)))));
                 }
             }
             if (missing_cats.items.len == 0) continue;
@@ -364,7 +364,7 @@ pub fn runPhase(
                 plural_of[ki] = @intCast(plural_list.items.len);
                 const ref_var_segs = try parsePluralVariants(arena, ref_set, reference_tag, re.key, &had_error);
                 const ref_extra = try pluralExtraNames(arena, ref_var_segs);
-                const other_i = @intFromEnum(plurals.Category.other);
+                const other_i = @backingInt(plurals.Category.other);
 
                 const per_locale = try arena.alloc([plurals.Category.count][]const interp.Segment, tags.items.len);
                 for (tags.items, 0..) |tag, li| {
@@ -372,7 +372,7 @@ pub fn runPhase(
                     const own_segs = if (own_set) |s|
                         try parsePluralVariants(arena, s, tag, re.key, &had_error)
                     else
-                        [_]?[]const interp.Segment{null} ** plurals.Category.count;
+                        @as([plurals.Category.count]?[]const interp.Segment, @splat(null));
                     if (own_set != null and li != reference_idx) {
                         const l_extra = try pluralExtraNames(arena, own_segs);
                         if (!interp.sameNames(ref_extra, l_extra)) {
@@ -662,7 +662,7 @@ fn mergePacks(arena: Allocator, io: std.Io, in: MergeInput) ![]locales_mod.Local
         // the surfaced K.<pack>__<key> path a game call site would read.
         if (in.diagnostics) {
             for (try keywordKeyLints(arena, pack_ref.entries)) |l| {
-                const surfaced = try std.fmt.allocPrint(arena, "{s}__{s}", .{ pk.name, l.key });
+                const surfaced = try arena.print("{s}__{s}", .{ pk.name, l.key });
                 std.debug.print("warning: i18n: packs/{s}/locales/{s}.jsonc: key '{s}': segment '{s}' is a Zig keyword, so call sites read K.{s} -- consider renaming the segment to '{s}_'\n", .{ pk.name, pref_tag, l.key, l.seg, try zig_keywords.quoteDottedPath(arena, surfaced), l.seg });
             }
         }
@@ -758,7 +758,7 @@ fn mergePacks(arena: Allocator, io: std.Io, in: MergeInput) ![]locales_mod.Local
             for (c.entries) |pe| {
                 // Only keys of the pack's key space (its reference) surface.
                 if (pd.reference.get(pe.key) == null) continue;
-                const prefixed = try std.fmt.allocPrint(arena, "{s}__{s}", .{ pd.name, pe.key });
+                const prefixed = try arena.print("{s}__{s}", .{ pd.name, pe.key });
                 if (in.game_parsed[gi].get(prefixed) != null) continue; // game wins
                 try entries.append(arena, .{ .key = prefixed, .value = pe.value });
             }
@@ -766,7 +766,7 @@ fn mergePacks(arena: Allocator, io: std.Io, in: MergeInput) ![]locales_mod.Local
             // pack's shipped locale for the reference tag is missing.
             if (gi == in.reference_idx) {
                 for (pd.reference.entries) |pe| {
-                    const prefixed = try std.fmt.allocPrint(arena, "{s}__{s}", .{ pd.name, pe.key });
+                    const prefixed = try arena.print("{s}__{s}", .{ pd.name, pe.key });
                     var present = false;
                     for (entries.items) |e| {
                         if (std.mem.eql(u8, e.key, prefixed)) present = true;
@@ -816,12 +816,12 @@ fn parsePluralVariants(
     key: []const u8,
     had_error: *bool,
 ) Allocator.Error![plurals.Category.count]?[]const interp.Segment {
-    var out = [_]?[]const interp.Segment{null} ** plurals.Category.count;
+    var out: [plurals.Category.count]?[]const interp.Segment = @splat(null);
     for (set, 0..) |maybe_raw, ci| {
         const raw = maybe_raw orelse continue;
         switch (try interp.parse(arena, raw)) {
             .fail => |msg| {
-                std.debug.print("locales/{s}.jsonc: key '{s}' plural variant '{s}': {s}\n", .{ tag, key, @tagName(@as(plurals.Category, @enumFromInt(ci))), msg });
+                std.debug.print("locales/{s}.jsonc: key '{s}' plural variant '{s}': {s}\n", .{ tag, key, @tagName(@as(plurals.Category, @fromBackingInt(@intCast(ci)))), msg });
                 had_error.* = true;
             },
             .ok => |segs| out[ci] = segs,
@@ -924,7 +924,7 @@ fn emitModule(
                     // and tp()/tpf() read plural_segs. Carry the resolved raw
                     // 'other' so the row stays meaningful to a human reading
                     // the generated file. Detection guarantees 'other'.
-                    const other_i = @intFromEnum(plurals.Category.other);
+                    const other_i = @backingInt(plurals.Category.other);
                     const raw = if (parsed[li].get(re.key)) |v| v.plural[other_i].? else ref_set[other_i].?;
                     try writeEscaped(w, raw);
                 },
@@ -1129,7 +1129,7 @@ fn emitModule(
         \\fn ensureEnvLocale() void {
         \\    if (env_checked) return;
         \\    env_checked = true;
-        \\    if (comptime builtin.os.tag == .wasi or !builtin.link_libc) return;
+        \\    if (comptime builtin.target.os.tag == .wasi or !builtin.link_libc) return;
         \\    const raw = std.c.getenv("LABELLE_LOCALE") orelse return;
         \\    // Exact tags only, the same policy as initFromEnvValue on libc-less
         \\    // hosts: the language fallback is for the device language, not a
@@ -1197,20 +1197,20 @@ fn emitModule(
         \\/// allocation, no failure path. The sentinel means it hands directly
         \\/// to cimgui.
         \\pub fn t(comptime key: Key) [:0]const u8 {
-        \\    comptime if (interp_names[@intFromEnum(key)] != null)
+        \\    comptime if (interp_names[@backingInt(key)] != null)
         \\        @compileError("this key has placeholders; use tf(key, .{...})");
         \\
     );
     if (has_plurals) {
         try w.writeAll(
-            \\    comptime if (plural_idx[@intFromEnum(key)] != null)
+            \\    comptime if (plural_idx[@backingInt(key)] != null)
             \\        @compileError("this key is plural; use tp(key, count)");
             \\
         );
     }
     try w.writeAll(
         \\    ensureEnvLocale();
-        \\    return table[active][@intFromEnum(key)];
+        \\    return table[active][@backingInt(key)];
         \\}
         \\
         \\/// The translated string with its placeholders filled. The argument
@@ -1227,31 +1227,31 @@ fn emitModule(
     );
     if (has_plurals) {
         try w.writeAll(
-            \\    comptime if (plural_idx[@intFromEnum(key)] != null)
+            \\    comptime if (plural_idx[@backingInt(key)] != null)
             \\        @compileError("this key is plural; use tpf(key, count, .{...})");
             \\
         );
     }
     try w.writeAll(
         \\    ensureEnvLocale();
-        \\    const idx = comptime @intFromEnum(key);
+        \\    const idx = comptime @backingInt(key);
         \\    const arg_names = comptime (interp_names[idx] orelse
         \\        @compileError("this key has no placeholders; use t(key)"));
         \\    comptime {
-        \\        const fields = @typeInfo(@TypeOf(args)).@"struct".fields;
+        \\        const fields = @typeInfo(@TypeOf(args)).@"struct".field_names;
         \\        for (arg_names) |n| {
         \\            var found = false;
         \\            for (fields) |f| {
-        \\                if (std.mem.eql(u8, f.name, n)) found = true;
+        \\                if (std.mem.eql(u8, f, n)) found = true;
         \\            }
         \\            if (!found) @compileError("tf: missing argument '" ++ n ++ "'");
         \\        }
         \\        for (fields) |f| {
         \\            var found = false;
         \\            for (arg_names) |n| {
-        \\                if (std.mem.eql(u8, n, f.name)) found = true;
+        \\                if (std.mem.eql(u8, n, f)) found = true;
         \\            }
-        \\            if (!found) @compileError("tf: no placeholder named '" ++ f.name ++ "'");
+        \\            if (!found) @compileError("tf: no placeholder named '" ++ f ++ "'");
         \\        }
         \\    }
         \\    const segs = interp_segs[idx].?[active];
@@ -1263,8 +1263,8 @@ fn emitModule(
         \\    for (segs) |seg| switch (seg) {
         \\        .lit => |l| appendBytes(l),
         \\        .arg => |name| {
-        \\            inline for (@typeInfo(@TypeOf(args)).@"struct".fields) |f| {
-        \\                if (std.mem.eql(u8, f.name, name)) appendValue(@field(args, f.name));
+        \\            inline for (@typeInfo(@TypeOf(args)).@"struct".field_names) |f| {
+        \\                if (std.mem.eql(u8, f, name)) appendValue(@field(args, f));
         \\            }
         \\        },
         \\    };
@@ -1307,11 +1307,11 @@ fn emitModule(
         \\    } else switch (info) {
         \\        .int, .comptime_int => {
         \\            var buf: [48]u8 = undefined; // i128 needs 40 digits
-        \\            appendBytes(std.fmt.bufPrint(&buf, "{d}", .{v}) catch "?");
+        \\            appendBytes(std.mem.print(&buf, "{d}", .{v}) catch "?");
         \\        },
         \\        .float, .comptime_float => {
         \\            var buf: [64]u8 = undefined;
-        \\            appendBytes(std.fmt.bufPrint(&buf, "{d}", .{v}) catch "?");
+        \\            appendBytes(std.mem.print(&buf, "{d}", .{v}) catch "?");
         \\        },
         \\        .bool => appendBytes(if (v) "true" else "false"),
         \\        .@"enum" => appendBytes(@tagName(v)),
@@ -1388,7 +1388,7 @@ fn emitModule(
             \\/// result shares tf's ring-buffer lifetime: render it this frame,
             \\/// never store it in a component.
             \\pub fn tp(comptime key: Key, count: anytype) [:0]const u8 {
-            \\    const idx = comptime @intFromEnum(key);
+            \\    const idx = comptime @backingInt(key);
             \\    const p = comptime (plural_idx[idx] orelse
             \\        @compileError("this key is not plural; use t(key) / tf(key, args)"));
             \\    comptime if (plural_extra[p].len != 0)
@@ -1401,31 +1401,31 @@ fn emitModule(
             \\/// exactly like tf. The count stays a parameter -- passing .count
             \\/// as an argument is a compile error, not a silent shadow.
             \\pub fn tpf(comptime key: Key, count: anytype, args: anytype) [:0]const u8 {
-            \\    const idx = comptime @intFromEnum(key);
+            \\    const idx = comptime @backingInt(key);
             \\    const p = comptime (plural_idx[idx] orelse
             \\        @compileError("this key is not plural; use t(key) / tf(key, args)"));
             \\    const extra = comptime plural_extra[p];
             \\    comptime if (extra.len == 0)
             \\        @compileError("this key's only placeholder is {count}; use tp(key, count)");
             \\    comptime {
-            \\        const fields = @typeInfo(@TypeOf(args)).@"struct".fields;
+            \\        const fields = @typeInfo(@TypeOf(args)).@"struct".field_names;
             \\        for (fields) |f| {
-            \\            if (std.mem.eql(u8, f.name, "count"))
+            \\            if (std.mem.eql(u8, f, "count"))
             \\                @compileError("tpf: {count} is implicit -- pass the count parameter, not a .count argument");
             \\        }
             \\        for (extra) |n| {
             \\            var found = false;
             \\            for (fields) |f| {
-            \\                if (std.mem.eql(u8, f.name, n)) found = true;
+            \\                if (std.mem.eql(u8, f, n)) found = true;
             \\            }
             \\            if (!found) @compileError("tpf: missing argument '" ++ n ++ "'");
             \\        }
             \\        for (fields) |f| {
             \\            var found = false;
             \\            for (extra) |n| {
-            \\                if (std.mem.eql(u8, n, f.name)) found = true;
+            \\                if (std.mem.eql(u8, n, f)) found = true;
             \\            }
-            \\            if (!found) @compileError("tpf: no placeholder named '" ++ f.name ++ "'");
+            \\            if (!found) @compileError("tpf: no placeholder named '" ++ f ++ "'");
             \\        }
             \\    }
             \\    return pluralFormat(p, count, args);
@@ -1441,7 +1441,7 @@ fn emitModule(
             \\    // keeps the caller's sign.
             \\    const n: u64 = @abs(count);
             \\    const cat = selectCat(locale_rules[active], n);
-            \\    const segs = plural_segs[p][active][@intFromEnum(cat)];
+            \\    const segs = plural_segs[p][active][@backingInt(cat)];
             \\    // Same ring discipline as tf: wrap only BETWEEN results.
             \\    if (frame_buf.len - frame_len < WRAP_RESERVE) frame_len = 0;
             \\    const start = frame_len;
@@ -1451,8 +1451,8 @@ fn emitModule(
             \\            if (std.mem.eql(u8, name, "count")) {
             \\                appendValue(count);
             \\            } else {
-            \\                inline for (@typeInfo(@TypeOf(args)).@"struct".fields) |f| {
-            \\                    if (std.mem.eql(u8, f.name, name)) appendValue(@field(args, f.name));
+            \\                inline for (@typeInfo(@TypeOf(args)).@"struct".field_names) |f| {
+            \\                    if (std.mem.eql(u8, f, name)) appendValue(@field(args, f));
             \\                }
             \\            }
             \\        },
@@ -1541,7 +1541,7 @@ fn emitKeyTree(w: *std.Io.Writer, entries: []const locales_mod.Entry, base_depth
         }
         // The leaf.
         try writeIndent(w, base_depth + depth);
-        try w.print("pub const @\"{s}\": Key = @enumFromInt({d});\n", .{ segs[n - 1], idx });
+        try w.print("pub const @\"{s}\": Key = @fromBackingInt({d});\n", .{ segs[n - 1], idx });
     }
     while (depth > 0) {
         depth -= 1;
@@ -1631,7 +1631,7 @@ const testing = std.testing;
 
 fn tmpPaths(tmp: *std.testing.TmpDir, alloc: Allocator) !struct { game: []const u8, target: []const u8 } {
     var rel_buf: [96]u8 = undefined;
-    const rel = try std.fmt.bufPrint(&rel_buf, ".zig-cache/tmp/{s}", .{&tmp.sub_path});
+    const rel = try std.mem.print(&rel_buf, ".zig-cache/tmp/{s}", .{&tmp.sub_path});
     return .{
         .game = try std.fs.path.join(alloc, &.{ rel, "game" }),
         .target = try std.fs.path.join(alloc, &.{ rel, "target" }),
@@ -1708,8 +1708,8 @@ test "emission: K tree, rectangular backfilled table, default index" {
     defer testing.allocator.free(generated);
 
     // Keys sorted: hud.stock=0, menu.play=1, menu.quit=2.
-    try testing.expect(std.mem.indexOf(u8, generated, "pub const @\"stock\": Key = @enumFromInt(0);") != null);
-    try testing.expect(std.mem.indexOf(u8, generated, "pub const @\"play\": Key = @enumFromInt(1);") != null);
+    try testing.expect(std.mem.indexOf(u8, generated, "pub const @\"stock\": Key = @fromBackingInt(0);") != null);
+    try testing.expect(std.mem.indexOf(u8, generated, "pub const @\"play\": Key = @fromBackingInt(1);") != null);
     // en sorts before pt-BR; default (pt-BR) is index 1.
     try testing.expect(std.mem.indexOf(u8, generated, "var active: usize = 1;") != null);
     // The pt-BR row backfills hud.stock with en's "Stock".
@@ -1718,9 +1718,9 @@ test "emission: K tree, rectangular backfilled table, default index" {
     try testing.expect(std.mem.indexOf(u8, generated, "\"Jogar\"") != null);
 
     // Structurally valid Zig.
-    const src_z = try testing.allocator.dupeZ(u8, generated);
+    const src_z = try testing.allocator.dupeSentinel(u8, generated, 0);
     defer testing.allocator.free(src_z);
-    var ast = try std.zig.Ast.parse(testing.allocator, src_z, .zig);
+    var ast = try std.zig.Ast.parse(testing.allocator, src_z, .{});
     defer ast.deinit(testing.allocator);
     try testing.expectEqual(@as(usize, 0), ast.errors.len);
 }
@@ -1749,9 +1749,9 @@ test "phase 2: reordered placeholders pass parity and emit per-locale segments" 
     try testing.expect(std.mem.indexOf(u8, generated, ".{ .lit = \"Von \" }, .{ .arg = \"max\" }") != null);
     try testing.expect(std.mem.indexOf(u8, generated, "pub fn tf(") != null);
 
-    const src_z = try testing.allocator.dupeZ(u8, generated);
+    const src_z = try testing.allocator.dupeSentinel(u8, generated, 0);
     defer testing.allocator.free(src_z);
-    var ast = try std.zig.Ast.parse(testing.allocator, src_z, .zig);
+    var ast = try std.zig.Ast.parse(testing.allocator, src_z, .{});
     defer ast.deinit(testing.allocator);
     try testing.expectEqual(@as(usize, 0), ast.errors.len);
 }
@@ -1803,7 +1803,7 @@ test "phase 3: pack keys surface prefixed; the game overrides and adds; backfill
     try tmp.dir.writeFile(io, .{ .sub_path = "thepack/locales/fr.jsonc", .data = "{ \"hunger\": { \"starving\": \"Affame\" } }" });
 
     var rel_buf: [96]u8 = undefined;
-    const rel = try std.fmt.bufPrint(&rel_buf, ".zig-cache/tmp/{s}", .{&tmp.sub_path});
+    const rel = try std.mem.print(&rel_buf, ".zig-cache/tmp/{s}", .{&tmp.sub_path});
     const game = try std.fs.path.join(testing.allocator, &.{ rel, "game" });
     defer testing.allocator.free(game);
     const target = try std.fs.path.join(testing.allocator, &.{ rel, "target" });
@@ -1831,9 +1831,9 @@ test "phase 3: pack keys surface prefixed; the game overrides and adds; backfill
     try testing.expect(std.mem.indexOf(u8, generated, "\"fr\"") == null);
     try testing.expect(std.mem.indexOf(u8, generated, "Affame") == null);
 
-    const src_z = try testing.allocator.dupeZ(u8, generated);
+    const src_z = try testing.allocator.dupeSentinel(u8, generated, 0);
     defer testing.allocator.free(src_z);
-    var ast = try std.zig.Ast.parse(testing.allocator, src_z, .zig);
+    var ast = try std.zig.Ast.parse(testing.allocator, src_z, .{});
     defer ast.deinit(testing.allocator);
     try testing.expectEqual(@as(usize, 0), ast.errors.len);
 }
@@ -1849,7 +1849,7 @@ test "phase 3: writing under a pack namespace asserts the key exists" {
     try tmp.dir.writeFile(io, .{ .sub_path = "thepack/locales/en.jsonc", .data = "{ \"hunger\": { \"starving\": \"Hungry\" } }" });
 
     var rel_buf: [96]u8 = undefined;
-    const rel = try std.fmt.bufPrint(&rel_buf, ".zig-cache/tmp/{s}", .{&tmp.sub_path});
+    const rel = try std.mem.print(&rel_buf, ".zig-cache/tmp/{s}", .{&tmp.sub_path});
     const game = try std.fs.path.join(testing.allocator, &.{ rel, "game" });
     defer testing.allocator.free(game);
     const target = try std.fs.path.join(testing.allocator, &.{ rel, "target" });
@@ -1860,7 +1860,6 @@ test "phase 3: writing under a pack namespace asserts the key exists" {
     const packs = [_]PackLocales{.{ .name = "citizens", .src_dir = pack_dir }};
     try testing.expectError(error.I18nInvalid, runPhase(testing.allocator, game, target, .{ .default = "en" }, &packs, true));
 }
-
 
 test "phase 3: a declared pack reference with no file is an error; a pack-locale key outside its reference is an error" {
     const io = phaseIo();
@@ -1873,7 +1872,7 @@ test "phase 3: a declared pack reference with no file is an error; a pack-locale
     try tmp.dir.writeFile(io, .{ .sub_path = "thepack/locales/en.jsonc", .data = "{ \"hunger\": { \"starving\": \"Hungry\" } }" });
 
     var rel_buf: [96]u8 = undefined;
-    const rel = try std.fmt.bufPrint(&rel_buf, ".zig-cache/tmp/{s}", .{&tmp.sub_path});
+    const rel = try std.mem.print(&rel_buf, ".zig-cache/tmp/{s}", .{&tmp.sub_path});
     const game = try std.fs.path.join(testing.allocator, &.{ rel, "game" });
     defer testing.allocator.free(game);
     const target = try std.fs.path.join(testing.allocator, &.{ rel, "target" });
@@ -1912,7 +1911,7 @@ test "phase 4: plural keys emit one Key, per-locale rules, resolved category tab
     defer testing.allocator.free(generated);
 
     // ONE key, not one per variant: sorted keys are hud.items=0, hud.title=1.
-    try testing.expect(std.mem.indexOf(u8, generated, "pub const @\"items\": Key = @enumFromInt(0);") != null);
+    try testing.expect(std.mem.indexOf(u8, generated, "pub const @\"items\": Key = @fromBackingInt(0);") != null);
     try testing.expect(std.mem.indexOf(u8, generated, "pub const @\"one\"") == null);
     // Per-locale rules from the primary subtag, in sorted-tag order (en, ru).
     try testing.expect(std.mem.indexOf(u8, generated, "const locale_rules = [2]PluralRule{ .one_other, .east_slavic };") != null);
@@ -1926,9 +1925,9 @@ test "phase 4: plural keys emit one Key, per-locale rules, resolved category tab
     try testing.expect(std.mem.indexOf(u8, generated, "this key is plural; use tp(key, count)") != null);
     try testing.expect(std.mem.indexOf(u8, generated, "this key is plural; use tpf(key, count, .{...})") != null);
 
-    const src_z = try testing.allocator.dupeZ(u8, generated);
+    const src_z = try testing.allocator.dupeSentinel(u8, generated, 0);
     defer testing.allocator.free(src_z);
-    var ast = try std.zig.Ast.parse(testing.allocator, src_z, .zig);
+    var ast = try std.zig.Ast.parse(testing.allocator, src_z, .{});
     defer ast.deinit(testing.allocator);
     try testing.expectEqual(@as(usize, 0), ast.errors.len);
 }
@@ -2049,7 +2048,7 @@ test "phase 4: the game overrides a pack's plural key; pack plurals surface pref
     try tmp.dir.writeFile(io, .{ .sub_path = "thepack/locales/en.jsonc", .data = "{ \"hunger\": { \"meals\": { \"one\": \"{count} meal\", \"other\": \"{count} meals\" }, \"snacks\": { \"one\": \"{count} snack\", \"other\": \"{count} snacks\" } } }" });
 
     var rel_buf: [96]u8 = undefined;
-    const rel = try std.fmt.bufPrint(&rel_buf, ".zig-cache/tmp/{s}", .{&tmp.sub_path});
+    const rel = try std.mem.print(&rel_buf, ".zig-cache/tmp/{s}", .{&tmp.sub_path});
     const game = try std.fs.path.join(testing.allocator, &.{ rel, "game" });
     defer testing.allocator.free(game);
     const target = try std.fs.path.join(testing.allocator, &.{ rel, "target" });
@@ -2073,9 +2072,9 @@ test "phase 4: the game overrides a pack's plural key; pack plurals surface pref
     // The un-overridden pack plural survives untouched.
     try testing.expect(std.mem.indexOf(u8, generated, "snacks\" }") != null);
 
-    const src_z = try testing.allocator.dupeZ(u8, generated);
+    const src_z = try testing.allocator.dupeSentinel(u8, generated, 0);
     defer testing.allocator.free(src_z);
-    var ast = try std.zig.Ast.parse(testing.allocator, src_z, .zig);
+    var ast = try std.zig.Ast.parse(testing.allocator, src_z, .{});
     defer ast.deinit(testing.allocator);
     try testing.expectEqual(@as(usize, 0), ast.errors.len);
 }
@@ -2094,7 +2093,7 @@ test "phase 4: a game override must keep the pack's kind -- even in a one-locale
     try tmp.dir.writeFile(io, .{ .sub_path = "thepack/locales/en.jsonc", .data = "{ \"hunger\": { \"meals\": { \"one\": \"{count} meal\", \"other\": \"{count} meals\" } } }" });
 
     var rel_buf: [96]u8 = undefined;
-    const rel = try std.fmt.bufPrint(&rel_buf, ".zig-cache/tmp/{s}", .{&tmp.sub_path});
+    const rel = try std.mem.print(&rel_buf, ".zig-cache/tmp/{s}", .{&tmp.sub_path});
     const game = try std.fs.path.join(testing.allocator, &.{ rel, "game" });
     defer testing.allocator.free(game);
     const target = try std.fs.path.join(testing.allocator, &.{ rel, "target" });
@@ -2121,7 +2120,7 @@ test "phase 4: kind drift inside a pack's own locales is an error" {
     try tmp.dir.writeFile(io, .{ .sub_path = "thepack/locales/en.jsonc", .data = "{ \"hunger\": { \"meals\": \"meals\" } }" });
 
     var rel_buf: [96]u8 = undefined;
-    const rel = try std.fmt.bufPrint(&rel_buf, ".zig-cache/tmp/{s}", .{&tmp.sub_path});
+    const rel = try std.mem.print(&rel_buf, ".zig-cache/tmp/{s}", .{&tmp.sub_path});
     const game = try std.fs.path.join(testing.allocator, &.{ rel, "game" });
     defer testing.allocator.free(game);
     const target = try std.fs.path.join(testing.allocator, &.{ rel, "target" });
@@ -2149,7 +2148,7 @@ test "phase 4: a pack translation must keep the pack reference's argument contra
     try tmp.dir.writeFile(io, .{ .sub_path = "thepack/locales/en.jsonc", .data = "{ \"hunger\": { \"gift\": { \"one\": \"{count} gift\", \"other\": \"{count} gifts\" } } }" });
 
     var rel_buf: [96]u8 = undefined;
-    const rel = try std.fmt.bufPrint(&rel_buf, ".zig-cache/tmp/{s}", .{&tmp.sub_path});
+    const rel = try std.mem.print(&rel_buf, ".zig-cache/tmp/{s}", .{&tmp.sub_path});
     const game = try std.fs.path.join(testing.allocator, &.{ rel, "game" });
     defer testing.allocator.free(game);
     const target = try std.fs.path.join(testing.allocator, &.{ rel, "target" });
@@ -2175,7 +2174,7 @@ test "phase 4: a game override must keep the pack's argument contract" {
     try tmp.dir.writeFile(io, .{ .sub_path = "thepack/locales/en.jsonc", .data = "{ \"hunger\": { \"gift\": { \"one\": \"{count} gift for {name}\", \"other\": \"{count} gifts for {name}\" } } }" });
 
     var rel_buf: [96]u8 = undefined;
-    const rel = try std.fmt.bufPrint(&rel_buf, ".zig-cache/tmp/{s}", .{&tmp.sub_path});
+    const rel = try std.mem.print(&rel_buf, ".zig-cache/tmp/{s}", .{&tmp.sub_path});
     const game = try std.fs.path.join(testing.allocator, &.{ rel, "game" });
     defer testing.allocator.free(game);
     const target = try std.fs.path.join(testing.allocator, &.{ rel, "target" });
@@ -2291,11 +2290,11 @@ test "a keyword key warns but still generates, @\"\"-quoted" {
 
     const generated = try tmp.dir.readFileAlloc(io, "target/" ++ GENERATED_FILENAME, testing.allocator, .limited(256 * 1024));
     defer testing.allocator.free(generated);
-    try testing.expect(std.mem.indexOf(u8, generated, "pub const @\"resume\": Key = @enumFromInt(0);") != null);
+    try testing.expect(std.mem.indexOf(u8, generated, "pub const @\"resume\": Key = @fromBackingInt(0);") != null);
 
-    const src_z = try testing.allocator.dupeZ(u8, generated);
+    const src_z = try testing.allocator.dupeSentinel(u8, generated, 0);
     defer testing.allocator.free(src_z);
-    var ast = try std.zig.Ast.parse(testing.allocator, src_z, .zig);
+    var ast = try std.zig.Ast.parse(testing.allocator, src_z, .{});
     defer ast.deinit(testing.allocator);
     try testing.expectEqual(@as(usize, 0), ast.errors.len);
 }

@@ -345,8 +345,7 @@ test "artifactIdent: sanitizes decl + link sites to matching valid Zig identifie
         var decl: std.Io.Writer.Allocating = .init(testing.allocator);
         defer decl.deinit();
         try renderDesktopBackendDepGenericV2(testing.allocator, m, cfg, &decl.writer);
-        const decl_line = try std.fmt.allocPrint(
-            testing.allocator,
+        const decl_line = try testing.allocator.print(
             "    const {s} = backend_dep.artifact(\"{s}\");\n",
             .{ c.ident, c.raw },
         );
@@ -357,8 +356,7 @@ test "artifactIdent: sanitizes decl + link sites to matching valid Zig identifie
         var link_exe: std.Io.Writer.Allocating = .init(testing.allocator);
         defer link_exe.deinit();
         try renderDesktopLinkGenericV2(m, &link_exe.writer);
-        const exe_line = try std.fmt.allocPrint(
-            testing.allocator,
+        const exe_line = try testing.allocator.print(
             "    exe.root_module.linkLibrary({s});\n",
             .{c.ident},
         );
@@ -369,8 +367,7 @@ test "artifactIdent: sanitizes decl + link sites to matching valid Zig identifie
         var link_test: std.Io.Writer.Allocating = .init(testing.allocator);
         defer link_test.deinit();
         try renderDesktopTestLinkGenericV2(m, &link_test.writer);
-        const test_line = try std.fmt.allocPrint(
-            testing.allocator,
+        const test_line = try testing.allocator.print(
             "    test_root.root_module.linkLibrary({s});\n",
             .{c.ident},
         );

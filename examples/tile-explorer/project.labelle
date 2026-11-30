@@ -28,7 +28,7 @@
 // `TileMapRendererWith(B)`, wired by the RetainedEngine) and draws each
 // tile through the standard `drawTexturePro` call every backend
 // implements (raylib: `src/gfx.zig`). The tilemap capability is therefore
-// pinned by `.gfx_version = "1.28.1"` below, NOT by the backend — the
+// pinned by `.gfx_version = "3.0.0"` below, NOT by the backend — the
 // backend is pinned explicitly to the current release only for
 // reproducibility.
 .{
@@ -40,7 +40,7 @@
     .backend = .raylib,
     // Explicit backend pin (matches the sokol/bgfx showcase games) so the
     // resolved raylib version is visible, not just the enum default.
-    .backend_package = .{ .name = "raylib", .repo = "github.com/labelle-toolkit/labelle-raylib", .version = "0.3.0" },
+    .backend_package = .{ .name = "raylib", .repo = "github.com/labelle-toolkit/labelle-raylib", .version = "0.4.0" },
     // Screen-native Y (y=0 at the top, +Y down) — tile row 0 is the top
     // of the .tmx, so map coords and world coords read identically.
     .y_axis = .down,
@@ -53,9 +53,9 @@
     .layers = .{
         .{ .name = "world", .order = 0, .space = .world },
     },
-    .core_version = "1.26.0",
-    .engine_version = "2.6.0",
-    .gfx_version = "1.28.1",
+    .core_version = "3.0.0",
+    .engine_version = "5.0.0",
+    .gfx_version = "3.0.0",
     .labelle_version = "1.58.0",
     // In-tree assembler (examples convention). Fully-released path: 0.94.0.
     .assembler_version = "local:../../",

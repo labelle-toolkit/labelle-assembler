@@ -25,6 +25,7 @@
 //!
 //! Re-exported unchanged from the `plugin_manifest.zig` barrel.
 const std = @import("std");
+const zon_owned = @import("../zon_owned.zig");
 const config = @import("../config.zig");
 const cache = @import("../cache.zig");
 const common = @import("common.zig");
@@ -105,14 +106,14 @@ pub const PackManifest = struct {
     allocator: std.mem.Allocator,
 
     pub fn deinit(self: *PackManifest) void {
-        std.zon.parse.free(self.allocator, self.name);
+        zon_owned.free(self.allocator, self.name);
         // zon.parse.free walks optionals, slices and structs recursively,
         // so these free the nested query/command/dep strings too.
-        std.zon.parse.free(self.allocator, self.exposes);
-        std.zon.parse.free(self.allocator, self.depends_on);
-        std.zon.parse.free(self.allocator, self.resources);
-        std.zon.parse.free(self.allocator, self.depends_on_resources);
-        std.zon.parse.free(self.allocator, self.requires_language);
+        zon_owned.free(self.allocator, self.exposes);
+        zon_owned.free(self.allocator, self.depends_on);
+        zon_owned.free(self.allocator, self.resources);
+        zon_owned.free(self.allocator, self.depends_on_resources);
+        zon_owned.free(self.allocator, self.requires_language);
     }
 };
 
@@ -169,10 +170,10 @@ pub fn loadPackFromDir(
     };
     defer allocator.free(raw_bytes);
 
-    const raw_z = try allocator.dupeZ(u8, raw_bytes);
+    const raw_z = try allocator.dupeSentinel(u8, raw_bytes, 0);
     defer allocator.free(raw_z);
 
-    const parsed = std.zon.parse.fromSliceAlloc(ZonPackManifest, allocator, raw_z, null, .{
+    const parsed = zon_owned.fromSliceAlloc(ZonPackManifest, allocator, raw_z, null, .{
         .ignore_unknown_fields = true,
     }) catch |err| {
         // Targeted diagnostic for the RFC's scalar shorthand (#498 PR 4):
@@ -194,7 +195,7 @@ pub fn loadPackFromDir(
         );
         return error.PackManifestParseError;
     };
-    errdefer std.zon.parse.free(allocator, parsed);
+    errdefer zon_owned.free(allocator, parsed);
 
     if (!std.mem.eql(u8, parsed.name, expected_name)) {
         std.log.warn(

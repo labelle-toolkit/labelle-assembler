@@ -319,10 +319,9 @@ fn getField(data: anytype, name: []const u8) ?[]const u8 {
     const T = @TypeOf(data);
     const info = @typeInfo(T);
     if (info != .@"struct") return null;
-    const fields = info.@"struct".fields;
-    inline for (fields) |field| {
-        if (std.mem.eql(u8, field.name, name)) {
-            return @field(data, field.name);
+    inline for (info.@"struct".field_names) |field_name| {
+        if (std.mem.eql(u8, field_name, name)) {
+            return @field(data, field_name);
         }
     }
     return null;

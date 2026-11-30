@@ -156,7 +156,7 @@ fn checkoutSlotKey(
         }
     }
     const readable = if (label.items.len == 0) "package" else label.items;
-    return std.fmt.allocPrint(allocator, "{s}-{x:0>16}", .{ readable, hasher.final() });
+    return allocator.print("{s}-{x:0>16}", .{ readable, hasher.final() });
 }
 
 /// `~/.labelle/packages/local/plugins/<key>` — the local slot for a plugin
@@ -200,7 +200,7 @@ fn pluginSlotKey(allocator: std.mem.Allocator, plugin: config.PluginDep) ![]cons
         }
     }
     const readable = if (label.items.len == 0) "plugin" else label.items;
-    return std.fmt.allocPrint(allocator, "{s}-{x:0>16}", .{ readable, hasher.final() });
+    return allocator.print("{s}-{x:0>16}", .{ readable, hasher.final() });
 }
 
 /// `~/.labelle/packages/local/assembler` — the local slot for the
@@ -347,7 +347,7 @@ pub fn frameworkDirName(package: []const u8) []const u8 {
 /// from the LOGICAL name, not the repo, so the slot (which is keyed by
 /// repo) has to be validated against it.
 pub fn pluginDirName(allocator: std.mem.Allocator, name: []const u8) ![]const u8 {
-    return std.fmt.allocPrint(allocator, "labelle-{s}", .{name});
+    return allocator.print("labelle-{s}", .{name});
 }
 
 /// The local slot for a framework package, when it should be used. Caller
@@ -719,8 +719,7 @@ pub fn writeOrigin(
         try allocator.dupe(u8, "unknown");
     defer allocator.free(revision);
 
-    const body = try std.fmt.allocPrint(
-        allocator,
+    const body = try allocator.print(
         "# labelle local cache slot (#685) — NOT a released version\n" ++
             "source = {s}\nrevision = {s}\npinned = {s}\nmode = {s}\n",
         .{ source_dir, revision, pinned_version, mode.label() },

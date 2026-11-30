@@ -493,9 +493,9 @@ test "real backend shape fully unifies to the two singletons" {
 // helper references `std.Build.Module` + the template's free `overrideImport`,
 // so a full AstGen would need that surrounding context).
 test "generated_walk_zig parses as valid Zig" {
-    const src_z = try testing.allocator.dupeZ(u8, generated_walk_zig);
+    const src_z = try testing.allocator.dupeSentinel(u8, generated_walk_zig, 0);
     defer testing.allocator.free(src_z);
-    var ast = try std.zig.Ast.parse(testing.allocator, src_z, .zig);
+    var ast = try std.zig.Ast.parse(testing.allocator, src_z, .{});
     defer ast.deinit(testing.allocator);
     if (ast.errors.len != 0) {
         std.debug.print("generated_walk_zig has {d} parse error(s)\n", .{ast.errors.len});

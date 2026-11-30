@@ -327,7 +327,7 @@ test "install plugin: link makes resolvePlugin take the EXPLICIT slot, unlink go
     try std.testing.expectEqualStrings(expected_pinned, pinned_path);
     try std.testing.expect(try explicitSource(alloc, debug_pin) == null);
 
-    const spec = try std.fmt.allocPrint(alloc, "local:{s}", .{fx.checkout});
+    const spec = try alloc.print("local:{s}", .{fx.checkout});
     defer alloc.free(spec);
     const src = try addOverride(alloc, debug_pin, spec, null);
     defer alloc.free(src);
@@ -391,7 +391,7 @@ test "install plugin: an override for one plugin leaves every other pin on its r
     defer fx.deinit(alloc);
 
     const fsm: config.PluginDep = .{ .name = "fsm", .repo = "github.com/labelle-toolkit/labelle-fsm", .version = "0.5.0" };
-    const spec = try std.fmt.allocPrint(alloc, "local:{s}", .{fx.checkout});
+    const spec = try alloc.print("local:{s}", .{fx.checkout});
     defer alloc.free(spec);
     const src = try addOverride(alloc, debug_pin, spec, null);
     defer alloc.free(src);
@@ -409,7 +409,7 @@ test "install plugin: rejects local pins, missing dirs and non-plugin dirs" {
 
     var bad_subdir = debug_pin;
     bad_subdir.subdir = "../plugin";
-    const ok_spec = try std.fmt.allocPrint(alloc, "local:{s}", .{fx.checkout});
+    const ok_spec = try alloc.print("local:{s}", .{fx.checkout});
     defer alloc.free(ok_spec);
     try std.testing.expectError(error.InvalidPluginSubdir, addOverride(alloc, bad_subdir, ok_spec, null));
     try std.testing.expect(try explicitSource(alloc, bad_subdir) == null);
@@ -417,13 +417,13 @@ test "install plugin: rejects local pins, missing dirs and non-plugin dirs" {
     const local_pin: config.PluginDep = .{ .name = "caretaker", .repo = "@libs/caretaker" };
     try std.testing.expectError(error.PluginAlreadyLocal, addOverride(alloc, local_pin, "local:x", null));
 
-    const missing = try std.fmt.allocPrint(alloc, "local:{s}/nope", .{fx.home});
+    const missing = try alloc.print("local:{s}/nope", .{fx.home});
     defer alloc.free(missing);
     try std.testing.expectError(error.LocalSourceNotFound, addOverride(alloc, debug_pin, missing, null));
 
     // A directory without build.zig.zon — e.g. the monorepo ROOT of a
     // `.subdir` pin instead of the plugin directory inside it.
-    const not_plugin = try std.fmt.allocPrint(alloc, "local:{s}/src", .{fx.checkout});
+    const not_plugin = try alloc.print("local:{s}/src", .{fx.checkout});
     defer alloc.free(not_plugin);
     try std.testing.expectError(error.NotAPluginCheckout, addOverride(alloc, debug_pin, not_plugin, null));
     try std.testing.expect(try explicitSource(alloc, debug_pin) == null);
@@ -438,7 +438,7 @@ test "install plugin: an override whose checkout was deleted falls back to the p
     try fx.tmp.dir.writeFile(std.testing.io, .{ .sub_path = "gone/build.zig.zon", .data = ".{ .version = \"1.0.0\" }\n" });
     const gone = try fx.tmp.dir.realPathFileAlloc(std.testing.io, "gone", alloc);
     defer alloc.free(gone);
-    const spec = try std.fmt.allocPrint(alloc, "local:{s}", .{gone});
+    const spec = try alloc.print("local:{s}", .{gone});
     defer alloc.free(spec);
     const src = try addOverride(alloc, debug_pin, spec, null);
     defer alloc.free(src);

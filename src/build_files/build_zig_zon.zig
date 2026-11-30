@@ -5,6 +5,7 @@
 /// dependency manifest — either off the shared `.labelle/deps/` hardlinks or, as
 /// a fallback, cache-relative paths.
 const std = @import("std");
+const zon_owned = @import("../zon_owned.zig");
 const tpl = @import("../template.zig");
 const config = @import("../config.zig");
 const cache = @import("../cache.zig");
@@ -80,7 +81,7 @@ fn v2BackendDepName(
     const name = backend_manifest_name orelse return null;
     if (!manifest_splice.manifestPathEnabled(allocator, cfg, pd, name)) return null;
     const m = try manifest_v2.loadNamedManifest(allocator, cfg, pd, name);
-    defer std.zon.parse.free(allocator, m);
+    defer zon_owned.free(allocator, m);
     return try allocator.dupe(u8, m.dep_name);
 }
 
@@ -154,7 +155,7 @@ pub fn generateBuildZigZon(allocator: std.mem.Allocator, cfg: ProjectConfig, tar
     };
     const hash: u64 = (@as(u64, name_crc) << 32) | @as(u64, fork_id);
     var hash_buf: [16]u8 = undefined;
-    const hash_str = std.fmt.bufPrint(&hash_buf, "{x}", .{hash}) catch unreachable;
+    const hash_str = std.mem.print(&hash_buf, "{x}", .{hash}) catch unreachable;
 
     try tpl.renderSection(build_zig_zon_tmpl, "header", .{ .hash = hash_str, .version = cfg.version, .min_zig = MINIMUM_ZIG_VERSION }, w);
 
@@ -181,7 +182,7 @@ pub fn generateBuildZigZon(allocator: std.mem.Allocator, cfg: ProjectConfig, tar
         // The deps-linker names the backend entry by the `labelle_<name>`
         // convention; on the v2 path that entry (and ONLY it) is re-keyed to
         // `m.dep_name` so build.zig and build.zig.zon agree on the backend dep.
-        const derived_backend_zon = try std.fmt.allocPrint(allocator, "labelle_{s}", .{cfg.backendName()});
+        const derived_backend_zon = try allocator.print("labelle_{s}", .{cfg.backendName()});
         defer allocator.free(derived_backend_zon);
         for (deps) |dep| {
             const zon_name = if (v2_backend_dep_name) |dn|
@@ -216,7 +217,7 @@ pub fn generateBuildZigZon(allocator: std.mem.Allocator, cfg: ProjectConfig, tar
         if (opts.backend_manifest_name) |name| {
             if (manifest_splice.manifestPathEnabled(allocator, cfg, pd, name)) {
                 const m = try manifest_v2.loadNamedManifest(allocator, cfg, pd, name);
-                defer std.zon.parse.free(allocator, m);
+                defer zon_owned.free(allocator, m);
                 const dep_emsdk = tpl.getSection(build_zig_zon_tmpl, "dep_emsdk") orelse "";
                 try manifest_v2_splice.emitRootBuildDepsV2(m, cfg.platform, dep_emsdk, w);
                 v2_root_deps_emitted = true;
@@ -290,7 +291,7 @@ fn generateZonPathsFallback(allocator: std.mem.Allocator, cfg: ProjectConfig, ta
             // Built-in: keep the embedded per-name template section so the
             // generated zon stays byte-identical to before this change.
             var sb: [64]u8 = undefined;
-            const section = std.fmt.bufPrint(&sb, "dep_{s}_path", .{bn}) catch unreachable;
+            const section = std.mem.print(&sb, "dep_{s}_path", .{bn}) catch unreachable;
             try tpl.renderSection(build_zig_zon_tmpl, section, .{ .backend_path = bp }, w);
         }
     }
@@ -311,7 +312,7 @@ fn generateZonPathsFallback(allocator: std.mem.Allocator, cfg: ProjectConfig, ta
                 .mock => unreachable,
             };
             var spb: [128]u8 = undefined;
-            const sp = std.fmt.bufPrint(&spb, "ecs/{s}", .{dd}) catch unreachable;
+            const sp = std.mem.print(&spb, "ecs/{s}", .{dd}) catch unreachable;
             const ep_abs = try cache.resolveBundledPackage(allocator, cfg.labelle_version, cfg.assembler_version, project_dir, sp);
             defer allocator.free(ep_abs);
             const ep = try relativePath(allocator, abs_target, ep_abs);
@@ -352,7 +353,7 @@ fn relativePath(allocator: std.mem.Allocator, from_dir: ?[]const u8, to_path: []
     const raw = if (from_dir == null)
         try allocator.dupe(u8, to_path)
     else
-        try std.fs.path.relative(allocator, "", null, from_dir.?, to_path);
+        try std.fs.path.relativeAlloc(allocator, "", null, from_dir.?, to_path);
     defer allocator.free(raw);
 
     return zonPath(allocator, raw);

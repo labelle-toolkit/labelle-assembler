@@ -80,7 +80,7 @@ pub fn mergePackResources(
     for (pack_entries) |e| {
         for (e.manifest.resources) |res| {
             try out.append(a, .{
-                .name = try std.fmt.allocPrint(a, "{s}__{s}", .{ e.plugin.name, res.name }),
+                .name = try a.print("{s}__{s}", .{ e.plugin.name, res.name }),
                 .json = try repath(a, e.plugin.name, res.json),
                 .texture = try repath(a, e.plugin.name, res.texture),
                 // Loose-image resources (#675) repath like every other
@@ -110,7 +110,7 @@ pub fn mergePackResources(
 /// `/` — the separator the generated `@embedFile` paths use.
 fn repath(a: std.mem.Allocator, pack_name: []const u8, path: []const u8) ![]const u8 {
     if (path.len == 0) return "";
-    return std.fmt.allocPrint(a, "packs/{s}/{s}", .{ pack_name, path });
+    return a.print("packs/{s}/{s}", .{ pack_name, path });
 }
 
 /// Prefer pre-converted texture siblings for the PACK half of a merged
@@ -458,9 +458,9 @@ pub fn namespaceAtlasFrameKeys(
     try buf.appendSlice(allocator, bytes);
 
     for (frames) |frame| {
-        const needle = try std.fmt.allocPrint(allocator, "\"{s}\":", .{frame});
+        const needle = try allocator.print("\"{s}\":", .{frame});
         defer allocator.free(needle);
-        const replacement = try std.fmt.allocPrint(allocator, "\"{s}/{s}\":", .{ pack_name, frame });
+        const replacement = try allocator.print("\"{s}/{s}\":", .{ pack_name, frame });
         defer allocator.free(replacement);
         const next = try replaceAllOwned(allocator, buf.items, needle, replacement);
         defer allocator.free(next);
@@ -619,7 +619,7 @@ pub fn autoWireScenes(
     if (pack_entries.len == 0) return;
 
     for (manifests) |*m| {
-        const scene_path = try std.fmt.allocPrint(allocator, "{s}/{s}.jsonc", .{ scenes_dir, m.name });
+        const scene_path = try allocator.print("{s}/{s}.jsonc", .{ scenes_dir, m.name });
         defer allocator.free(scene_path);
         const refs = scene_manifest.scanScenePrefabRefs(allocator, scene_path) catch continue;
         defer scene_manifest.freePrefabRefs(allocator, refs);
@@ -638,7 +638,7 @@ pub fn autoWireScenes(
             if (!sceneUsesPack(refs, e.plugin.name)) continue;
             for (e.manifest.resources) |res| {
                 if (res.lazy orelse false) continue; // lazy rides streaming
-                const ns = try std.fmt.allocPrint(allocator, "{s}__{s}", .{ e.plugin.name, res.name });
+                const ns = try allocator.print("{s}__{s}", .{ e.plugin.name, res.name });
                 defer allocator.free(ns);
                 if (!containsStr(m.assets, ns) and !containsStrList(add.items, ns)) {
                     const dup = try allocator.dupe(u8, ns);
@@ -1179,7 +1179,7 @@ test "generated resource loader for a merged pack atlas compiles under AstGen" {
     try resource_loader.emitResourceLoad(&aw.writer, merged.resources[0], .try_style);
     const body = aw.written();
 
-    const unit = try std.fmt.allocPrint(allocator,
+    const unit = try allocator.print(
         \\const G = struct {{
         \\    fn loadAtlasFromMemory(_: *G, _: []const u8, _: []const u8, _: []const u8, _: []const u8) !void {{}}
         \\}};
@@ -1245,9 +1245,9 @@ fn writeTestFile(dir: std.Io.Dir, rel: []const u8, body: []const u8) !void {
 /// AstGen `src`, failing on any parse or compile error. Self-contained — does
 /// not resolve `@import`/`@embedFile` (those are Sema).
 fn expectAstGenOk(allocator: std.mem.Allocator, src: []const u8) !void {
-    const src_z = try allocator.dupeZ(u8, src);
+    const src_z = try allocator.dupeSentinel(u8, src, 0);
     defer allocator.free(src_z);
-    var ast = try std.zig.Ast.parse(allocator, src_z, .zig);
+    var ast = try std.zig.Ast.parse(allocator, src_z, .{});
     defer ast.deinit(allocator);
     if (ast.errors.len != 0) return error.AstGenParseError;
     var zir = try std.zig.AstGen.generate(allocator, ast);

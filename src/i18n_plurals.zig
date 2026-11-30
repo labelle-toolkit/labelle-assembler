@@ -37,8 +37,8 @@ pub const Category = enum(u3) {
     pub const count = 6;
 
     pub fn fromName(name: []const u8) ?Category {
-        inline for (@typeInfo(Category).@"enum".fields) |f| {
-            if (std.mem.eql(u8, name, f.name)) return @enumFromInt(f.value);
+        inline for (@typeInfo(Category).@"enum".field_names, @typeInfo(Category).@"enum".field_values) |f_name, f_value| {
+            if (std.mem.eql(u8, name, f_name)) return @fromBackingInt(f_value);
         }
         return null;
     }
@@ -165,29 +165,29 @@ fn allDigits(s: []const u8) bool {
 /// use this: a locale missing a REACHABLE variant has a player-visible gap;
 /// providing an unreachable one is harmless and stays silent.
 pub fn reachable(rule: Rule) [Category.count]bool {
-    var r = [_]bool{false} ** Category.count;
+    var r = @as([Category.count]bool, @splat(false));
     switch (rule) {
-        .other_only => r[@intFromEnum(Category.other)] = true,
+        .other_only => r[@backingInt(Category.other)] = true,
         .one_other => {
-            r[@intFromEnum(Category.one)] = true;
-            r[@intFromEnum(Category.other)] = true;
+            r[@backingInt(Category.one)] = true;
+            r[@backingInt(Category.other)] = true;
         },
         .one_from_zero, .one_other_millions => {
-            r[@intFromEnum(Category.one)] = true;
-            r[@intFromEnum(Category.many)] = true;
-            r[@intFromEnum(Category.other)] = true;
+            r[@backingInt(Category.one)] = true;
+            r[@backingInt(Category.many)] = true;
+            r[@backingInt(Category.other)] = true;
         },
         .east_slavic, .polish => {
-            r[@intFromEnum(Category.one)] = true;
-            r[@intFromEnum(Category.few)] = true;
-            r[@intFromEnum(Category.many)] = true;
+            r[@backingInt(Category.one)] = true;
+            r[@backingInt(Category.few)] = true;
+            r[@backingInt(Category.many)] = true;
         },
         .czech_slovak => {
-            r[@intFromEnum(Category.one)] = true;
-            r[@intFromEnum(Category.few)] = true;
-            r[@intFromEnum(Category.other)] = true;
+            r[@backingInt(Category.one)] = true;
+            r[@backingInt(Category.few)] = true;
+            r[@backingInt(Category.other)] = true;
         },
-        .arabic => r = [_]bool{true} ** Category.count,
+        .arabic => r = @splat(true),
     }
     return r;
 }
@@ -342,20 +342,20 @@ test "reachable matches what select can produce" {
     // and every reachable category is hit. Dense 0..500 covers the small-n
     // bands; the extras cover the whole-million `many` band.
     const extras = [_]u64{ 999_999, 1_000_000, 1_000_001, 2_000_000, 123_000_000 };
-    inline for (@typeInfo(Rule).@"enum".fields) |rf| {
-        const rule: Rule = @enumFromInt(rf.value);
+    inline for (@typeInfo(Rule).@"enum".field_values) |rf_value| {
+        const rule: Rule = @fromBackingInt(rf_value);
         const r = reachable(rule);
-        var hit = [_]bool{false} ** Category.count;
+        var hit = @as([Category.count]bool, @splat(false));
         var n: u64 = 0;
         while (n <= 500) : (n += 1) {
             const c = select(rule, n);
-            try testing.expect(r[@intFromEnum(c)]);
-            hit[@intFromEnum(c)] = true;
+            try testing.expect(r[@backingInt(c)]);
+            hit[@backingInt(c)] = true;
         }
         for (extras) |e| {
             const c = select(rule, e);
-            try testing.expect(r[@intFromEnum(c)]);
-            hit[@intFromEnum(c)] = true;
+            try testing.expect(r[@backingInt(c)]);
+            hit[@backingInt(c)] = true;
         }
         try testing.expectEqualSlices(bool, &r, &hit);
     }

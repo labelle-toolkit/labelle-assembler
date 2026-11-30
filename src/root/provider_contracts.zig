@@ -5,6 +5,7 @@
 //! the ecosystem" (§1616-1683) / ecosystem-hardening #453.
 
 const std = @import("std");
+const zon_owned = @import("../zon_owned.zig");
 const config = @import("../config.zig");
 const backend_registry = @import("../backend_registry.zig");
 const manifest_splice = @import("../codegen/manifest_splice.zig");
@@ -84,7 +85,7 @@ pub fn checkProvider(
     const legacy_path = try std.fs.path.join(arena, &.{ pkg_dir, manifest_splice.LEGACY_MANIFEST_NAME });
     const has_v2 = exists(v2_path);
     if (cfg.isExternal() and !has_v2 and !exists(legacy_path)) {
-        v.problem = .{ .err = error.ExternalBackendNeedsManifest, .message = try std.fmt.allocPrint(arena, "labelle-assembler: external backend '{s}' (backend_package) ships no {s} — " ++
+        v.problem = .{ .err = error.ExternalBackendNeedsManifest, .message = try arena.print("labelle-assembler: external backend '{s}' (backend_package) ships no {s} — " ++
             "an external backend must declare its codegen via a manifest (the enum-path fallback no longer exists).", .{ name, manifest_v2.V2_MANIFEST_NAME }) };
         return v;
     }
@@ -110,7 +111,7 @@ pub fn checkProvider(
     // `.platforms.<p>.entry` (`templates.loadBackendTemplate`).
     if (!has_v2) {
         const pm = manifest_splice.loadProviderManifest(arena, cfg, game_dir) catch |err| {
-            v.problem = .{ .err = err, .message = try std.fmt.allocPrint(arena, "labelle-assembler: backend '{s}': {s} at '{s}' could not be read ({s}).", .{ name, manifest_splice.LEGACY_MANIFEST_NAME, pkg_dir, @errorName(err) }) };
+            v.problem = .{ .err = err, .message = try arena.print("labelle-assembler: backend '{s}': {s} at '{s}' could not be read ({s}).", .{ name, manifest_splice.LEGACY_MANIFEST_NAME, pkg_dir, @errorName(err) }) };
             return v;
         };
         v.id = try validatedId(arena, cfg, if (pm) |x| x.id else null);
@@ -128,14 +129,14 @@ pub fn checkProvider(
             return v;
         }
         if (opts.is_tests_target) return v;
-        v.problem = .{ .err = error.ExternalBackendNeedsManifest, .message = try std.fmt.allocPrint(arena, "labelle-assembler: backend '{s}' ships only the legacy {s} at '{s}'; generating needs {s} " ++
+        v.problem = .{ .err = error.ExternalBackendNeedsManifest, .message = try arena.print("labelle-assembler: backend '{s}' ships only the legacy {s} at '{s}'; generating needs {s} " ++
             "(the v1 codegen path is gone).", .{ name, manifest_splice.LEGACY_MANIFEST_NAME, pkg_dir, manifest_v2.V2_MANIFEST_NAME }) };
         return v;
     }
 
     // The v2 build-graph manifest, parsed.
     const m = manifest_v2.loadNamedManifest(arena, cfg, game_dir, manifest_v2.V2_MANIFEST_NAME) catch |err| {
-        v.problem = .{ .err = err, .message = try std.fmt.allocPrint(arena, "labelle-assembler: backend '{s}': {s} at '{s}' could not be read ({s}).", .{ name, manifest_v2.V2_MANIFEST_NAME, pkg_dir, @errorName(err) }) };
+        v.problem = .{ .err = err, .message = try arena.print("labelle-assembler: backend '{s}': {s} at '{s}' could not be read ({s}).", .{ name, manifest_v2.V2_MANIFEST_NAME, pkg_dir, @errorName(err) }) };
         return v;
     };
     v.manifest_loaded = true;
@@ -165,7 +166,7 @@ pub fn checkProvider(
         const hook_path = try std.fs.path.join(arena, &.{ pkg_dir, hook_rel });
         // The same bounded read `stageBackendBuildHook` does.
         _ = std.Io.Dir.cwd().readFileAlloc(config.globalIo(), hook_path, arena, .limited(256 * 1024)) catch |err| {
-            v.problem = .{ .err = err, .message = try std.fmt.allocPrint(arena, "labelle-assembler: backend '{s}' declares `.build_hook = \"{s}\"` but '{s}' cannot be read ({s}).", .{ name, hook_rel, hook_path, @errorName(err) }) };
+            v.problem = .{ .err = err, .message = try arena.print("labelle-assembler: backend '{s}' declares `.build_hook = \"{s}\"` but '{s}' cannot be read ({s}).", .{ name, hook_rel, hook_path, @errorName(err) }) };
             return v;
         };
     }
@@ -174,7 +175,7 @@ pub fn checkProvider(
 
     // 7. The platform entry and what codegen reads from it.
     const entry = manifest_v2_splice.platformEntry(m, cfg.platform) orelse {
-        v.problem = .{ .err = error.V2PlatformUnsupported, .message = try std.fmt.allocPrint(arena, "labelle: v2 backend '{s}' declares no `.platforms.{s}` entry — the platform is unsupported by this backend.", .{ name, @tagName(cfg.platform) }) };
+        v.problem = .{ .err = error.V2PlatformUnsupported, .message = try arena.print("labelle: v2 backend '{s}' declares no `.platforms.{s}` entry — the platform is unsupported by this backend.", .{ name, @tagName(cfg.platform) }) };
         return v;
     };
     // The entry template `templates.loadBackendTemplate` reads.
@@ -182,19 +183,19 @@ pub fn checkProvider(
     // The same bounded read `loadBackendTemplate` does: a missing file, a
     // directory or an unreadable path all fail it.
     _ = std.Io.Dir.cwd().readFileAlloc(config.globalIo(), tmpl_path, arena, .limited(64 * 1024)) catch |err| {
-        v.problem = .{ .err = error.TemplateNotFound, .message = try std.fmt.allocPrint(arena, "labelle: could not read v2 entry template '{s}': {s}", .{ tmpl_path, @errorName(err) }) };
+        v.problem = .{ .err = error.TemplateNotFound, .message = try arena.print("labelle: could not read v2 entry template '{s}': {s}", .{ tmpl_path, @errorName(err) }) };
         return v;
     };
     // `emitRootBuildDepsV2`: `.builtin` resolves only `emsdk`.
     for (entry.root_build_deps) |dep| {
         if (dep.resolution == .builtin and !std.mem.eql(u8, dep.name, "emsdk")) {
-            v.problem = .{ .err = error.UnknownBuiltinRootDep, .message = try std.fmt.allocPrint(arena, "labelle-assembler: backend '{s}' declares root build dep '{s}' with `.resolution = .builtin`, " ++
+            v.problem = .{ .err = error.UnknownBuiltinRootDep, .message = try arena.print("labelle-assembler: backend '{s}' declares root build dep '{s}' with `.resolution = .builtin`, " ++
                 "but the only builtin root dep is 'emsdk'.", .{ name, dep.name }) };
             return v;
         }
     }
     if (callbackBackendUnsupported(cfg, entry.loop_style, entry.lifecycle != null)) {
-        v.problem = .{ .err = error.ExternalCallbackBackendUnsupported, .message = try std.fmt.allocPrint(arena, "labelle-assembler: external backend '{s}' declares a callback run-loop " ++
+        v.problem = .{ .err = error.ExternalCallbackBackendUnsupported, .message = try arena.print("labelle-assembler: external backend '{s}' declares a callback run-loop " ++
             "(loop_style = .callback) but does NOT declare its lifecycle blocks — " ++
             "add `.platforms.<platform>.lifecycle` to its backend.manifest.v2.zon so " ++
             "codegen knows which callback blocks its entry template consumes " ++
@@ -222,7 +223,7 @@ pub fn callbackBackendUnsupported(
 pub fn floorProblem(arena: std.mem.Allocator, cfg: ProjectConfig, emit_warnings: bool) !?Problem {
     const ctx = "labelle-assembler generate";
     const fv = version_floors.verdict(cfg) catch |err| {
-        return .{ .err = err, .message = try std.fmt.allocPrint(arena, "{s}: a version pin in project.labelle is not a semantic version ({s})", .{ ctx, @errorName(err) }) };
+        return .{ .err = err, .message = try arena.print("{s}: a version pin in project.labelle is not a semantic version ({s})", .{ ctx, @errorName(err) }) };
     };
     if (!fv.refused()) {
         if (emit_warnings) {
@@ -257,7 +258,7 @@ pub fn floorProblem(arena: std.mem.Allocator, cfg: ProjectConfig, emit_warnings:
 fn validatedId(arena: std.mem.Allocator, cfg: ProjectConfig, manifest_id: ?[]const u8) !?[]const u8 {
     if (cfg.effectiveBackendPackage() == null) return null;
     const id = manifest_id orelse {
-        if (cfg.backend_package == null) return try std.fmt.allocPrint(arena, "labelle.{s}", .{cfg.backendName()});
+        if (cfg.backend_package == null) return try arena.print("labelle.{s}", .{cfg.backendName()});
         return null;
     };
     var discard: std.Io.Writer.Discarding = .init(&.{});
@@ -266,7 +267,7 @@ fn validatedId(arena: std.mem.Allocator, cfg: ProjectConfig, manifest_id: ?[]con
 }
 
 fn editorPreviewProblem(arena: std.mem.Allocator, name: []const u8) !Problem {
-    return .{ .err = error.EditorPreviewUnsupportedByBackend, .message = try std.fmt.allocPrint(arena, "labelle-assembler: editor-preview build requested (LABELLE_EDITOR_PREVIEW) but " ++
+    return .{ .err = error.EditorPreviewUnsupportedByBackend, .message = try arena.print("labelle-assembler: editor-preview build requested (LABELLE_EDITOR_PREVIEW) but " ++
         "backend '{s}' does not take the manifest-v2 wasm build path — only the v2 wasm " ++
         "backend hook (post_wire) can thread the editor_* exports into the emcc link. " ++
         "Upgrade the backend package (labelle-bgfx >= 0.6.1) or build without editor preview", .{name}) };
@@ -355,7 +356,7 @@ pub fn validateProviderContracts(
     // identity/capabilities slice (`loadProviderManifest`) is read below.
     if (backend_manifest_name) |name| {
         const m = try manifest_v2.loadNamedManifest(allocator, cfg, game_dir, name);
-        defer std.zon.parse.free(allocator, m);
+        defer zon_owned.free(allocator, m);
         // Privileged lifecycle blocks (sokol readback / bgfx shell) are reserved
         // to the `labelle.*` namespace (#461) — checked here, where the parsed
         // manifest's platforms are in scope.

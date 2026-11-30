@@ -52,7 +52,7 @@ test "describe (real probe): a git+https backend repo is an error on Windows, no
     try testing.expect(d.package_dir == null);
     try testing.expectEqual(describe.CapabilitySource.unknown, d.capabilities_source);
 
-    if (builtin.os.tag == .windows) {
+    if (builtin.target.os.tag == .windows) {
         // The mechanism: the resolver refused the path before any probe.
         try testing.expectError(error.UnusableCachePath, backend_registry.resolveBackendPackage(a, c, f.dir));
         try testing.expect(!d.supported);
@@ -71,7 +71,7 @@ test "isPluginCached (real probe): an unnameable repo errors on Windows instead 
     var f = try Fixture.init();
     defer f.deinit();
     const plugin: config.PluginDep = .{ .name = "sokol", .repo = repo, .version = "1.0.0" };
-    if (builtin.os.tag == .windows) {
+    if (builtin.target.os.tag == .windows) {
         try testing.expectError(error.UnusableCachePath, cache.isPluginCached(testing.allocator, plugin));
     } else {
         try testing.expect(!try cache.isPluginCached(testing.allocator, plugin));

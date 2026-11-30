@@ -18,6 +18,7 @@
 //! end-to-end shape.
 
 const std = @import("std");
+const zon_owned = @import("../zon_owned.zig");
 const builtin = @import("builtin");
 const config = @import("../config.zig");
 const scanner = @import("../scanner.zig");
@@ -142,7 +143,7 @@ pub fn checkEditorPreviewLinkPath(
     const v2_wasm_link = blk: {
         const name = backend_manifest_name orelse break :blk false;
         const m = manifest_v2.loadNamedManifest(allocator, cfg, game_dir, name) catch break :blk false;
-        defer std.zon.parse.free(allocator, m);
+        defer zon_owned.free(allocator, m);
         break :blk m.platforms.wasm != null;
     };
     if (!v2_wasm_link) {
@@ -353,7 +354,7 @@ pub fn buildGridManifest(
 /// Names that are already safe — the overwhelming majority — keep the
 /// plain, greppable `__grid_<name>.json` spelling.
 pub fn gridManifestRel(allocator: std.mem.Allocator, name: []const u8) ![]const u8 {
-    if (isSafeManifestStem(name)) return std.fmt.allocPrint(allocator, "__grid_{s}.json", .{name});
+    if (isSafeManifestStem(name)) return allocator.print("__grid_{s}.json", .{name});
 
     const sanitized = try allocator.alloc(u8, name.len);
     defer allocator.free(sanitized);
@@ -362,7 +363,7 @@ pub fn gridManifestRel(allocator: std.mem.Allocator, name: []const u8) ![]const 
         else => '_',
     };
     const hash = std.hash.Wyhash.hash(0, name);
-    return std.fmt.allocPrint(allocator, "__grid_{s}.{x:0>16}.json", .{ sanitized, hash });
+    return allocator.print("__grid_{s}.{x:0>16}.json", .{ sanitized, hash });
 }
 
 /// True when `name` can be interpolated into a manifest filename as-is:
@@ -1040,7 +1041,7 @@ pub fn validateLanguagePolicy(
     for (pack_entries) |e| {
         const pack_src_dir = try e.resolveSrcDir(allocator, game_dir);
         defer allocator.free(pack_src_dir);
-        const label = try std.fmt.allocPrint(allocator, "pack '{s}'", .{e.manifest.name});
+        const label = try allocator.print("pack '{s}'", .{e.manifest.name});
         defer allocator.free(label);
         try language_policy.scanUnitLanguageDirs(allocator, pack_src_dir, label, declared, &vocab);
     }
@@ -1293,7 +1294,7 @@ pub fn copyPluginShippedScripts(
         // must be lowercase alphanumeric + `_`, per `isValidStateName`, so
         // `.plugin_foo` can never be mistaken for a state dir by the
         // scanner).
-        const plugin_dst_subdir = try std.fmt.allocPrint(allocator, ".plugin_{s}", .{plugin.name});
+        const plugin_dst_subdir = try allocator.print(".plugin_{s}", .{plugin.name});
         defer allocator.free(plugin_dst_subdir);
         const plugin_scripts_dst = try std.fs.path.join(allocator, &.{ target_dir, "scripts", plugin_dst_subdir });
         defer allocator.free(plugin_scripts_dst);
@@ -1491,7 +1492,7 @@ fn stagePhase2Plugin(tmp: *std.testing.TmpDir, allocator: std.mem.Allocator) !co
 
     const abs = try tmp.dir.realPathFileAlloc(testing.io, "myplugin", allocator);
     defer allocator.free(abs);
-    const repo = try std.fmt.allocPrint(allocator, "local:{s}", .{abs});
+    const repo = try allocator.print("local:{s}", .{abs});
     // `repo` is owned by the returned PluginDep; the caller frees it.
     return config.PluginDep{ .name = "myplugin", .repo = repo };
 }
@@ -1601,7 +1602,7 @@ test "Phase 2: a code-only plugin discovers nothing → byte-identical (#576)" {
     );
     const abs = try tmp.dir.realPathFileAlloc(testing.io, "codeonly", allocator);
     defer allocator.free(abs);
-    const repo = try std.fmt.allocPrint(allocator, "local:{s}", .{abs});
+    const repo = try allocator.print("local:{s}", .{abs});
     defer allocator.free(repo);
     const plugin = config.PluginDep{ .name = "codeonly", .repo = repo };
     const project_dir = try tmp.dir.realPathFileAlloc(testing.io, ".", allocator);
@@ -1941,7 +1942,7 @@ test "buildGridManifest: FRAME NAMING CONTRACT — `<name>/<index>`, row-major, 
     try testing.expectEqual(@as(usize, 6), frames.count());
     for (0..6) |i| {
         var name_buf: [32]u8 = undefined;
-        const key = try std.fmt.bufPrint(&name_buf, "tiles/{d}", .{i});
+        const key = try std.mem.print(&name_buf, "tiles/{d}", .{i});
         try testing.expect(frames.get(key) != null);
     }
     // No zero-padding, no `t0` form, no 1-based index.
@@ -2413,9 +2414,9 @@ const root = @import("../root.zig");
 /// Front-end check (parse + AstGen) over a generated snippet. Does not
 /// resolve `@import`/`@embedFile`, so no backend or asset file is needed.
 fn expectAstGenOk(src: []const u8) !void {
-    const src_z = try testing.allocator.dupeZ(u8, src);
+    const src_z = try testing.allocator.dupeSentinel(u8, src, 0);
     defer testing.allocator.free(src_z);
-    var ast = try std.zig.Ast.parse(testing.allocator, src_z, .zig);
+    var ast = try std.zig.Ast.parse(testing.allocator, src_z, .{});
     defer ast.deinit(testing.allocator);
     if (ast.errors.len != 0) return error.AstGenParseError;
     var zir = try std.zig.AstGen.generate(testing.allocator, ast);

@@ -178,20 +178,20 @@ pub fn checkEmittedNameCollisions(
         for (pack.component_names) |name| {
             const pascal = idents.pathToPascal(name, &pascal_buf);
             try comps.append(a, .{
-                .emitted = try std.fmt.allocPrint(a, "{s}__{s}", .{ prefix, pascal }),
-                .origin = try std.fmt.allocPrint(a, "pack '{s}' component '{s}'", .{ pack.name, name }),
+                .emitted = try a.print("{s}__{s}", .{ prefix, pascal }),
+                .origin = try a.print("pack '{s}' component '{s}'", .{ pack.name, name }),
             });
         }
         for (pack.event_names) |name| {
             try events.append(a, .{
-                .emitted = try std.fmt.allocPrint(a, "{s}__{s}", .{ prefix, idents.eventVariantName(name) }),
-                .origin = try std.fmt.allocPrint(a, "pack '{s}' event '{s}'", .{ pack.name, name }),
+                .emitted = try a.print("{s}__{s}", .{ prefix, idents.eventVariantName(name) }),
+                .origin = try a.print("pack '{s}' event '{s}'", .{ pack.name, name }),
             });
         }
         for (pack.prefab_names) |name| {
             try prefabs.append(a, .{
-                .emitted = try std.fmt.allocPrint(a, "{s}__{s}", .{ prefix, std.fs.path.basename(name) }),
-                .origin = try std.fmt.allocPrint(a, "pack '{s}' prefab '{s}'", .{ pack.name, name }),
+                .emitted = try a.print("{s}__{s}", .{ prefix, std.fs.path.basename(name) }),
+                .origin = try a.print("pack '{s}' prefab '{s}'", .{ pack.name, name }),
             });
         }
     }

@@ -150,7 +150,7 @@ const _preview_clock_gettime = @extern(
     .{ .name = "clock_gettime" },
 );
 fn _preview_now_ms() u64 {
-    const CLOCK_MONOTONIC: c_int = if (@import("builtin").os.tag == .macos) 6 else 1;
+    const CLOCK_MONOTONIC: c_int = if (@import("builtin").target.os.tag == .macos) 6 else 1;
     var ts: _PreviewTimespec = undefined;
     _ = _preview_clock_gettime(CLOCK_MONOTONIC, &ts);
     return @intCast(@as(i64, ts.sec) * 1000 + @divTrunc(@as(i64, ts.nsec), 1_000_000));
@@ -160,7 +160,7 @@ fn _preview_now_ms() u64 {
 // Default sokol-zig picks GLCORE on Linux desktop, GLES3 on Android
 // and emscripten, Metal on Darwin, D3D11 on Windows. The GL PBO
 // path only applies to the first two; Metal / D3D11 are separate
-// slices (IOSurface, staging). Comptime-gating on builtin.os.tag
+// slices (IOSurface, staging). Comptime-gating on builtin.target.os.tag
 // keeps the GL externs out of non-GL link lines so e.g. a sokol
 // macOS build (Metal) doesn't fail to resolve `glReadPixels`.
 // Android in Zig is `os.tag == .linux` with `abi == .android` /
@@ -168,7 +168,7 @@ fn _preview_now_ms() u64 {
 // desktop GLCORE and Android GLES3. Emscripten / wasm32 is left
 // as a no-op for now — WebGL2 has limited PBO support and slice 1
 // doesn't ship a wasm story (see PR body / #122 follow-ups).
-const _sokol_preview_gl_enabled: bool = switch (@import("builtin").os.tag) {
+const _sokol_preview_gl_enabled: bool = switch (@import("builtin").target.os.tag) {
     .linux => true,
     else => false,
 };
@@ -244,7 +244,7 @@ const _SokolPreviewGl = if (_sokol_preview_gl_enabled) struct {
 // Metal (slice 3, #125). The `comptime`-gated externs and the
 // `struct {}` else branch keep the D3D11 entry points off the
 // link line for non-Windows targets.
-const _sokol_preview_d3d11_enabled: bool = @import("builtin").os.tag == .windows;
+const _sokol_preview_d3d11_enabled: bool = @import("builtin").target.os.tag == .windows;
 
 // Staging-texture ring + book-keeping at module scope (same
 // rationale as the GL block — sokol's `init` / `frame` / `cleanup`
@@ -450,7 +450,7 @@ export fn init() callconv(.c) void {
     const ImageBackendAdapter = struct {
         const MAX_IMAGE_ASSETS = 1024;
         const CATALOG_ID_BASE: u32 = 1 << 24;
-        var slots: [MAX_IMAGE_ASSETS]?BackendGfx.Texture = [_]?BackendGfx.Texture{null} ** MAX_IMAGE_ASSETS;
+        var slots: [MAX_IMAGE_ASSETS]?BackendGfx.Texture = @splat(null);
         var renderer_ref: ?*Renderer = null;
         const supports_compressed = @hasDecl(BackendGfx, "isCompressed") and @hasDecl(BackendGfx, "compressedDims") and @hasDecl(BackendGfx, "uploadCompressed");
     
@@ -502,8 +502,8 @@ export fn init() callconv(.c) void {
                 routed: {
                     if (comptime @hasDecl(Renderer, "unloadTexture")) {
                         if (renderer_ref) |r| {
-                            const Param = @typeInfo(@TypeOf(Renderer.unloadTexture)).@"fn".params[1].type.?;
-                            const typed: Param = if (comptime @typeInfo(Param) == .@"enum") @enumFromInt(texture) else @intCast(texture);
+                            const Param = @typeInfo(@TypeOf(Renderer.unloadTexture)).@"fn".param_types[1].?;
+                            const typed: Param = if (comptime @typeInfo(Param) == .@"enum") @fromBackingInt(texture) else @intCast(texture);
                             r.unloadTexture(typed);
                             break :routed;
                         }
