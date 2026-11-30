@@ -37,8 +37,8 @@ pub fn build(b: *std.Build) void {
         .root_module = bridge_mod,
         .linkage = .static,
     });
-    bridge_lib.linkLibrary(nk_lib);
-    bridge_lib.linkLibrary(raylib_artifact);
+    bridge_mod.linkLibrary(nk_lib);
+    bridge_mod.linkLibrary(raylib_artifact);
 
     b.installArtifact(bridge_lib);
 }

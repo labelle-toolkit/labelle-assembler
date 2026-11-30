@@ -24,12 +24,11 @@ pub fn build(b: *std.Build) void {
     });
     gui_mod.addImport("nuklear", nk_mod);
 
-    // Re-export nuklear module for game code
-    _ = b.addModule("nuklear", .{
-        .root_source_file = nk_mod.root_source_file.?,
-        .target = target,
-        .optimize = optimize,
-    });
+    // Re-export the dependency's nuklear module for game code. The SAME
+    // module, not a new one over its root source file: the bindings import
+    // the translated C header as `nuklear_c`, an import a re-created module
+    // would not have.
+    b.modules.put(b.graph.arena, b.graph.dupeString("nuklear"), nk_mod) catch @panic("OOM");
 
     // Re-export nuklear artifact so bridge can link
     const nk_lib = nk_dep.artifact("nuklear");
