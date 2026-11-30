@@ -3,7 +3,7 @@
     .name = .labelle_assembler,
     // Keep package metadata aligned with the release tag. The executable
     // version is still stamped by release builds; local builds use 0.0.0-dev.
-    .version = "0.127.1",
+    .version = "0.128.0",
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
         // v0.10.0 is the first zspec release that builds on Zig 0.17 (it
