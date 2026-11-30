@@ -56,7 +56,7 @@ jobs:
 
       - uses: mlugg/setup-zig@v2
         with:
-          version: 0.16.0
+          version: 0.17.1
 
       - name: Install sokol + SDL2 system libs (Linux)
         if: runner.os == 'Linux'
@@ -79,10 +79,6 @@ jobs:
       - name: zig-ecs adapter tests
         run: cd ecs/zig-ecs && zig build test
 
-
-      - name: sokol backend unit tests + audio.zig compile-check
-        run: cd backends/sokol && zig build test
-
       - name: plugins/debug tests
         run: cd plugins/debug && zig build test
 
@@ -103,6 +99,15 @@ jobs:
           python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert d['target_dir'] == '.labelle/acme_desktop', d" "$d/out.json"
           test ! -e "$d/home"
           test ! -e "$d/.labelle"
+
+      # LAST on purpose, not skipped: the bundled sokol backend pins
+      # labelle-toolkit/sokol-zig 2114f00, whose build.zig does not configure
+      # on Zig 0.17 (`LazyPath.getPath` is gone). sokol-zig's Zig 0.17 port is
+      # unmerged and labelle-sokol has no Zig 0.17 release, so this step FAILS
+      # until they land and the pin moves. It runs after every other step so
+      # the rest of the job still reports.
+      - name: sokol backend unit tests + audio.zig compile-check
+        run: cd backends/sokol && zig build test
 
   # Windows gate for the local-slot cache machinery (#688 review).
   #
@@ -193,7 +198,7 @@ jobs:
 
       - uses: mlugg/setup-zig@v2
         with:
-          version: 0.16.0
+          version: 0.17.1
 
       - name: Build
         run: zig build
