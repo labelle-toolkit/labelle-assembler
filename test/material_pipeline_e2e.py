@@ -32,7 +32,7 @@ relative = lambda path: os.path.relpath(Path(path).resolve(), root).replace("\\"
 fingerprint = (zlib.crc32(b"material_fixture") << 32) | 12345
 (root / "build.zig.zon").write_text(
     '.{ .name = .material_fixture, .version = "0.0.0", .fingerprint = 0x%x, '
-    '.minimum_zig_version = "0.16.0", .dependencies = .{ '
+    '.minimum_zig_version = "0.17.1", .dependencies = .{ '
     '.material_shaderc = .{ .path = "%s" }, .core = .{ .path = "%s" } }, .paths = .{""}, }'
     % (fingerprint, relative(args.zbgfx), relative(args.core)), encoding="utf-8")
 descriptor = {"version": 1, "fragment": "fs.sc", "targets": ["spv", "glsl", "essl", "mtl"],
