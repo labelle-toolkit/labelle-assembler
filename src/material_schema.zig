@@ -60,13 +60,13 @@ pub const toolchain_api142: Toolchain = .{
     .api = "142",
 };
 /// bgfx API 161: labelle-bgfx >= 0.24.0. Container v12. The same zbgfx pin
-/// as labelle-bgfx (labelle-toolkit/zbgfx#2: API 161 plus the web ASTC
-/// format-table fix, labelle-bgfx#147). The shader compiler doesn't use
-/// that table, so compiled materials are unchanged; the pin moves to keep
-/// one zbgfx commit across the toolkit.
+/// as labelle-bgfx v0.43.0 and labelle-imgui v0.16.0's bgfx bridge: zbgfx
+/// v0.13.0, the Zig 0.17 release of the API 161 line (v0.12.3's build.zig
+/// does not configure on Zig 0.17). Same bgfx sources, so compiled
+/// materials are unchanged; one zbgfx commit across the toolkit.
 pub const toolchain_api161: Toolchain = .{
-    .url = "https://github.com/labelle-toolkit/zbgfx/archive/refs/tags/v0.12.3.tar.gz",
-    .hash = "zbgfx-0.12.3-Sm4IxJtWDQcMwkbsyah3s3aOHfxmPZEUl3TZNwV9pXRU",
+    .url = "https://github.com/labelle-toolkit/zbgfx/archive/refs/tags/v0.13.0.tar.gz",
+    .hash = "zbgfx-0.13.0-Sm4IxAJXDQcDwnM2AIuhGSVZVenOKlymA3LhRLRpGa6G",
     .glsl_profile = "330",
     .api = "161",
 };
