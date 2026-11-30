@@ -56,7 +56,7 @@ fn write(tmp: *std.testing.TmpDir, sub_dir: []const u8, name: []const u8, body: 
     if (sub_dir.len > 0) try tmp.dir.createDirPath(io, sub_dir);
     var buf: [256]u8 = undefined;
     const rel = if (sub_dir.len > 0)
-        try std.fmt.bufPrint(&buf, "{s}/{s}", .{ sub_dir, name })
+        try std.mem.print(&buf, "{s}/{s}", .{ sub_dir, name })
     else
         name;
     try tmp.dir.writeFile(io, .{ .sub_path = rel, .data = body });
@@ -785,8 +785,7 @@ pub const HONESTY = struct {
         // event behaves unexpectedly.
         var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
         defer arena.deinit();
-        const decls = try generator.pack_manifest.parse.parseStructFile(arena.allocator(),
-            "pub const E = struct { pub const consumable = !true; };\n");
+        const decls = try generator.pack_manifest.parse.parseStructFile(arena.allocator(), "pub const E = struct { pub const consumable = !true; };\n");
         try std.testing.expectEqual(@as(?bool, null), decls[0].consumable);
     }
 

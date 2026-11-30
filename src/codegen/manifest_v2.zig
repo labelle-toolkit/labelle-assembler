@@ -19,6 +19,7 @@
 //! `plugin_manifest.zig`'s `< 1 or > SUPPORTED_MANIFEST_VERSION` discipline.
 
 const std = @import("std");
+const zon_owned = @import("../zon_owned.zig");
 const config = @import("../config.zig");
 const backend_registry = @import("../backend_registry.zig");
 
@@ -414,7 +415,7 @@ pub const HookContext = struct {
     root_artifact: *std.Build.Step.Compile,
     /// From `resolve_target` for iOS/Android.
     target: std.Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
+    optimize: std.lang.Optimize,
     platform: config.Platform,
 
     /// iOS SDK path resolved in `resolve_target`, so `post_wire`'s
@@ -474,9 +475,9 @@ pub const MINIMUM_MANIFEST_VERSION: u8 = 2;
 /// Parse ONLY the version header off any manifest shape (v1 or v2). Defaulted +
 /// `ignore_unknown_fields`, so an absent `manifest_version` reads as 1 and every
 /// other field is skipped. The header carries no heap allocations, but callers
-/// that want symmetry may `std.zon.parse.free` the result (a no-op).
+/// that want symmetry may `zon_owned.free` the result (a no-op).
 pub fn parseHeader(allocator: std.mem.Allocator, raw_z: [:0]const u8) !ManifestHeader {
-    return std.zon.parse.fromSliceAlloc(ManifestHeader, allocator, raw_z, null, .{
+    return zon_owned.fromSliceAlloc(ManifestHeader, allocator, raw_z, null, .{
         .ignore_unknown_fields = true,
     }) catch return error.BackendManifestParseError;
 }
@@ -506,7 +507,7 @@ pub fn parseManifest(allocator: std.mem.Allocator, raw_z: [:0]const u8) !Backend
         return error.BackendManifestUnknownVersion;
     }
 
-    return std.zon.parse.fromSliceAlloc(BackendManifestV2, allocator, raw_z, null, .{
+    return zon_owned.fromSliceAlloc(BackendManifestV2, allocator, raw_z, null, .{
         .ignore_unknown_fields = true,
     }) catch return error.BackendManifestParseError;
 }
@@ -515,7 +516,7 @@ pub fn parseManifest(allocator: std.mem.Allocator, raw_z: [:0]const u8) !Backend
 /// package (design §6 step 1). `filename` is relative to the backend package
 /// root — e.g. `"backend.manifest.v2.zon"`. Routed through
 /// `backend_registry.resolveBackendPackage`. Caller frees the result via
-/// `std.zon.parse.free`.
+/// `zon_owned.free`.
 pub fn loadNamedManifest(
     allocator: std.mem.Allocator,
     cfg: ProjectConfig,
@@ -530,7 +531,7 @@ pub fn loadNamedManifest(
 
     const raw = try std.Io.Dir.cwd().readFileAlloc(config.globalIo(), manifest_path, allocator, .limited(64 * 1024));
     defer allocator.free(raw);
-    const raw_z = try allocator.dupeZ(u8, raw);
+    const raw_z = try allocator.dupeSentinel(u8, raw, 0);
     defer allocator.free(raw_z);
 
     return parseManifest(allocator, raw_z);
@@ -620,17 +621,17 @@ const legacy_v1 =
 ;
 
 fn dupeZ(src: []const u8) ![:0]const u8 {
-    return testing.allocator.dupeZ(u8, src);
+    return testing.allocator.dupeSentinel(u8, src, 0);
 }
 
 test "BackendManifestV2: a synthetic v2 manifest parses with the right fields" {
     const src_z = try dupeZ(synthetic_v2);
     defer testing.allocator.free(src_z);
 
-    const m = try std.zon.parse.fromSliceAlloc(BackendManifestV2, testing.allocator, src_z, null, .{
+    const m = try zon_owned.fromSliceAlloc(BackendManifestV2, testing.allocator, src_z, null, .{
         .ignore_unknown_fields = true,
     });
-    defer std.zon.parse.free(testing.allocator, m);
+    defer zon_owned.free(testing.allocator, m);
 
     try testing.expectEqual(@as(u8, 2), m.manifest_version);
     try testing.expectEqualStrings("sokol", m.dir_name);
@@ -735,7 +736,7 @@ test "parseManifest: a v2 manifest parses into BackendManifestV2" {
     defer testing.allocator.free(v2_z);
 
     const m = try parseManifest(testing.allocator, v2_z);
-    defer std.zon.parse.free(testing.allocator, m);
+    defer zon_owned.free(testing.allocator, m);
 
     try testing.expectEqual(@as(u8, 2), m.manifest_version);
     try testing.expectEqualStrings("labelle.sokol", m.id.?);
@@ -764,7 +765,7 @@ test "parseManifest: the .apk recipe is accepted with or without .manifest (labe
         const z = try dupeZ(case.src);
         defer testing.allocator.free(z);
         const m = try parseManifest(testing.allocator, z);
-        defer std.zon.parse.free(testing.allocator, m);
+        defer zon_owned.free(testing.allocator, m);
         try testing.expectEqualStrings(case.want, m.platforms.android.?.package.apk.manifest);
     }
 }

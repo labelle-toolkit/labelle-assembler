@@ -233,8 +233,7 @@ test "artifactIdent: android decl + link sites sanitize a free-form name consist
         var decl: std.Io.Writer.Allocating = .init(testing.allocator);
         defer decl.deinit();
         try renderAndroidBackendDepV2(testing.allocator, m, cfg, &decl.writer);
-        const decl_line = try std.fmt.allocPrint(
-            testing.allocator,
+        const decl_line = try testing.allocator.print(
             "    const {s} = backend_dep.artifact(\"{s}\");\n",
             .{ c.ident, c.raw },
         );
@@ -245,8 +244,7 @@ test "artifactIdent: android decl + link sites sanitize a free-form name consist
         var link: std.Io.Writer.Allocating = .init(testing.allocator);
         defer link.deinit();
         try renderAndroidLinkV2(m, cfg, &link.writer);
-        const link_line = try std.fmt.allocPrint(
-            testing.allocator,
+        const link_line = try testing.allocator.print(
             "    lib.root_module.linkLibrary({s});\n",
             .{c.ident},
         );

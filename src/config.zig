@@ -1,6 +1,7 @@
 /// Type definitions for the labelle-cli generator.
 /// Pure types — no template or I/O dependencies.
 const std = @import("std");
+const zon_owned = @import("zon_owned.zig");
 const builtin = @import("builtin");
 
 /// Process-wide Io handle used by helpers in cache.zig / scanner.zig / etc.
@@ -298,7 +299,7 @@ pub const PluginDep = struct {
     /// generate time against the attached plugin's `.params_schema`
     /// (`plugin_params.validateAndResolve`). `null` = the entry declares no
     /// `.params` (byte-identical default). Shapes are
-    /// `std.zon.parse.free`-compatible, so freeing a parsed `ProjectConfig`
+    /// `zon_owned.free`-compatible, so freeing a parsed `ProjectConfig`
     /// frees the bag with it.
     params_bag: ?[]const @import("plugin_params.zig").Param = null,
 
@@ -806,7 +807,7 @@ pub fn parsePin(version: []const u8) error{UnparsableVersionPin}!std.SemanticVer
         return v;
     } else |_| {}
     var buf: [64]u8 = undefined;
-    const padded = std.fmt.bufPrint(&buf, "{s}.0", .{version}) catch {
+    const padded = std.mem.print(&buf, "{s}.0", .{version}) catch {
         std.debug.print("version pin '{s}' is too long to normalize\n", .{version});
         return error.UnparsableVersionPin;
     };
@@ -991,7 +992,7 @@ pub fn engineFeatureSupport(engine_version: []const u8, comptime min: []const u8
     // bypass the gate (codex round 4 on #650).
     const pin = std.SemanticVersion.parse(engine_version) catch blk: {
         var buf: [64]u8 = undefined;
-        const padded = std.fmt.bufPrint(&buf, "{s}.0", .{engine_version}) catch return .no;
+        const padded = std.mem.print(&buf, "{s}.0", .{engine_version}) catch return .no;
         break :blk std.SemanticVersion.parse(padded) catch return .no;
     };
     return if (pin.order(min_ver) != .lt) .yes else .no;
@@ -1721,8 +1722,8 @@ test "PluginDep: `.params = .{ .language = … }` parses from ZON and defaults t
         \\    .{ .name = "pathfinding", .version = "4.0.1" },
         \\}
     ;
-    const parsed = try std.zon.parse.fromSliceAlloc([]const PluginDep, alloc, src, null, .{});
-    defer std.zon.parse.free(alloc, parsed);
+    const parsed = try zon_owned.fromSliceAlloc([]const PluginDep, alloc, src, null, .{});
+    defer zon_owned.free(alloc, parsed);
     try std.testing.expectEqual(@as(usize, 2), parsed.len);
     try std.testing.expectEqualStrings("lua", parsed[0].params.?.language.?);
     try std.testing.expect(parsed[1].params == null);
@@ -1738,8 +1739,8 @@ test "PluginDep: an EMPTY `.params` bag parses — every param stays null (#584)
         \\    .{ .name = "labelle-scripting", .version = "0.1.0", .params = .{} },
         \\}
     ;
-    const parsed = try std.zon.parse.fromSliceAlloc([]const PluginDep, alloc, src, null, .{});
-    defer std.zon.parse.free(alloc, parsed);
+    const parsed = try zon_owned.fromSliceAlloc([]const PluginDep, alloc, src, null, .{});
+    defer zon_owned.free(alloc, parsed);
     try std.testing.expect(parsed[0].params != null);
     try std.testing.expect(parsed[0].params.?.language == null);
 }
@@ -1759,13 +1760,13 @@ test "PluginDep: an unknown key inside `.params` is a hard parse error (#584)" {
     // Diagnostics rather than `null`: (a) the parser's owned
     // unexpected-field note would leak on the null path (std.zon quirk),
     // (b) it lets us pin the diagnostic that names the stray key.
-    var diag: std.zon.parse.Diagnostics = .{};
+    var diag: zon_owned.Diagnostics = .{};
     defer diag.deinit(alloc);
     try std.testing.expectError(
         error.ParseZon,
-        std.zon.parse.fromSliceAlloc([]const PluginDep, alloc, src, &diag, .{}),
+        zon_owned.fromSliceAlloc([]const PluginDep, alloc, src, &diag, .{}),
     );
-    const rendered = try std.fmt.allocPrint(alloc, "{f}", .{&diag});
+    const rendered = try alloc.print("{f}", .{&diag});
     defer alloc.free(rendered);
     try std.testing.expect(std.mem.indexOf(u8, rendered, "unexpected field 'lenguage'") != null);
     try std.testing.expect(std.mem.indexOf(u8, rendered, "supported: 'language'") != null);
@@ -1836,8 +1837,8 @@ test "effectiveGamepad: bgfx defaults to .none, other backends to .auto, explici
     // EXPLICIT `.gamepad` is honored verbatim on EVERY backend — an explicit
     // `.auto` on bgfx still enables gamepad (opts back into SDL), and an explicit
     // `.none` on raylib still opts out.
-    inline for (@typeInfo(Backend).@"enum".fields) |f| {
-        const tag = @field(Backend, f.name);
+    inline for (@typeInfo(Backend).@"enum".field_names) |f_name| {
+        const tag = @field(Backend, f_name);
         try std.testing.expectEqual(GamepadSource.auto, (ProjectConfig{ .name = "g", .backend = tag, .gamepad = .auto }).effectiveGamepad());
         try std.testing.expectEqual(GamepadSource.none, (ProjectConfig{ .name = "g", .backend = tag, .gamepad = .none }).effectiveGamepad());
     }
@@ -1845,14 +1846,14 @@ test "effectiveGamepad: bgfx defaults to .none, other backends to .auto, explici
 
 test "AndroidConfig: exactly the three codegen keys parse, with their defaults (labelle-cli#405)" {
     const alloc = std.testing.allocator;
-    try std.testing.expectEqual(@as(usize, 3), @typeInfo(AndroidConfig).@"struct".fields.len);
+    try std.testing.expectEqual(@as(usize, 3), @typeInfo(AndroidConfig).@"struct".field_names.len);
     const d: AndroidConfig = .{};
     try std.testing.expect(!d.immersive_mode);
     try std.testing.expect(!d.load_assets_from_apk);
     try std.testing.expectEqual(@as(u32, 34), d.target_sdk_version);
 
-    const a = try std.zon.parse.fromSliceAlloc(AndroidConfig, alloc, ".{ .immersive_mode = true, .target_sdk_version = 35, .load_assets_from_apk = true }", null, .{});
-    defer std.zon.parse.free(alloc, a);
+    const a = try zon_owned.fromSliceAlloc(AndroidConfig, alloc, ".{ .immersive_mode = true, .target_sdk_version = 35, .load_assets_from_apk = true }", null, .{});
+    defer zon_owned.free(alloc, a);
     try std.testing.expect(a.immersive_mode);
     try std.testing.expect(a.load_assets_from_apk);
     try std.testing.expectEqual(@as(u32, 35), a.target_sdk_version);
@@ -1861,11 +1862,11 @@ test "AndroidConfig: exactly the three codegen keys parse, with their defaults (
 test "AndroidConfig: a removed packaging key is a strict parse error (labelle-cli#405)" {
     const alloc = std.testing.allocator;
     inline for (.{ "package_name = \"com.labelle.t\"", "app_name = \"G\"", "min_sdk_version = 28", "orientation = .landscape", "debuggable = true" }) |kv| {
-        var diag: std.zon.parse.Diagnostics = .{};
+        var diag: zon_owned.Diagnostics = .{};
         defer diag.deinit(alloc);
         try std.testing.expectError(
             error.ParseZon,
-            std.zon.parse.fromSliceAlloc(AndroidConfig, alloc, ".{ ." ++ kv ++ " }", &diag, .{}),
+            zon_owned.fromSliceAlloc(AndroidConfig, alloc, ".{ ." ++ kv ++ " }", &diag, .{}),
         );
     }
 }

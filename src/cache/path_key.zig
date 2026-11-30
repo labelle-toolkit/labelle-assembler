@@ -58,7 +58,7 @@ pub fn pluginCachePath(
     repo: []const u8,
     version: []const u8,
 ) (Error || std.mem.Allocator.Error)![]const u8 {
-    return pluginCachePathFor(allocator, builtin.os.tag, packages_dir, repo, version);
+    return pluginCachePathFor(allocator, builtin.target.os.tag, packages_dir, repo, version);
 }
 
 /// One line naming what is wrong with `repo`/`version` on `os` and how to
@@ -72,9 +72,9 @@ pub fn problem(allocator: std.mem.Allocator, os: std.Target.Os.Tag, repo: []cons
         return null;
 
     const what = if (bad < 0x20 or bad == 0x7f)
-        try std.fmt.allocPrint(allocator, "contains control byte 0x{x:0>2}", .{bad})
+        try allocator.print("contains control byte 0x{x:0>2}", .{bad})
     else
-        try std.fmt.allocPrint(allocator, "contains '{c}', which {s} does not allow in a file name", .{ bad, @tagName(os) });
+        try allocator.print("contains '{c}', which {s} does not allow in a file name", .{ bad, @tagName(os) });
     defer allocator.free(what);
 
     // For the repo, the fetcher's own identity (`config.normalizeRemote`)
@@ -82,9 +82,9 @@ pub fn problem(allocator: std.mem.Allocator, os: std.Target.Os.Tag, repo: []cons
     // is itself usable, so the fix is one copy-paste.
     const canonical = if (std.mem.eql(u8, which, "repo")) config.normalizeRemote(repo) else "";
     if (canonical.len > 0 and firstBadByte(canonical, os) == null and !std.mem.eql(u8, canonical, repo)) {
-        return try std.fmt.allocPrint(allocator, "package {s} '{s}' cannot be used as a cache path: it {s}. Spell it '{s}' — the same remote", .{ which, value, what, canonical });
+        return try allocator.print("package {s} '{s}' cannot be used as a cache path: it {s}. Spell it '{s}' — the same remote", .{ which, value, what, canonical });
     }
-    return try std.fmt.allocPrint(allocator, "package {s} '{s}' cannot be used as a cache path: it {s}", .{ which, value, what });
+    return try allocator.print("package {s} '{s}' cannot be used as a cache path: it {s}", .{ which, value, what });
 }
 
 /// Print `problem` for the host (stderr), for the user-facing resolvers. A
@@ -92,7 +92,7 @@ pub fn problem(allocator: std.mem.Allocator, os: std.Target.Os.Tag, repo: []cons
 pub fn report(repo: []const u8, version: []const u8) void {
     var buf: [1024]u8 = undefined;
     var fba = std.heap.FixedBufferAllocator.init(&buf);
-    const msg = (problem(fba.allocator(), builtin.os.tag, repo, version) catch return) orelse return;
+    const msg = (problem(fba.allocator(), builtin.target.os.tag, repo, version) catch return) orelse return;
     std.debug.print("labelle: {s}\n", .{msg});
 }
 

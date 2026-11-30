@@ -550,9 +550,9 @@ fn addLine(
     comptime fmt: []const u8,
     args: anytype,
 ) AllocErr!void {
-    const msg = try std.fmt.allocPrint(allocator, fmt, args);
+    const msg = try allocator.print(fmt, args);
     defer allocator.free(msg);
-    try errors.append(allocator, try std.fmt.allocPrint(allocator, "{s}: {s}", .{ rel_path, msg }));
+    try errors.append(allocator, try allocator.print("{s}: {s}", .{ rel_path, msg }));
 }
 
 /// Append `<rel_path>: <where>: <message>`. `fmt`/`args` build the message.
@@ -564,9 +564,9 @@ fn addAt(
     comptime fmt: []const u8,
     args: anytype,
 ) AllocErr!void {
-    const msg = try std.fmt.allocPrint(allocator, fmt, args);
+    const msg = try allocator.print(fmt, args);
     defer allocator.free(msg);
-    try errors.append(allocator, try std.fmt.allocPrint(allocator, "{s}: {s}: {s}", .{ rel_path, where, msg }));
+    try errors.append(allocator, try allocator.print("{s}: {s}: {s}", .{ rel_path, where, msg }));
 }
 
 /// Append a `fields[i] ("name"): <msg>` diagnostic (name omitted when null).
@@ -580,9 +580,9 @@ fn addField(
     args: anytype,
 ) AllocErr!void {
     const where = if (name) |n|
-        try std.fmt.allocPrint(allocator, "fields[{d}] (\"{s}\")", .{ idx, n })
+        try allocator.print("fields[{d}] (\"{s}\")", .{ idx, n })
     else
-        try std.fmt.allocPrint(allocator, "fields[{d}]", .{idx});
+        try allocator.print("fields[{d}]", .{idx});
     defer allocator.free(where);
     try addAt(allocator, errors, rel_path, where, fmt, args);
 }
@@ -596,7 +596,7 @@ fn addAction(
     comptime fmt: []const u8,
     args: anytype,
 ) AllocErr!void {
-    const where = try std.fmt.allocPrint(allocator, "actions[{d}]", .{idx});
+    const where = try allocator.print("actions[{d}]", .{idx});
     defer allocator.free(where);
     try addAt(allocator, errors, rel_path, where, fmt, args);
 }
@@ -944,7 +944,7 @@ test "discovery scope: a DECLARED pack's broken panel fails; an UNDECLARED pack'
 
     // A local-path plugin whose dir IS the tmp root (absolute → game_dir is
     // ignored by the resolver).
-    const repo = try std.fmt.allocPrint(testing.allocator, "local:{s}", .{root});
+    const repo = try testing.allocator.print("local:{s}", .{root});
     defer testing.allocator.free(repo);
     const plugins = [_]config.PluginDep{.{ .name = "myplugin", .repo = repo }};
     const cfg = config.ProjectConfig{ .name = "test", .plugins = &plugins };

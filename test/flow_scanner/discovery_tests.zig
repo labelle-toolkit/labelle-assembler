@@ -93,7 +93,6 @@ fn setupFixture(allocator: std.mem.Allocator, tmp: *std.testing.TmpDir) !struct 
     return .{ .game_dir = game_dir, .target_dir = target_dir };
 }
 
-
 // ── Shared between section-split files (was inline between sections in the original) ──
 
 // Minimal stub template wired with just the {{all_scripts_block}}
@@ -133,7 +132,6 @@ const tiny_lifecycle_events =
     \\pub fn main() !void {}
     \\
 ;
-
 
 // ── RFC-PLUGIN-EVENTS phase 4 (labelle-assembler#175) ───────────────────
 //
@@ -182,8 +180,6 @@ const oncall_subgraph_flow_body =
     \\
 ;
 
-
-
 // ── RFC-PLUGIN-EVENTS phase 4: `GameHooks` receiver-tuple wiring ────
 //
 // Verifies the assembler threads flow handler structs through both
@@ -212,8 +208,6 @@ const tiny_lifecycle_hooks =
     \\// trailing — body is the embedded `lifecycle_marker.main`.
     \\
 ;
-
-
 
 // ── RFC-FLOW-VOCABULARY phase 2 (labelle-assembler#177) ─────────────────
 //
@@ -287,9 +281,9 @@ pub const FlowScanner = struct {
 
         // `std.zig.Ast.parse` requires a sentinel-terminated slice
         // — copy onto a [:0]u8 so the parser's tokenizer is happy.
-        const sentinel_src = try allocator.dupeZ(u8, source);
+        const sentinel_src = try allocator.dupeSentinel(u8, source, 0);
         defer allocator.free(sentinel_src);
-        var ast = try std.zig.Ast.parse(allocator, sentinel_src, .zig);
+        var ast = try std.zig.Ast.parse(allocator, sentinel_src, .{});
         defer ast.deinit(allocator);
         try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
     }
@@ -501,9 +495,9 @@ pub const FlowScanner = struct {
         try std.testing.expect(std.mem.indexOf(u8, source, "fn callee(game: anytype") != null);
 
         // And it parses as valid Zig.
-        const sentinel_src = try allocator.dupeZ(u8, source);
+        const sentinel_src = try allocator.dupeSentinel(u8, source, 0);
         defer allocator.free(sentinel_src);
-        var ast = try std.zig.Ast.parse(allocator, sentinel_src, .zig);
+        var ast = try std.zig.Ast.parse(allocator, sentinel_src, .{});
         defer ast.deinit(allocator);
         try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
     }
@@ -754,9 +748,9 @@ pub const CustomNodeRegistry = struct {
             // A command never binds a value for its own node.
             try std.testing.expect(std.mem.indexOf(u8, source, "= @TypeOf(game_mod.PluginFlowNodes.log__log_i32).impl") == null);
 
-            const sentinel_src = try allocator.dupeZ(u8, source);
+            const sentinel_src = try allocator.dupeSentinel(u8, source, 0);
             defer allocator.free(sentinel_src);
-            var ast = try std.zig.Ast.parse(allocator, sentinel_src, .zig);
+            var ast = try std.zig.Ast.parse(allocator, sentinel_src, .{});
             defer ast.deinit(allocator);
             try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
         }
@@ -770,9 +764,9 @@ pub const CustomNodeRegistry = struct {
             try std.testing.expect(std.mem.indexOf(u8, source, "= @TypeOf(game_mod.PluginFlowNodes.log__read_count).impl(game)") != null);
             try std.testing.expect(std.mem.indexOf(u8, source, "_value = @TypeOf(game_mod.PluginFlowNodes.log__read_count).impl") != null);
 
-            const sentinel_src = try allocator.dupeZ(u8, source);
+            const sentinel_src = try allocator.dupeSentinel(u8, source, 0);
             defer allocator.free(sentinel_src);
-            var ast = try std.zig.Ast.parse(allocator, sentinel_src, .zig);
+            var ast = try std.zig.Ast.parse(allocator, sentinel_src, .{});
             defer ast.deinit(allocator);
             try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
         }

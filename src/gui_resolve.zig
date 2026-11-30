@@ -5,6 +5,7 @@
 /// Both the in-process CLI import path and the standalone
 /// `labelle-assembler` binary call this through `root.zig`'s re-export.
 const std = @import("std");
+const zon_owned = @import("zon_owned.zig");
 const config = @import("config.zig");
 const cache = @import("cache.zig");
 
@@ -36,12 +37,12 @@ pub fn resolveGuiPlugin(allocator: std.mem.Allocator, cfg: *config.ProjectConfig
     };
     defer allocator.free(manifest_raw);
 
-    const manifest_z = try allocator.dupeZ(u8, manifest_raw);
+    const manifest_z = try allocator.dupeSentinel(u8, manifest_raw, 0);
     // Do NOT defer-free manifest_z — the ZON parser returns string slices
     // that reference this buffer. It must stay alive as long as resolved_gui.
     errdefer allocator.free(manifest_z);
 
-    const manifest = std.zon.parse.fromSliceAlloc(GuiLabelle, allocator, manifest_z, null, .{}) catch |err| {
+    const manifest = zon_owned.fromSliceAlloc(GuiLabelle, allocator, manifest_z, null, .{}) catch |err| {
         std.debug.print("labelle: could not parse GUI manifest '{s}': {any}\n", .{ manifest_path, err });
         return error.GuiManifestParseError;
     };
@@ -64,7 +65,7 @@ pub fn resolveGuiPlugin(allocator: std.mem.Allocator, cfg: *config.ProjectConfig
 
         if (bridge_def.path) |rel_path| {
             // Local bridge path (relative to plugin directory)
-            bridge_dir = try std.fs.path.resolve(allocator, &.{ plugin_dir, rel_path });
+            bridge_dir = try std.fs.path.resolveAlloc(allocator, &.{ plugin_dir, rel_path });
         } else {
             std.debug.print("labelle: GUI plugin '{s}' bridge for '{s}' has no .path (remote bridge resolution not yet supported)\n", .{ manifest.name, cfg.backendName() });
             return error.GuiBridgeResolutionNotSupported;
@@ -111,7 +112,7 @@ pub fn resolveGuiPlugin(allocator: std.mem.Allocator, cfg: *config.ProjectConfig
 fn resolvePluginDir(allocator: std.mem.Allocator, ref: config.GuiPlugin, cfg: config.ProjectConfig, project_dir: []const u8) ![]const u8 {
     if (ref.path) |rel_path| {
         // Local path — resolve relative to project directory
-        return std.fs.path.resolve(allocator, &.{ project_dir, rel_path });
+        return std.fs.path.resolveAlloc(allocator, &.{ project_dir, rel_path });
     }
     if (ref.plugin) |name| {
         // Reference a declared plugin by name — resolve from the plugin cache
@@ -241,8 +242,8 @@ fn getBridgeForBackendName(bridges: Bridges, name: []const u8) ?BridgeDef {
     // Match the backend name against the `Bridges` field of the same name. Using
     // reflection (rather than a hardcoded per-backend switch) keeps this in lock-
     // step with the struct — adding a bridge field needs no change here.
-    inline for (@typeInfo(Bridges).@"struct".fields) |f| {
-        if (std.mem.eql(u8, name, f.name)) return @field(bridges, f.name);
+    inline for (@typeInfo(Bridges).@"struct".field_names) |f_name| {
+        if (std.mem.eql(u8, name, f_name)) return @field(bridges, f_name);
     }
     return null;
 }

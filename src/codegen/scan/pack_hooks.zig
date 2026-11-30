@@ -57,10 +57,10 @@ pub fn rewritePackHookHandlerNames(
     var receiver_buf: [128]u8 = undefined;
     const receiver = idents.pathToPascal(hook_stem, &receiver_buf);
 
-    const src_z = try allocator.dupeZ(u8, src);
+    const src_z = try allocator.dupeSentinel(u8, src, 0);
     defer allocator.free(src_z);
 
-    var ast = try std.zig.Ast.parse(allocator, src_z, .zig);
+    var ast = try std.zig.Ast.parse(allocator, src_z, .{});
     defer ast.deinit(allocator);
 
     // Collect the byte offsets of every handler-fn name token to rename —

@@ -71,6 +71,7 @@
 //! everywhere: no staged module, no build.zig wiring, no output drift.
 
 const std = @import("std");
+const zon_owned = @import("zon_owned.zig");
 const write_if_changed = @import("write_if_changed.zig");
 const config = @import("config.zig");
 const provider_settings = @import("provider_settings.zig");
@@ -193,7 +194,7 @@ const ZonDoc = struct {
 };
 
 fn parseZonDoc(gpa: std.mem.Allocator, source: [:0]const u8) !?ZonDoc {
-    var ast = try Ast.parse(gpa, source, .zon);
+    var ast = try Ast.parse(gpa, source, .{ .mode = .zon });
     errdefer ast.deinit(gpa);
     if (ast.errors.len != 0) {
         ast.deinit(gpa);
@@ -212,10 +213,10 @@ fn parseZonDoc(gpa: std.mem.Allocator, source: [:0]const u8) !?ZonDoc {
 /// Find `name` in a struct-literal node; null when the node isn't a struct
 /// literal or lacks the field.
 fn structField(zoir: Zoir, node: Zoir.Node.Index, name: []const u8) ?Zoir.Node.Index {
-    switch (node.get(zoir)) {
+    switch (node.get(&zoir)) {
         .struct_literal => |s| {
             for (s.names, 0..) |n, i| {
-                if (std.mem.eql(u8, n.get(zoir), name)) return s.vals.at(@intCast(i));
+                if (std.mem.eql(u8, n.get(&zoir), name)) return s.vals.at(@intCast(i));
             }
             return null;
         },
@@ -227,7 +228,7 @@ fn structField(zoir: Zoir, node: Zoir.Node.Index, name: []const u8) ?Zoir.Node.I
 /// shapes (struct/array literals) the caller diagnoses. All strings are
 /// duped into `gpa` (Zoir storage dies with the doc).
 fn scalarFromNode(gpa: std.mem.Allocator, zoir: Zoir, node: Zoir.Node.Index) !?ParamValue {
-    return switch (node.get(zoir)) {
+    return switch (node.get(&zoir)) {
         .true => .{ .boolean = true },
         .false => .{ .boolean = false },
         .int_literal => |int| switch (int) {
@@ -236,7 +237,7 @@ fn scalarFromNode(gpa: std.mem.Allocator, zoir: Zoir, node: Zoir.Node.Index) !?P
         },
         .float_literal => |v| .{ .float = @floatCast(v) },
         .string_literal => |s| .{ .str = try gpa.dupe(u8, s) },
-        .enum_literal => |s| .{ .enum_tag = try gpa.dupe(u8, s.get(zoir)) },
+        .enum_literal => |s| .{ .enum_tag = try gpa.dupe(u8, s.get(&zoir)) },
         else => null,
     };
 }
@@ -306,7 +307,7 @@ fn extractParamsBags(gpa: std.mem.Allocator, source: [:0]const u8) !?ExtractedBa
     defer doc.deinit(gpa);
 
     const plugins_node = structField(doc.zoir, .root, "plugins") orelse return null;
-    const plugin_nodes: Zoir.Node.Index.Range = switch (plugins_node.get(doc.zoir)) {
+    const plugin_nodes: Zoir.Node.Index.Range = switch (plugins_node.get(&doc.zoir)) {
         .array_literal => |r| r,
         else => return null, // `.{}` or a non-array — the typed parser diagnoses.
     };
@@ -316,7 +317,7 @@ fn extractParamsBags(gpa: std.mem.Allocator, source: [:0]const u8) !?ExtractedBa
     @memset(bags, null);
     errdefer for (bags) |maybe_bag| if (maybe_bag) |bag| freeBag(gpa, bag);
 
-    var sanitized = try gpa.dupeZ(u8, source);
+    var sanitized = try gpa.dupeSentinel(u8, source, 0);
     errdefer gpa.free(sanitized);
 
     var any_params = false;
@@ -327,13 +328,13 @@ fn extractParamsBags(gpa: std.mem.Allocator, source: [:0]const u8) !?ExtractedBa
         // Diagnostics name the entry by its `.name` when it has one.
         const entry_label: []const u8 = blk: {
             const name_node = structField(doc.zoir, entry, "name") orelse break :blk "<unnamed>";
-            break :blk switch (name_node.get(doc.zoir)) {
+            break :blk switch (name_node.get(&doc.zoir)) {
                 .string_literal => |s| s,
                 else => "<unnamed>",
             };
         };
 
-        const entries: []Param = switch (params_node.get(doc.zoir)) {
+        const entries: []Param = switch (params_node.get(&doc.zoir)) {
             .empty_literal => try gpa.alloc(Param, 0),
             .struct_literal => |s| blk: {
                 var list = try gpa.alloc(Param, s.names.len);
@@ -346,7 +347,7 @@ fn extractParamsBags(gpa: std.mem.Allocator, source: [:0]const u8) !?ExtractedBa
                     gpa.free(list);
                 }
                 for (s.names, 0..) |n, j| {
-                    const key = n.get(doc.zoir);
+                    const key = n.get(&doc.zoir);
                     const val_node = s.vals.at(@intCast(j));
                     const value = scalarFromNode(gpa, doc.zoir, val_node) catch |err| switch (err) {
                         error.PluginParamIntOutOfRange => {
@@ -389,7 +390,7 @@ fn extractParamsBags(gpa: std.mem.Allocator, source: [:0]const u8) !?ExtractedBa
         // the span is preserved (the `}` slides past a line break when the
         // literal opens with one), so byte offsets AND line numbers — and
         // therefore every other field's diagnostic — stay exact.
-        const ast_node = params_node.getAstNode(doc.zoir);
+        const ast_node = params_node.getAstNode(&doc.zoir);
         const span = doc.ast.getNodeSource(ast_node);
         const off = @intFromPtr(span.ptr) - @intFromPtr(doc.ast.source.ptr);
         std.debug.assert(span.len >= 3); // a struct literal is at least `.{}`
@@ -445,7 +446,7 @@ fn parseTyped(gpa: std.mem.Allocator, source: [:0]const u8) !config.ProjectConfi
     // stripped copy outlives `diag`, whose AST points into it.
     const stripped = try target_keys.stripUnknown(gpa, source);
     defer if (stripped) |s| gpa.free(s);
-    var diag: std.zon.parse.Diagnostics = .{};
+    var diag: zon_owned.Diagnostics = .{};
     defer diag.deinit(gpa);
     return parseTypedDiag(gpa, stripped orelse source, &diag) catch |err| switch (err) {
         error.ParseZon => {
@@ -477,7 +478,7 @@ fn parseTyped(gpa: std.mem.Allocator, source: [:0]const u8) !config.ProjectConfi
 fn parseTypedDiag(
     gpa: std.mem.Allocator,
     source: [:0]const u8,
-    diag: *std.zon.parse.Diagnostics,
+    diag: *zon_owned.Diagnostics,
 ) !config.ProjectConfig {
     // The typed ProjectConfig parse is comptime-heavy; the quota is
     // per-function-scope, so it has to live with the parse call itself.
@@ -493,7 +494,7 @@ fn parseTypedDiag(
     // Likewise the whole `.ios` block moved to providers/ios.json
     // (labelle-ios provider, labelle-cli#471 I4).
     try ios_moved_keys.check(gpa, source);
-    const cfg = try std.zon.parse.fromSliceAlloc(config.ProjectConfig, gpa, source, diag, .{});
+    const cfg = try zon_owned.fromSliceAlloc(config.ProjectConfig, gpa, source, diag, .{});
     // Defensive: the pre-pass only ever drops a ParseZon the typed parse
     // reproduces, so a source that reaches here has already passed the
     // cross-field rules. Re-checking on the parsed rows (no allocation)
@@ -553,7 +554,7 @@ fn parseProjectConfigFields(
         if (maybe_bag) |bag| p.params_bag = bag;
     }
 
-    // Bags are now owned by cfg (`std.zon.parse.free`-compatible shapes —
+    // Bags are now owned by cfg (`zon_owned.free`-compatible shapes —
     // plain gpa slices/strings/tagged unions); free only the scaffolding.
     extraction.deinitShallow(gpa);
     return cfg;
@@ -614,7 +615,7 @@ pub fn parseSchemaFromManifestSource(
     defer doc.deinit(gpa);
 
     const schema_node = structField(doc.zoir, .root, SCHEMA_KEY) orelse return &.{};
-    const entry_nodes: Zoir.Node.Index.Range = switch (schema_node.get(doc.zoir)) {
+    const entry_nodes: Zoir.Node.Index.Range = switch (schema_node.get(&doc.zoir)) {
         .array_literal => |r| r,
         .empty_literal => return &.{},
         else => {
@@ -640,7 +641,7 @@ pub fn parseSchemaFromManifestSource(
 
     for (0..entry_nodes.len) |i| {
         const entry = entry_nodes.at(@intCast(i));
-        const fields = switch (entry.get(doc.zoir)) {
+        const fields = switch (entry.get(&doc.zoir)) {
             .struct_literal => |s| s,
             else => {
                 std.debug.print(
@@ -664,10 +665,10 @@ pub fn parseSchemaFromManifestSource(
         var required = false;
 
         for (fields.names, 0..) |n, j| {
-            const key = n.get(doc.zoir);
+            const key = n.get(&doc.zoir);
             const val_node = fields.vals.at(@intCast(j));
             if (std.mem.eql(u8, key, "name")) {
-                name = switch (val_node.get(doc.zoir)) {
+                name = switch (val_node.get(&doc.zoir)) {
                     .string_literal => |s| try gpa.dupe(u8, s),
                     else => {
                         std.debug.print(
@@ -678,12 +679,12 @@ pub fn parseSchemaFromManifestSource(
                     },
                 };
             } else if (std.mem.eql(u8, key, "type")) {
-                param_type = switch (val_node.get(doc.zoir)) {
-                    .enum_literal => |s| std.meta.stringToEnum(ParamType, s.get(doc.zoir)) orelse {
+                param_type = switch (val_node.get(&doc.zoir)) {
+                    .enum_literal => |s| std.meta.stringToEnum(ParamType, s.get(&doc.zoir)) orelse {
                         std.debug.print(
                             "labelle-assembler: plugin '{s}': schema entry {d}: unknown param type `.{s}`.\n" ++
                                 "  supported types: {s}.\n",
-                            .{ plugin_name, i, s.get(doc.zoir), PARAM_TYPES_LIST },
+                            .{ plugin_name, i, s.get(&doc.zoir), PARAM_TYPES_LIST },
                         );
                         return error.PluginManifestInvalidParamsSchema;
                     },
@@ -696,7 +697,7 @@ pub fn parseSchemaFromManifestSource(
                     },
                 };
             } else if (std.mem.eql(u8, key, "values")) {
-                const value_nodes: Zoir.Node.Index.Range = switch (val_node.get(doc.zoir)) {
+                const value_nodes: Zoir.Node.Index.Range = switch (val_node.get(&doc.zoir)) {
                     .array_literal => |r| r,
                     .empty_literal => {
                         std.debug.print(
@@ -720,7 +721,7 @@ pub fn parseSchemaFromManifestSource(
                     gpa.free(vals);
                 }
                 for (0..value_nodes.len) |k| {
-                    vals[k] = switch (value_nodes.at(@intCast(k)).get(doc.zoir)) {
+                    vals[k] = switch (value_nodes.at(@intCast(k)).get(&doc.zoir)) {
                         .string_literal => |s| try gpa.dupe(u8, s),
                         else => {
                             std.debug.print(
@@ -742,7 +743,7 @@ pub fn parseSchemaFromManifestSource(
                     return error.PluginManifestInvalidParamsSchema;
                 };
             } else if (std.mem.eql(u8, key, "required")) {
-                required = switch (val_node.get(doc.zoir)) {
+                required = switch (val_node.get(&doc.zoir)) {
                     .true => true,
                     .false => false,
                     else => {
@@ -1198,7 +1199,7 @@ pub fn renderParamsModule(
 /// with the `b.path("plugin_<name>_params.zig")` the build.zig emitter
 /// writes (`build_files/build_zig.zig`). Caller owns the result.
 pub fn stagedName(gpa: std.mem.Allocator, plugin_name: []const u8) ![]u8 {
-    return std.fmt.allocPrint(gpa, "plugin_{s}_params.zig", .{plugin_name});
+    return gpa.print("plugin_{s}_params.zig", .{plugin_name});
 }
 
 /// Write each resolved plugin's params module into the target dir (next to
@@ -1360,7 +1361,7 @@ test "parseProjectConfig: heterogeneous bag parses; bag attached; other fields i
         \\    },
         \\}
     ;
-    // Arena, not `std.zon.parse.free`: a FULL ProjectConfig has fields the
+    // Arena, not `zon_owned.free`: a FULL ProjectConfig has fields the
     // zon freer chokes on (pre-existing — see the cache_cmd/init_cmd test
     // parses, which arena for the same reason). The extraction/attach
     // allocation hygiene is covered by the extractParamsBags tests above,
@@ -1571,10 +1572,10 @@ test "parseProjectConfig: a malformed source still reaches the typed parser's di
         },
     };
     for (cases) |case| {
-        var diag: std.zon.parse.Diagnostics = .{};
+        var diag: zon_owned.Diagnostics = .{};
         defer diag.deinit(testing.allocator);
         try testing.expectError(error.ParseZon, parseTypedDiag(testing.allocator, case.src, &diag));
-        const rendered = try std.fmt.allocPrint(testing.allocator, "{f}", .{&diag});
+        const rendered = try testing.allocator.print("{f}", .{&diag});
         defer testing.allocator.free(rendered);
         // `Diagnostics.format` renders `line:col: error: message` per error.
         try testing.expect(std.mem.startsWith(u8, rendered, "1:"));
@@ -1855,9 +1856,9 @@ test "validateAndResolve: missing required errors naming plugin + param + expect
 /// Run Zig's front-end (parse → AstGen) over `src`, failing on any parse or
 /// AstGen-level error — the emitted module must always compile.
 fn expectAstGenOk(src: []const u8) !void {
-    const src_z = try testing.allocator.dupeZ(u8, src);
+    const src_z = try testing.allocator.dupeSentinel(u8, src, 0);
     defer testing.allocator.free(src_z);
-    var ast = try std.zig.Ast.parse(testing.allocator, src_z, .zig);
+    var ast = try std.zig.Ast.parse(testing.allocator, src_z, .{});
     defer ast.deinit(testing.allocator);
     try testing.expectEqual(@as(usize, 0), ast.errors.len);
     var zir = try std.zig.AstGen.generate(testing.allocator, ast);
@@ -1927,9 +1928,9 @@ test "provider settings: real project parser preserves mapping through params ex
     try std.testing.expectEqual(@as(usize, 1), cfg.provider_config.len);
     try std.testing.expectEqualStrings("providers/tool.json", cfg.provider_config[0].file);
     const typo = try std.mem.replaceOwned(u8, arena.allocator(), source, ".file =", ".filename =");
-    try std.testing.expectError(error.ParseZon, parseProjectConfig(arena.allocator(), try arena.allocator().dupeZ(u8, typo)));
+    try std.testing.expectError(error.ParseZon, parseProjectConfig(arena.allocator(), try arena.allocator().dupeSentinel(u8, typo, 0)));
     const bad = try std.mem.replaceOwned(u8, arena.allocator(), source, "providers/tool.json", "../tool.json");
-    try std.testing.expectError(error.InvalidProviderConfigPath, parseProjectConfig(arena.allocator(), try arena.allocator().dupeZ(u8, bad)));
+    try std.testing.expectError(error.InvalidProviderConfigPath, parseProjectConfig(arena.allocator(), try arena.allocator().dupeSentinel(u8, bad, 0)));
     const missing = try parseProjectConfig(arena.allocator(), ".{ .name = \"game\" }");
     try std.testing.expectEqual(@as(usize, 0), missing.provider_config.len);
 }

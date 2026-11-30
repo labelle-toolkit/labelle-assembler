@@ -31,7 +31,7 @@ test "parsePin: table — suffixed semver judged as MAJOR.MINOR.PATCH (#783)" {
         // Mechanism: the suffix is dropped, not merely ignored by `order`.
         try testing.expect(v.pre == null and v.build == null);
         var buf: [32]u8 = undefined;
-        try testing.expectEqualStrings(c.want, try std.fmt.bufPrint(&buf, "{d}.{d}.{d}", .{ v.major, v.minor, v.patch }));
+        try testing.expectEqualStrings(c.want, try std.mem.print(&buf, "{d}.{d}.{d}", .{ v.major, v.minor, v.patch }));
     }
     try testing.expect(try config.pinAtLeast("2.1.0-rc.1", "2.1.0"));
     try testing.expect(!try config.pinAtLeast("2.0.0+ci.5", "2.1.0"));
@@ -114,7 +114,7 @@ test "upgrade backend: isStrictSemver / isRelease, and every builtinProvider def
     try testing.expect(!config.isTagVersion("1_0.2.3-rc.1"));
     try testing.expect(upgrade_backend.isRelease("1.2.3"));
     for ([_][]const u8{ "1.2.3-rc.1", "1.2.3+b.5", "1.2", "1.2.3.4" }) |v| try testing.expect(!upgrade_backend.isRelease(v));
-    inline for (@typeInfo(config.Backend).@"enum".fields) |f| {
-        try testing.expect(upgrade_backend.isRelease(config.ProjectConfig.builtinProvider(@enumFromInt(f.value)).?.version));
+    inline for (@typeInfo(config.Backend).@"enum".field_values) |f_value| {
+        try testing.expect(upgrade_backend.isRelease(config.ProjectConfig.builtinProvider(@fromBackingInt(f_value)).?.version));
     }
 }

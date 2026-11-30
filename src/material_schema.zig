@@ -149,7 +149,7 @@ pub const UniformRegistry = struct {
     }
 
     fn message(self: *UniformRegistry, material: []const u8, name: []const u8, shape: Shape, count: u16, old: []const u8, old_shape: Shape, old_count: u16) ![]const u8 {
-        return std.fmt.allocPrint(self.allocator, "materials/{s}: uniform '{s}' is {s}[{d}], but {s}{s} declares it {s}[{d}]; bgfx uniforms are global by name (ParameterShapeMismatch)", .{ material, name, @tagName(shape), count, if (std.mem.startsWith(u8, old, "<")) "" else "materials/", old, @tagName(old_shape), old_count });
+        return self.allocator.print("materials/{s}: uniform '{s}' is {s}[{d}], but {s}{s} declares it {s}[{d}]; bgfx uniforms are global by name (ParameterShapeMismatch)", .{ material, name, @tagName(shape), count, if (std.mem.startsWith(u8, old, "<")) "" else "materials/", old, @tagName(old_shape), old_count });
     }
 
     /// Returns an owned diagnostic on conflict; caller frees it.
@@ -339,7 +339,7 @@ pub fn requiredTargets(project_platform: []const u8, darwin: ?bool) ?[]const Tar
 /// real target), so both report the same text.
 pub fn missingTargetsMessage(a: std.mem.Allocator, name: []const u8, project_platform: []const u8, darwin: ?bool, targets: []const Target) !?[]u8 {
     const required = requiredTargets(project_platform, darwin) orelse return null;
-    var missing: [@typeInfo(Target).@"enum".fields.len]Target = undefined;
+    var missing: [@typeInfo(Target).@"enum".field_names.len]Target = undefined;
     var n: usize = 0;
     for (required) |r| {
         if (std.mem.indexOfScalar(Target, targets, r) == null) {

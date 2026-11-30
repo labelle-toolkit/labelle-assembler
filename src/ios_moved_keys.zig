@@ -38,25 +38,25 @@ pub const Error = error{IosKeyMovedToProvider};
 /// outlives the parse. A source that does not parse returns null: the strict
 /// typed parse owns that diagnostic.
 pub fn findMovedKey(gpa: std.mem.Allocator, source: [:0]const u8) !?[]const u8 {
-    var ast = try std.zig.Ast.parse(gpa, source, .zon);
+    var ast = try std.zig.Ast.parse(gpa, source, .{ .mode = .zon });
     defer ast.deinit(gpa);
     if (ast.errors.len != 0) return null;
     var zoir = try std.zig.ZonGen.generate(gpa, ast, .{ .parse_str_lits = false });
     defer zoir.deinit(gpa);
     if (zoir.hasCompileErrors()) return null;
 
-    const root = switch (std.zig.Zoir.Node.Index.root.get(zoir)) {
+    const root = switch (std.zig.Zoir.Node.Index.root.get(&zoir)) {
         .struct_literal => |fields| fields,
         else => return null,
     };
     for (root.names, 0..) |name, i| {
-        if (!std.mem.eql(u8, name.get(zoir), "ios")) continue;
-        const ios = switch (root.vals.at(@intCast(i)).get(zoir)) {
+        if (!std.mem.eql(u8, name.get(&zoir), "ios")) continue;
+        const ios = switch (root.vals.at(@intCast(i)).get(&zoir)) {
             .struct_literal => |fields| fields,
             else => return null, // `.{}` or a type error: the typed parse's call
         };
         for (ios.names) |key| {
-            const key_name = key.get(zoir);
+            const key_name = key.get(&zoir);
             for (moved_keys) |moved| {
                 if (std.mem.eql(u8, key_name, moved)) return moved;
             }

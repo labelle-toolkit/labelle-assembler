@@ -202,8 +202,7 @@ pub fn Mixin(comptime Self: type) type {
             // `@hasDecl(engine, "script_contract")`). Empty for a splice-less
             // project, so `module_vars` stays byte-identical.
             const scripting_decls: []const u8 = if (self.scripting) |s|
-                try std.fmt.allocPrint(
-                    allocator,
+                try allocator.print(
                     "// Scripting language plugin (labelle-assembler#593): the module the\n" ++
                         "// embedded-script registrations feed, plus the enabled flag backend\n" ++
                         "// templates gate their `script_contract` bind touchpoint on.\n" ++
@@ -311,14 +310,14 @@ pub fn Mixin(comptime Self: type) type {
                 plugins_tick_head ++ plugins_tick_tail
             else
                 "        const scaled_dt = dt * g.time_scale;\n" ++
-                "        if (scaled_dt > 0) {\n" ++
-                "            runner.tick(&g, scaled_dt);\n" ++
-                "        }\n" ++
-                "        g.dispatchEvents();\n" ++
-                "        if (comptime @TypeOf(runner).profiling_enabled) {\n" ++
-                "            g.script_profile_ptr = @ptrCast(@alignCast(&runner.profile));\n" ++
-                "            g.script_profile_count = @TypeOf(runner).script_count;\n" ++
-                "        }\n";
+                    "        if (scaled_dt > 0) {\n" ++
+                    "            runner.tick(&g, scaled_dt);\n" ++
+                    "        }\n" ++
+                    "        g.dispatchEvents();\n" ++
+                    "        if (comptime @TypeOf(runner).profiling_enabled) {\n" ++
+                    "            g.script_profile_ptr = @ptrCast(@alignCast(&runner.profile));\n" ++
+                    "            g.script_profile_count = @TypeOf(runner).script_count;\n" ++
+                    "        }\n";
 
             // `labelle run --scene=<name>` (assembler#751): switch to the
             // requested scene once its assets allow it. FIRST in the frame and
@@ -342,9 +341,9 @@ pub fn Mixin(comptime Self: type) type {
             var w_buf: [16]u8 = undefined;
             var h_buf: [16]u8 = undefined;
             var fps_buf: [16]u8 = undefined;
-            const w_str = std.fmt.bufPrint(&w_buf, "{d}", .{cfg.width}) catch unreachable;
-            const h_str = std.fmt.bufPrint(&h_buf, "{d}", .{cfg.height}) catch unreachable;
-            const fps_str = std.fmt.bufPrint(&fps_buf, "{d}", .{cfg.target_fps}) catch unreachable;
+            const w_str = std.mem.print(&w_buf, "{d}", .{cfg.width}) catch unreachable;
+            const h_str = std.mem.print(&h_buf, "{d}", .{cfg.height}) catch unreachable;
+            const fps_str = std.mem.print(&fps_buf, "{d}", .{cfg.target_fps}) catch unreachable;
 
             const hidden_setup: []const u8 = if (cfg.hidden)
                 "    window.setConfigFlags(.{ .window_hidden = true });\n"

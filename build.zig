@@ -235,9 +235,9 @@ pub fn build(b: *std.Build) void {
     const material_test_zbgfx = b.option([]const u8, "material-test-zbgfx", "Pinned zbgfx directory for material integration test");
     const material_integration = b.step("test-material-integration", "Compile shaders/descriptors and verify include cache invalidation with a real shaderc");
     if (shaderc_test_exe != null and material_test_core != null and material_test_zbgfx != null) {
-        const python = b.option([]const u8, "python", "Python executable for integration tests") orelse (if (@import("builtin").os.tag == .windows) "py" else "python3");
+        const python = b.option([]const u8, "python", "Python executable for integration tests") orelse (if (@import("builtin").target.os.tag == .windows) "py" else "python3");
         const integration = b.addSystemCommand(&.{python});
-        if (@import("builtin").os.tag == .windows and std.mem.eql(u8, python, "py")) integration.addArg("-3");
+        if (@import("builtin").target.os.tag == .windows and std.mem.eql(u8, python, "py")) integration.addArg("-3");
         integration.addFileArg(b.path("test/material_pipeline_e2e.py"));
         integration.addArgs(&.{ "--zig", b.graph.zig_exe, "--shaderc", shaderc_test_exe.?, "--core", material_test_core.?, "--zbgfx", material_test_zbgfx.? });
         material_integration.dependOn(&integration.step);
@@ -591,7 +591,7 @@ fn assertMaterialTestRootCoverage(b: *std.Build) void {
     // an older tree: the root file's contents and `src/`'s entry list.
     b.dependOnFileContents(b.path(root_rel));
     b.dependOnDirectoryContents(b.path("src"));
-    var root_dir = b.root.openDir(io, "", .{}) catch |err|
+    var root_dir = b.root.root_dir.handle.openDir(io, b.root.subPathOrDot(), .{}) catch |err|
         std.debug.panic("test-materials guard: cannot open the build root: {s}", .{@errorName(err)});
     defer root_dir.close(io);
     const source = root_dir.readFileAlloc(

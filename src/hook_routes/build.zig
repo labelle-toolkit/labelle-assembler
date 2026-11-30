@@ -112,7 +112,7 @@ pub fn buildReport(aa: std.mem.Allocator, in: Inputs) !Report {
     var receivers = try aa.alloc(model.Receiver, plan.receivers.len);
     var pascal_buf: [128]u8 = undefined;
     for (plan.receivers, 0..) |r, i| {
-        const source = try std.fmt.allocPrint(aa, "{s}.zig", .{r.id});
+        const source = try aa.print("{s}.zig", .{r.id});
         const container: []const u8 = switch (r.kind) {
             .root_hook => try aa.dupe(u8, idents.pathToPascal(in.hook_names[r.index], &pascal_buf)),
             .pack_hook => try aa.dupe(u8, idents.pathToPascal(in.pack_scans[r.pack_index].hook_names[r.index], &pascal_buf)),
@@ -211,7 +211,7 @@ pub fn buildReport(aa: std.mem.Allocator, in: Inputs) !Report {
     var candidates: std.ArrayList([]const u8) = .empty;
     for (receivers) |rc| try candidates.append(aa, rc.source);
     for (in.script_entries) |e| {
-        const rel = try std.fmt.allocPrint(aa, "{s}{s}", .{ e.import_base, e.rel_path });
+        const rel = try aa.print("{s}{s}", .{ e.import_base, e.rel_path });
         var seen = false;
         for (candidates.items) |c| {
             if (std.mem.eql(u8, c, rel)) seen = true;
@@ -256,7 +256,7 @@ fn collectGameEvents(aa: std.mem.Allocator, in: Inputs, out: *std.ArrayList(mode
             .name = try aa.dupe(u8, idents.eventVariantName(name)),
             .owner = .game,
             .owner_name = "game",
-            .source = try std.fmt.allocPrint(aa, "events/{s}.zig", .{name}),
+            .source = try aa.print("events/{s}.zig", .{name}),
             .payload = try payloadOf(aa, decl, try aa.dupe(u8, pascal)),
             .consumable = if (decl) |d| d.consumable else null,
         });
@@ -281,11 +281,11 @@ fn collectPackEvents(aa: std.mem.Allocator, in: Inputs, out: *std.ArrayList(mode
             const pascal = idents.pathToPascal(name, &pascal_buf);
             const decl: ?parse.StructDecl = if (i < decls.len) decls[i] else null;
             try out.append(aa, .{
-                .tag = try std.fmt.allocPrint(aa, "{s}__{s}", .{ prefix, bare }),
+                .tag = try aa.print("{s}__{s}", .{ prefix, bare }),
                 .name = try aa.dupe(u8, bare),
                 .owner = .pack,
                 .owner_name = try aa.dupe(u8, pack.name),
-                .source = try std.fmt.allocPrint(aa, "{s}/events/{s}.zig", .{ pack.import_prefix, name }),
+                .source = try aa.print("{s}/events/{s}.zig", .{ pack.import_prefix, name }),
                 .payload = try payloadOf(aa, decl, try aa.dupe(u8, pascal)),
                 .consumable = if (decl) |d| d.consumable else null,
             });
@@ -363,7 +363,7 @@ fn collectPluginEvents(aa: std.mem.Allocator, in: Inputs, out: *std.ArrayList(mo
                 },
             };
             try out.append(aa, .{
-                .tag = try std.fmt.allocPrint(aa, "{s}__{s}", .{ pe.plugin_sanitized, pe.event_name }),
+                .tag = try aa.print("{s}__{s}", .{ pe.plugin_sanitized, pe.event_name }),
                 .name = try aa.dupe(u8, pe.event_name),
                 .owner = if (is_engine) .engine else .plugin,
                 .owner_name = try aa.dupe(u8, pe.plugin_import_name),
@@ -499,7 +499,6 @@ fn isIdent(s: []const u8) bool {
     return true;
 }
 
-
 /// Convert an AST-parsed event struct into the report's payload shape.
 ///
 /// `parseStructDir` degrades an unreadable or garbled file to a name-only
@@ -569,8 +568,8 @@ fn scanHandlerDecls(
         error.OutOfMemory => return error.OutOfMemory,
         else => return null,
     };
-    const src_z = try aa.dupeZ(u8, src);
-    var ast = try std.zig.Ast.parse(aa, src_z, .zig);
+    const src_z = try aa.dupeSentinel(u8, src, 0);
+    var ast = try std.zig.Ast.parse(aa, src_z, .{});
     defer ast.deinit(aa);
 
     for (ast.rootDecls()) |decl_idx| {
@@ -677,7 +676,7 @@ fn scanEmitSites(
         files += 1;
         // The tokenizer needs a sentinel-terminated buffer (same shape
         // `manifest/parse.zig` uses).
-        const src = try aa.dupeZ(u8, raw);
+        const src = try aa.dupeSentinel(u8, raw, 0);
         try scanOneFileForEmits(aa, src, rel, tags, lists);
     }
 

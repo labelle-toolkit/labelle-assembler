@@ -12,6 +12,7 @@
 //! cover the emission shape.
 
 const std = @import("std");
+const zon_owned = @import("../../zon_owned.zig");
 const write_if_changed = @import("../../write_if_changed.zig");
 const config = @import("../../config.zig");
 const manifest_v2 = @import("../manifest_v2.zig");
@@ -81,7 +82,7 @@ pub fn mergeDepOptions(
 /// returned slice.
 pub fn moduleAlias(allocator: std.mem.Allocator, mod: BackendManifestV2.ModuleDecl) ![]const u8 {
     if (mod.root_alias) |a| return allocator.dupe(u8, a);
-    return std.fmt.allocPrint(allocator, "backend_{s}", .{mod.name});
+    return allocator.print("backend_{s}", .{mod.name});
 }
 
 /// Emit the generic core+gfx-diamond walk helper (`core_diamond.generated_walk_zig`)
@@ -147,7 +148,7 @@ pub fn stageBackendBuildHook(
     target_dir: []const u8,
 ) !bool {
     const m = try manifest_v2.loadNamedManifest(allocator, cfg, project_dir, backend_manifest_name);
-    defer std.zon.parse.free(allocator, m);
+    defer zon_owned.free(allocator, m);
     const hook_rel = m.build_hook orelse return false;
 
     const pkg_dir = try backend_registry.resolveBackendPackage(allocator, cfg, project_dir);
@@ -414,7 +415,7 @@ test "emitRootBuildDepsV2: `.lazy = true` declares the entry lazy (#823)" {
     // The emitted entry is valid ZON that Zig's own manifest parser accepts.
     const zon = try std.fmt.allocPrintSentinel(testing.allocator, ".{{ .dependencies = .{{\n{s}}} }}", .{aw.written()}, 0);
     defer testing.allocator.free(zon);
-    var ast = try std.zig.Ast.parse(testing.allocator, zon, .zon);
+    var ast = try std.zig.Ast.parse(testing.allocator, zon, .{ .mode = .zon });
     defer ast.deinit(testing.allocator);
     try testing.expectEqual(@as(usize, 0), ast.errors.len);
 
@@ -454,7 +455,7 @@ test "parseManifest: `.root_build_deps` `.lazy` is read, and defaults to false (
         \\}
     ;
     const m = try manifest_v2.parseManifest(testing.allocator, src);
-    defer std.zon.parse.free(testing.allocator, m);
+    defer zon_owned.free(testing.allocator, m);
     const deps = m.platforms.wasm.?.root_build_deps;
     try testing.expect(deps[0].lazy);
     try testing.expect(!deps[1].lazy);

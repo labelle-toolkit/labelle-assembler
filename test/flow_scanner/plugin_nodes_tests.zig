@@ -93,7 +93,6 @@ fn setupFixture(allocator: std.mem.Allocator, tmp: *std.testing.TmpDir) !struct 
     return .{ .game_dir = game_dir, .target_dir = target_dir };
 }
 
-
 // ── Shared between section-split files (was inline between sections in the original) ──
 
 // Minimal stub template wired with just the {{all_scripts_block}}
@@ -133,7 +132,6 @@ const tiny_lifecycle_events =
     \\pub fn main() !void {}
     \\
 ;
-
 
 // ── RFC-PLUGIN-EVENTS phase 4 (labelle-assembler#175) ───────────────────
 //
@@ -182,8 +180,6 @@ const oncall_subgraph_flow_body =
     \\
 ;
 
-
-
 // ── RFC-PLUGIN-EVENTS phase 4: `GameHooks` receiver-tuple wiring ────
 //
 // Verifies the assembler threads flow handler structs through both
@@ -212,8 +208,6 @@ const tiny_lifecycle_hooks =
     \\// trailing — body is the embedded `lifecycle_marker.main`.
     \\
 ;
-
-
 
 // ── RFC-FLOW-VOCABULARY phase 2 (labelle-assembler#177) ─────────────────
 //
@@ -295,9 +289,9 @@ pub const PluginFlowNodesAndPinStyles = struct {
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "pub fn resolve(") != null);
 
         // Emitted Zig parses cleanly.
-        const sentinel_src = try allocator.dupeZ(u8, main_zig);
+        const sentinel_src = try allocator.dupeSentinel(u8, main_zig, 0);
         defer allocator.free(sentinel_src);
-        var ast = try std.zig.Ast.parse(allocator, sentinel_src, .zig);
+        var ast = try std.zig.Ast.parse(allocator, sentinel_src, .{});
         defer ast.deinit(allocator);
         try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
     }
@@ -355,9 +349,9 @@ pub const PluginFlowNodesAndPinStyles = struct {
 
         // The emitted Zig must parse cleanly — a typo in the decl
         // shape would silently round-trip past the indexOf checks.
-        const sentinel_src = try allocator.dupeZ(u8, main_zig);
+        const sentinel_src = try allocator.dupeSentinel(u8, main_zig, 0);
         defer allocator.free(sentinel_src);
-        var ast = try std.zig.Ast.parse(allocator, sentinel_src, .zig);
+        var ast = try std.zig.Ast.parse(allocator, sentinel_src, .{});
         defer ast.deinit(allocator);
         try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
     }
@@ -483,9 +477,9 @@ pub const PluginFlowNodesAndPinStyles = struct {
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "@import(\"box2d\").PinStyles.BodyId") == null);
 
         // Parse-check — duplicate decls would surface here.
-        const sentinel_src = try allocator.dupeZ(u8, main_zig);
+        const sentinel_src = try allocator.dupeSentinel(u8, main_zig, 0);
         defer allocator.free(sentinel_src);
-        var ast = try std.zig.Ast.parse(allocator, sentinel_src, .zig);
+        var ast = try std.zig.Ast.parse(allocator, sentinel_src, .{});
         defer ast.deinit(allocator);
         try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
     }
@@ -652,9 +646,9 @@ pub const PluginFlowNodesAndPinStyles = struct {
         // Emitted Zig parses cleanly — guards against a typo in the
         // comptime helper that would silently round-trip the indexOf
         // checks above.
-        const sentinel_src = try allocator.dupeZ(u8, main_zig);
+        const sentinel_src = try allocator.dupeSentinel(u8, main_zig, 0);
         defer allocator.free(sentinel_src);
-        var ast = try std.zig.Ast.parse(allocator, sentinel_src, .zig);
+        var ast = try std.zig.Ast.parse(allocator, sentinel_src, .{});
         defer ast.deinit(allocator);
         try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
     }

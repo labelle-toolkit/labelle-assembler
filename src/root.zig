@@ -266,7 +266,7 @@ pub const GenerateOptions = struct {
     /// The target OS the per-step `.os` allowlists select against
     /// (labelle-engine#741 crystal: the main-localization pass differs
     /// per OS, so exactly one variant is emitted). Null (production) =
-    /// the HOST OS (`builtin.os.tag`) — desktop generates build for the
+    /// the HOST OS (`builtin.target.os.tag`) — desktop generates build for the
     /// machine they run on; cross-desktop `zig build -Dtarget=` of the
     /// generated project is outside the per-OS step model's v1 scope.
     /// TEST SEAM: the suite drives macos/linux/windows selection through
@@ -469,7 +469,7 @@ pub fn generate(
     const target_name = if (target_name_override) |name|
         try allocator.dupe(u8, name)
     else
-        try std.fmt.allocPrint(allocator, "{s}_{s}", .{ cfg.backendName(), @tagName(cfg.platform) });
+        try allocator.print("{s}_{s}", .{ cfg.backendName(), @tagName(cfg.platform) });
     defer allocator.free(target_name);
     const target_dir = try std.fs.path.join(allocator, &.{ output_dir, target_name });
     defer allocator.free(target_dir);
@@ -593,7 +593,7 @@ pub fn generate(
         if (s.family == .embed and s.hot_reload_capable and !s.legacy) {
             const src_scripts_abs = try std.fs.path.join(allocator, &.{ game_dir, s.dir });
             defer allocator.free(src_scripts_abs);
-            if (std.fs.path.relative(allocator, "", null, target_dir, src_scripts_abs)) |rel| {
+            if (std.fs.path.relativeAlloc(allocator, "", null, target_dir, src_scripts_abs)) |rel| {
                 for (rel) |*ch| {
                     if (ch.* == '\\') ch.* = '/';
                 }
@@ -1071,7 +1071,7 @@ pub fn generate(
                     var pfx_buf: [128]u8 = undefined;
                     const sanitized = scan.packNamespacePrefix(e.manifest.name, &pfx_buf);
                     var pfx_full_buf: [160]u8 = undefined;
-                    const name_prefix = std.fmt.bufPrint(&pfx_full_buf, "{s}__", .{sanitized}) catch continue;
+                    const name_prefix = std.mem.print(&pfx_full_buf, "{s}__", .{sanitized}) catch continue;
                     if (try scripting_splice.packWatchDirs(allocator, game_dir, target_dir, pack_src, name_prefix)) |pair| {
                         errdefer {
                             allocator.free(pair.from_target);
@@ -1450,7 +1450,7 @@ pub fn generate(
     // The tests target stages its own backend package (`testsTargetConfig`
     // swaps in `.null`); the exe pass must not sweep it, or every generate
     // would delete it and the tests pass re-stage it (#674).
-    const tests_backend_link = try std.fmt.allocPrint(allocator, "labelle-{s}", .{testsTargetConfig(cfg).backendName()});
+    const tests_backend_link = try allocator.print("labelle-{s}", .{testsTargetConfig(cfg).backendName()});
     defer allocator.free(tests_backend_link);
     const zon = try build_files.generateBuildZigZon(allocator, cfg_modules, target_dir, output_dir, game_dir, .{
         // The tests target runs second — additive merge so the exe
@@ -1877,7 +1877,7 @@ pub fn generate(
             // block is a declared per-OS no-op); the SELECTED language
             // entry is gated below — a Windows crystal generate must fail
             // up front, not select an artifact-less chain (codex, PR #19).
-            const step_os: std.Target.Os.Tag = opts.plugin_build_os orelse builtin.os.tag;
+            const step_os: std.Target.Os.Tag = opts.plugin_build_os orelse builtin.target.os.tag;
             const build_steps_slice: []const plugin_build_steps.Step = blk: {
                 if (try filterStepsByOs(allocator, build_steps_all, step_os)) |f| {
                     plugin_build_concat.appendAssumeCapacity(f);
@@ -2039,7 +2039,7 @@ pub fn generate(
             // the emitted setCwd/argv must not depend on the invoker's cwd.
             const io_l = config.globalIo();
             const fs_cwd = std.Io.Dir.cwd();
-            const staged_rel = try std.fmt.allocPrint(allocator, "{s}/deps/labelle-{s}", .{ output_dir, plugin.name });
+            const staged_rel = try allocator.print("{s}/deps/labelle-{s}", .{ output_dir, plugin.name });
             defer allocator.free(staged_rel);
             const package_abs: []const u8 = blk: {
                 // realPathFileAlloc returns [:0]; dupe to a plain slice so the
@@ -2076,7 +2076,7 @@ pub fn generate(
             // `{cache}` root: per-plugin persistent dir under THIS build root
             // (per backend×platform — cross-target artifacts never collide),
             // outside the wiped deps tree so tool caches survive regenerates.
-            const cache_rel = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ plugin_build_steps.CACHE_DIR_NAME, plugin.name });
+            const cache_rel = try allocator.print("{s}/{s}", .{ plugin_build_steps.CACHE_DIR_NAME, plugin.name });
             errdefer allocator.free(cache_rel);
             const cache_abs = try std.fs.path.join(allocator, &.{ target_dir, cache_rel });
             defer allocator.free(cache_abs);
@@ -2491,7 +2491,7 @@ pub fn generate(
         // FailingAllocator test: the loop lives inline in `generate`,
         // which can't be driven with an injected allocator.)
         try force_kept_ungated.append(allocator, e);
-        const tag = try std.fmt.allocPrint(allocator, "{s}__{s}", .{ e.plugin_sanitized, e.event_name });
+        const tag = try allocator.print("{s}__{s}", .{ e.plugin_sanitized, e.event_name });
         errdefer allocator.free(tag);
         try force_consumed_tags.append(allocator, tag);
     }
@@ -2516,7 +2516,7 @@ pub fn generate(
         defer pmani.deinit();
         for (pmani.consumes_events) |ref| {
             const matched = try main_zig.resolveDeclaredConsume(plugin_events.entries, plugin.name, ref);
-            const tag = try std.fmt.allocPrint(allocator, "{s}__{s}", .{ matched.plugin_sanitized, matched.event_name });
+            const tag = try allocator.print("{s}__{s}", .{ matched.plugin_sanitized, matched.event_name });
             errdefer allocator.free(tag);
             try force_consumed_tags.append(allocator, tag);
         }

@@ -31,7 +31,7 @@ pub fn checkBasenameCollisions(allocator: std.mem.Allocator, prefab_names: []con
         for (prefab_names[i + 1 ..]) |b| {
             const b_base = std.fs.path.basename(b);
             if (std.mem.eql(u8, a_base, b_base)) {
-                return try std.fmt.allocPrint(allocator, "duplicate prefab basename '{s}' (paths: '{s}', '{s}') — every prefab must have a unique filename across subfolders", .{ a_base, a, b });
+                return try allocator.print("duplicate prefab basename '{s}' (paths: '{s}', '{s}') — every prefab must have a unique filename across subfolders", .{ a_base, a, b });
             }
         }
     }

@@ -54,7 +54,7 @@ pub const SentinelContract = struct {
         try tmp.dir.createDirPath(io, "target");
 
         var rel_buf: [96]u8 = undefined;
-        const rel = try std.fmt.bufPrint(&rel_buf, ".zig-cache/tmp/{s}", .{&tmp.sub_path});
+        const rel = try std.mem.print(&rel_buf, ".zig-cache/tmp/{s}", .{&tmp.sub_path});
         const game = try std.fs.path.join(allocator, &.{ rel, "game" });
         defer allocator.free(game);
         const target = try std.fs.path.join(allocator, &.{ rel, "target" });

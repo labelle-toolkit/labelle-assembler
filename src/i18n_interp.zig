@@ -44,11 +44,11 @@ pub fn parse(arena: Allocator, s: []const u8) Allocator.Error!ParseResult {
                 continue;
             }
             const end = std.mem.indexOfScalarPos(u8, s, i + 1, '}') orelse {
-                return .{ .fail = try std.fmt.allocPrint(arena, "unclosed '{{' at byte {d}; write '{{{{' for a literal brace", .{i}) };
+                return .{ .fail = try arena.print("unclosed '{{' at byte {d}; write '{{{{' for a literal brace", .{i}) };
             };
             const name = s[i + 1 .. end];
             if (!isIdentifier(name)) {
-                return .{ .fail = try std.fmt.allocPrint(arena, "placeholder '{{{s}}}' is not an identifier", .{name}) };
+                return .{ .fail = try arena.print("placeholder '{{{s}}}' is not an identifier", .{name}) };
             }
             if (lit.items.len > 0) {
                 try segs.append(arena, .{ .lit = try arena.dupe(u8, lit.items) });
@@ -64,7 +64,7 @@ pub fn parse(arena: Allocator, s: []const u8) Allocator.Error!ParseResult {
                 i += 2;
                 continue;
             }
-            return .{ .fail = try std.fmt.allocPrint(arena, "stray '}}' at byte {d}; write '}}}}' for a literal brace", .{i}) };
+            return .{ .fail = try arena.print("stray '}}' at byte {d}; write '}}}}' for a literal brace", .{i}) };
         }
         try lit.append(arena, c);
         i += 1;

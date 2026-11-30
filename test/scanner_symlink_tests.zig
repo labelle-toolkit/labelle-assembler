@@ -57,7 +57,7 @@ pub const LinkDir = struct {
         // cannot, and falls back to a junction — which stores an NT path and
         // has no relative form. Asserting relativity there would be
         // asserting the platform, not the contract.
-        if (@import("builtin").os.tag != .windows) {
+        if (@import("builtin").target.os.tag != .windows) {
             try std.testing.expect(!std.fs.path.isAbsolute(target));
         }
 
@@ -95,7 +95,7 @@ pub const LinkDir = struct {
     /// returns early and the text assertion already pins it. The regression
     /// this guards is junction-specific.
     fn linkIdentity(dir: std.Io.Dir, sub: []const u8) !?std.Io.File.INode {
-        if (@import("builtin").os.tag != .windows) return null;
+        if (@import("builtin").target.os.tag != .windows) return null;
         var entry = try dir.openDir(std.testing.io, sub, .{ .follow_symlinks = false });
         defer entry.close(std.testing.io);
         const st = try entry.stat(std.testing.io);
@@ -160,9 +160,9 @@ pub const LinkDir = struct {
         // `target_dir` is derived from `game_dir`, so `--project-root .`
         // makes them relative together. A relative source against an
         // ABSOLUTE destination is not a shape any caller creates.
-        const rel_src_base = try std.fs.path.relative(std.testing.allocator, "", null, cwd_abs, abs_src_base);
+        const rel_src_base = try std.fs.path.relativeAlloc(std.testing.allocator, "", null, cwd_abs, abs_src_base);
         defer std.testing.allocator.free(rel_src_base);
-        const rel_dst_base = try std.fs.path.relative(std.testing.allocator, "", null, cwd_abs, dst_base);
+        const rel_dst_base = try std.fs.path.relativeAlloc(std.testing.allocator, "", null, cwd_abs, dst_base);
         defer std.testing.allocator.free(rel_dst_base);
         try std.testing.expect(!std.fs.path.isAbsolute(rel_src_base));
         try std.testing.expect(!std.fs.path.isAbsolute(rel_dst_base));
@@ -233,7 +233,7 @@ pub const LinkDir = struct {
         const target = link_buf[0..target_len];
         // Relative where the platform can express it; a Windows junction
         // cannot (#710) — see the sibling test above.
-        if (@import("builtin").os.tag != .windows) {
+        if (@import("builtin").target.os.tag != .windows) {
             try std.testing.expect(!std.fs.path.isAbsolute(target));
         }
         try std.testing.expect(std.mem.endsWith(u8, target, "deep"));

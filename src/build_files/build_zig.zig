@@ -4,6 +4,7 @@
 /// split, mirrors #539/#541). Emits the generated project's `build.zig` from the
 /// embedded template + the resolved backend manifest-v2 data.
 const std = @import("std");
+const zon_owned = @import("../zon_owned.zig");
 const materials = @import("../material_pipeline.zig");
 const tpl = @import("../template.zig");
 const config = @import("../config.zig");
@@ -525,7 +526,7 @@ fn emitBuildStepArg(
                 }
             } else if (std.mem.eql(u8, ph, plugin_build_steps.PLACEHOLDER_CACHE)) {
                 try fmt_body.appendSlice(allocator, "{s}");
-                try refs.append(allocator, try std.fmt.allocPrint(allocator, "plugin_{s}_build_cache", .{entry.plugin_name}));
+                try refs.append(allocator, try allocator.print("plugin_{s}_build_cache", .{entry.plugin_name}));
             } else if (std.mem.eql(u8, ph, plugin_build_steps.PLACEHOLDER_TARGET)) {
                 try fmt_body.appendSlice(allocator, "{s}");
                 try refs.append(allocator, try allocator.dupe(u8, "plugin_build_target_triple"));
@@ -699,7 +700,7 @@ fn emitPluginBuildSteps(
                         // `plugin-build/<name>` with an identifier-safe
                         // name, so splicing it into the arg emitter's
                         // input never introduces stray braces.
-                        const arg_text = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ e.cache_rel, rest });
+                        const arg_text = try allocator.print("{s}/{s}", .{ e.cache_rel, rest });
                         defer allocator.free(arg_text);
                         try w.print("    const plugin_{s}_build_artifact_{d} = b.path(", .{ e.plugin_name, i });
                         try emitBuildStepArg(allocator, w, e, arg_text);
@@ -730,10 +731,10 @@ fn emitPluginBuildSteps(
                     // per step; the resolved target picks its arm.
                     try w.print("    // Final-link system libs for step '{s}' of plugin '{s}' (per target OS).\n", .{ s.name, e.plugin_name });
                     try w.writeAll("    switch (target.result.os.tag) {\n");
-                    inline for (@typeInfo(plugin_build_steps.SystemLibs).@"struct".fields) |f| {
-                        const libs = @field(s.system_libs, f.name);
+                    inline for (@typeInfo(plugin_build_steps.SystemLibs).@"struct".field_names) |f_name| {
+                        const libs = @field(s.system_libs, f_name);
                         if (libs.len > 0) {
-                            try w.print("        .{s} => {{\n", .{f.name});
+                            try w.print("        .{s} => {{\n", .{f_name});
                             for (libs) |lib| {
                                 try w.print("            {s}.root_module.linkSystemLibrary(\"{f}\", .{{}});\n", .{ artifact, std.zig.fmtString(lib) });
                             }
@@ -992,7 +993,7 @@ pub fn generateBuildZig(allocator: std.mem.Allocator, cfg: ProjectConfig, opts: 
     // (`generate` probes for `backend.manifest.v2.zon`). A build that resolves no v2
     // manifest cannot be wired and errors below.
     var v2_manifest: ?manifest_v2.BackendManifestV2 = null;
-    defer if (v2_manifest) |m| std.zon.parse.free(allocator, m);
+    defer if (v2_manifest) |m| zon_owned.free(allocator, m);
     if (use_manifest) {
         if (opts.backend_manifest_name) |name| {
             v2_manifest = try manifest_v2.loadNamedManifest(allocator, cfg, opts.project_dir.?, name);
@@ -1131,7 +1132,7 @@ pub fn generateBuildZig(allocator: std.mem.Allocator, cfg: ProjectConfig, opts: 
             const s = opts.scripting orelse break :blk "";
             if (!std.mem.eql(u8, s.plugin_name, plugin.name)) break :blk "";
             const hot: []const u8 = if (s.hot_reload) ", .hot_reload = optimize == .Debug" else "";
-            break :blk std.fmt.bufPrint(&scripting_lang_buf, ", .language = .{s}{s}", .{ s.language, hot }) catch unreachable;
+            break :blk std.mem.print(&scripting_lang_buf, ", .language = .{s}{s}", .{ s.language, hot }) catch unreachable;
         };
         if (cfg.platform == .ios and takesIosSdkPath(opts, plugin.name)) {
             // Pass the iOS SDK path so a plugin's C dependencies find system
@@ -1171,7 +1172,7 @@ pub fn generateBuildZig(allocator: std.mem.Allocator, cfg: ProjectConfig, opts: 
 
     // GUI plugin dep (manifest-driven — no switch on GUI type)
     if (cfg.resolved_gui) |gui| {
-        const gui_mod_name = try std.fmt.allocPrint(allocator, "labelle_{s}", .{gui.name});
+        const gui_mod_name = try allocator.print("labelle_{s}", .{gui.name});
         defer allocator.free(gui_mod_name);
         try tpl.renderSection(build_zig_tmpl, "gui_backend", .{ .gui_dep_name = "labelle_gui", .gui_mod_name = gui_mod_name }, w);
     }
@@ -1599,7 +1600,7 @@ pub fn generateBuildZig(allocator: std.mem.Allocator, cfg: ProjectConfig, opts: 
             const lib_dir = inProjectLibDir(plugin) orelse continue;
             // build.zig sits at `.labelle/<backend>_<platform>/`, so the
             // lib dir is two levels up from the build root.
-            const lib_cwd = try std.fmt.allocPrint(allocator, "../../{s}", .{lib_dir});
+            const lib_cwd = try allocator.print("../../{s}", .{lib_dir});
             defer allocator.free(lib_cwd);
             try tpl.renderSection(build_zig_tmpl, "lib_test_step", .{
                 .lib_cwd = lib_cwd,

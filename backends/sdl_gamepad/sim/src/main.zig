@@ -129,7 +129,7 @@ pub fn main() void {
         const up = !Source.isButtonDown(0, canonical);
 
         var buf: [96]u8 = undefined;
-        const label = std.fmt.bufPrint(&buf, "{s} -> canonical {d}: press={s} release={s}", .{
+        const label = std.mem.print(&buf, "{s} -> canonical {d}: press={s} release={s}", .{
             btn.name, canonical, if (down) "down" else "MISS", if (up) "up" else "STUCK",
         }) catch btn.name;
         check(label, down and up);
@@ -238,6 +238,6 @@ fn testAxis(js: *anyopaque, sdl_axis: c_int, raw: i16, canonical: u32, expected:
     const got = Source.axisValue(0, canonical);
     const ok = @abs(got - expected) < 0.1;
     var buf: [128]u8 = undefined;
-    const full = std.fmt.bufPrint(&buf, "{s} (got {d:.2})", .{ label, got }) catch label;
+    const full = std.mem.print(&buf, "{s} (got {d:.2})", .{ label, got }) catch label;
     check(full, ok);
 }

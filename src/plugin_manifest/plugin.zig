@@ -9,6 +9,7 @@
 //! See `docs/RFC-plugin-manifest.md` for the design and rationale.
 //! Re-exported unchanged from the `plugin_manifest.zig` barrel.
 const std = @import("std");
+const zon_owned = @import("../zon_owned.zig");
 const config = @import("../config.zig");
 const cache = @import("../cache.zig");
 const common = @import("common.zig");
@@ -303,21 +304,21 @@ pub const PluginManifest = struct {
 
     pub fn deinit(self: *PluginManifest) void {
         // Free every heap-allocated field individually.
-        // std.zon.parse.free walks slices and structs recursively,
+        // zon_owned.free walks slices and structs recursively,
         // so passing `self.convention_dirs` frees each element's
         // nested `name` and `extension` strings in addition to the
         // outer slice.
-        std.zon.parse.free(self.allocator, self.name);
-        std.zon.parse.free(self.allocator, self.convention_dirs);
-        std.zon.parse.free(self.allocator, self.resources);
-        std.zon.parse.free(self.allocator, self.packs);
-        std.zon.parse.free(self.allocator, self.depends_on_resources);
-        std.zon.parse.free(self.allocator, self.requires_language);
-        std.zon.parse.free(self.allocator, self.license);
-        std.zon.parse.free(self.allocator, self.author);
-        std.zon.parse.free(self.allocator, self.languages);
-        std.zon.parse.free(self.allocator, self.consumes_events);
-        std.zon.parse.free(self.allocator, self.build_options);
+        zon_owned.free(self.allocator, self.name);
+        zon_owned.free(self.allocator, self.convention_dirs);
+        zon_owned.free(self.allocator, self.resources);
+        zon_owned.free(self.allocator, self.packs);
+        zon_owned.free(self.allocator, self.depends_on_resources);
+        zon_owned.free(self.allocator, self.requires_language);
+        zon_owned.free(self.allocator, self.license);
+        zon_owned.free(self.allocator, self.author);
+        zon_owned.free(self.allocator, self.languages);
+        zon_owned.free(self.allocator, self.consumes_events);
+        zon_owned.free(self.allocator, self.build_options);
         // Not parser-allocated (the strict schema walk owns its copies) but
         // shape-compatible; freed through its own helper for symmetry.
         plugin_params.freeSchema(self.allocator, self.params_schema);
@@ -408,7 +409,7 @@ pub fn loadFromDir(
     defer allocator.free(raw_bytes);
 
     // ZON parser needs a sentinel-terminated buffer.
-    const raw_z = try allocator.dupeZ(u8, raw_bytes);
+    const raw_z = try allocator.dupeSentinel(u8, raw_bytes, 0);
     defer allocator.free(raw_z);
 
     // Parse with the typed ZON struct (matches gui_resolve.zig pattern).
@@ -420,7 +421,7 @@ pub fn loadFromDir(
     // manifest from a future plugin that adds a new optional field
     // should still load in an older CLI. Hard-incompat changes bump
     // manifest_version (checked below) rather than adding fields.
-    const parsed = std.zon.parse.fromSliceAlloc(ZonManifest, allocator, raw_z, null, .{
+    const parsed = zon_owned.fromSliceAlloc(ZonManifest, allocator, raw_z, null, .{
         .ignore_unknown_fields = true,
     }) catch |err| {
         std.debug.print(
@@ -433,7 +434,7 @@ pub fn loadFromDir(
     // free everything the parser allocated. zon.parse.free walks
     // structs recursively, so passing the whole `parsed` value frees
     // every nested string and slice.
-    errdefer std.zon.parse.free(allocator, parsed);
+    errdefer zon_owned.free(allocator, parsed);
 
     // ── Validate name matches the project's plugin declaration ──
     if (!std.mem.eql(u8, parsed.name, expected_name)) {
@@ -663,11 +664,11 @@ test "ZonManifest: parses minimal manifest with one convention dir" {
         \\    },
         \\}
     ;
-    const src_z = try testing.allocator.dupeZ(u8, src);
+    const src_z = try testing.allocator.dupeSentinel(u8, src, 0);
     defer testing.allocator.free(src_z);
 
-    const parsed = try std.zon.parse.fromSliceAlloc(ZonManifest, testing.allocator, src_z, null, .{});
-    defer std.zon.parse.free(testing.allocator, parsed);
+    const parsed = try zon_owned.fromSliceAlloc(ZonManifest, testing.allocator, src_z, null, .{});
+    defer zon_owned.free(testing.allocator, parsed);
 
     try testing.expectEqualStrings("fsm", parsed.name);
     try testing.expectEqual(@as(u8, 1), parsed.manifest_version);
@@ -690,11 +691,11 @@ test "ZonManifest: parses copy_only mode without extension" {
         \\    },
         \\}
     ;
-    const src_z = try testing.allocator.dupeZ(u8, src);
+    const src_z = try testing.allocator.dupeSentinel(u8, src, 0);
     defer testing.allocator.free(src_z);
 
-    const parsed = try std.zon.parse.fromSliceAlloc(ZonManifest, testing.allocator, src_z, null, .{});
-    defer std.zon.parse.free(testing.allocator, parsed);
+    const parsed = try zon_owned.fromSliceAlloc(ZonManifest, testing.allocator, src_z, null, .{});
+    defer zon_owned.free(testing.allocator, parsed);
 
     try testing.expectEqual(ConventionDirMode.copy_only, parsed.convention_dirs[0].mode);
     try testing.expect(parsed.convention_dirs[0].extension == null);
@@ -707,11 +708,11 @@ test "ZonManifest: parses manifest with no convention_dirs" {
         \\    .manifest_version = 1,
         \\}
     ;
-    const src_z = try testing.allocator.dupeZ(u8, src);
+    const src_z = try testing.allocator.dupeSentinel(u8, src, 0);
     defer testing.allocator.free(src_z);
 
-    const parsed = try std.zon.parse.fromSliceAlloc(ZonManifest, testing.allocator, src_z, null, .{});
-    defer std.zon.parse.free(testing.allocator, parsed);
+    const parsed = try zon_owned.fromSliceAlloc(ZonManifest, testing.allocator, src_z, null, .{});
+    defer zon_owned.free(testing.allocator, parsed);
 
     try testing.expectEqualStrings("marker_only", parsed.name);
     try testing.expectEqual(@as(usize, 0), parsed.convention_dirs.len);
@@ -733,11 +734,11 @@ test "ZonManifest: parses a .languages row with runtime_output + probe_tools cap
         \\    },
         \\}
     ;
-    const src_z = try testing.allocator.dupeZ(u8, src);
+    const src_z = try testing.allocator.dupeSentinel(u8, src, 0);
     defer testing.allocator.free(src_z);
 
-    const parsed = try std.zon.parse.fromSliceAlloc(ZonManifest, testing.allocator, src_z, null, .{});
-    defer std.zon.parse.free(testing.allocator, parsed);
+    const parsed = try zon_owned.fromSliceAlloc(ZonManifest, testing.allocator, src_z, null, .{});
+    defer zon_owned.free(testing.allocator, parsed);
 
     const row = parsed.languages[0];
     try testing.expect(row.runtime_output);
@@ -756,11 +757,11 @@ test "ZonManifest: a .languages row omitting runtime_output/probe_tools defaults
         \\    },
         \\}
     ;
-    const src_z = try testing.allocator.dupeZ(u8, src);
+    const src_z = try testing.allocator.dupeSentinel(u8, src, 0);
     defer testing.allocator.free(src_z);
 
-    const parsed = try std.zon.parse.fromSliceAlloc(ZonManifest, testing.allocator, src_z, null, .{});
-    defer std.zon.parse.free(testing.allocator, parsed);
+    const parsed = try zon_owned.fromSliceAlloc(ZonManifest, testing.allocator, src_z, null, .{});
+    defer zon_owned.free(testing.allocator, parsed);
 
     try testing.expect(!parsed.languages[0].runtime_output);
     try testing.expect(!parsed.languages[0].probe_tools);
@@ -778,11 +779,11 @@ test "ZonManifest: parses a .languages row with a declare capability (rev 17)" {
         \\    },
         \\}
     ;
-    const src_z = try testing.allocator.dupeZ(u8, src);
+    const src_z = try testing.allocator.dupeSentinel(u8, src, 0);
     defer testing.allocator.free(src_z);
 
-    const parsed = try std.zon.parse.fromSliceAlloc(ZonManifest, testing.allocator, src_z, null, .{});
-    defer std.zon.parse.free(testing.allocator, parsed);
+    const parsed = try zon_owned.fromSliceAlloc(ZonManifest, testing.allocator, src_z, null, .{});
+    defer zon_owned.free(testing.allocator, parsed);
 
     try testing.expectEqual(@as(usize, 1), parsed.languages.len);
     const row = parsed.languages[0];
@@ -820,17 +821,17 @@ test "ZonManifest: a .languages row tolerates unknown keys under ignore_unknown_
         \\    },
         \\}
     ;
-    const src_z = try testing.allocator.dupeZ(u8, src);
+    const src_z = try testing.allocator.dupeSentinel(u8, src, 0);
     defer testing.allocator.free(src_z);
 
-    const parsed = try std.zon.parse.fromSliceAlloc(
+    const parsed = try zon_owned.fromSliceAlloc(
         ZonManifest,
         testing.allocator,
         src_z,
         null,
         .{ .ignore_unknown_fields = true },
     );
-    defer std.zon.parse.free(testing.allocator, parsed);
+    defer zon_owned.free(testing.allocator, parsed);
 
     try testing.expectEqual(@as(usize, 2), parsed.languages.len);
     try testing.expectEqualStrings("labelle-declare-ts", parsed.languages[0].declare.?.tool);
@@ -862,17 +863,17 @@ test "ZonManifest: parses a typescript .transpile capability with per-platform p
         \\    },
         \\}
     ;
-    const src_z = try testing.allocator.dupeZ(u8, src);
+    const src_z = try testing.allocator.dupeSentinel(u8, src, 0);
     defer testing.allocator.free(src_z);
 
-    const parsed = try std.zon.parse.fromSliceAlloc(
+    const parsed = try zon_owned.fromSliceAlloc(
         ZonManifest,
         testing.allocator,
         src_z,
         null,
         .{ .ignore_unknown_fields = true },
     );
-    defer std.zon.parse.free(testing.allocator, parsed);
+    defer zon_owned.free(testing.allocator, parsed);
 
     try testing.expectEqual(@as(usize, 1), parsed.languages.len);
     const row = parsed.languages[0];
@@ -903,14 +904,14 @@ test "ZonManifest: parses ship_from_plugin mode with extension" {
         \\    },
         \\}
     ;
-    const src_z = try testing.allocator.dupeZ(u8, src);
+    const src_z = try testing.allocator.dupeSentinel(u8, src, 0);
     defer testing.allocator.free(src_z);
 
     // Note: "scripts" *is* reserved for the hardcoded engine convention,
     // so at the load level this entry would hit the reserved-name guard.
     // The raw ZON parser only cares about the shape of the enum, though.
-    const parsed = try std.zon.parse.fromSliceAlloc(ZonManifest, testing.allocator, src_z, null, .{});
-    defer std.zon.parse.free(testing.allocator, parsed);
+    const parsed = try zon_owned.fromSliceAlloc(ZonManifest, testing.allocator, src_z, null, .{});
+    defer zon_owned.free(testing.allocator, parsed);
 
     try testing.expectEqual(ConventionDirMode.ship_from_plugin, parsed.convention_dirs[0].mode);
     try testing.expectEqualStrings(".zig", parsed.convention_dirs[0].extension.?);
@@ -983,11 +984,11 @@ test "ZonManifest: parses manifest with multiple convention dirs (different exte
         \\    },
         \\}
     ;
-    const src_z = try testing.allocator.dupeZ(u8, src);
+    const src_z = try testing.allocator.dupeSentinel(u8, src, 0);
     defer testing.allocator.free(src_z);
 
-    const parsed = try std.zon.parse.fromSliceAlloc(ZonManifest, testing.allocator, src_z, null, .{});
-    defer std.zon.parse.free(testing.allocator, parsed);
+    const parsed = try zon_owned.fromSliceAlloc(ZonManifest, testing.allocator, src_z, null, .{});
+    defer zon_owned.free(testing.allocator, parsed);
 
     try testing.expectEqual(@as(usize, 2), parsed.convention_dirs.len);
     try testing.expectEqualStrings(".zig", parsed.convention_dirs[0].extension.?);

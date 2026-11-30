@@ -248,7 +248,7 @@ pub const Vocabulary = struct {
                 const dotted = if (ext.len > 0 and ext[0] == '.')
                     try allocator.dupe(u8, ext)
                 else
-                    try std.fmt.allocPrint(allocator, ".{s}", .{ext});
+                    try allocator.print(".{s}", .{ext});
                 errdefer allocator.free(dotted);
                 try exts.append(allocator, dotted);
             }
@@ -1110,7 +1110,7 @@ test "collectLanguageDirFiles: nested files counted, dotfiles skipped, listing c
     // 10 more files to push the total past MAX_LISTED_FILES.
     for (0..MAX_LISTED_FILES) |i| {
         var buf: [64]u8 = undefined;
-        const rel = try std.fmt.bufPrint(&buf, "rust/extra/mod_{d}.rs", .{i});
+        const rel = try std.mem.print(&buf, "rust/extra/mod_{d}.rs", .{i});
         try writeTestFile(tmp.dir, rel, "pub fn x() {}\n");
     }
 

@@ -99,10 +99,10 @@ fn flatten(
         const path = if (prefix.len == 0)
             try arena.dupe(u8, seg)
         else
-            try std.fmt.allocPrint(arena, "{s}.{s}", .{ prefix, seg });
+            try arena.print("{s}.{s}", .{ prefix, seg });
 
         if (!isIdentifier(seg)) {
-            return .{ .msg = try std.fmt.allocPrint(arena, "key '{s}': every segment must be a Zig identifier ([A-Za-z_][A-Za-z0-9_]*), because keys become K.<path> constants", .{path}) };
+            return .{ .msg = try arena.print("key '{s}': every segment must be a Zig identifier ([A-Za-z_][A-Za-z0-9_]*), because keys become K.<path> constants", .{path}) };
         }
 
         switch (kv.value_ptr.*) {
@@ -119,7 +119,7 @@ fn flatten(
                 try entries.append(arena, .{ .key = path, .value = .{ .str = try arena.dupe(u8, s) } });
             },
             else => {
-                return .{ .msg = try std.fmt.allocPrint(arena, "key '{s}': locale values are strings; found {s}. Numbers belong in constants/ (RFC-CONSTANTS)", .{ path, @tagName(kv.value_ptr.*) }) };
+                return .{ .msg = try arena.print("key '{s}': locale values are strings; found {s}. Numbers belong in constants/ (RFC-CONSTANTS)", .{ path, @tagName(kv.value_ptr.*) }) };
             },
         }
     }
@@ -161,7 +161,7 @@ fn classifyObject(arena: Allocator, obj: std.json.ObjectMap, path: []const u8) A
     if (!all_cat_strings or n_children == 0) return .namespace;
     if (!has_other) {
         if (n_children >= 2) {
-            return .{ .fail = .{ .msg = try std.fmt.allocPrint(arena, "key '{s}': the children are all CLDR plural categories but 'other' is missing. A plural key needs 'other' (the universal fallback); if this was meant as a namespace, rename a child", .{path}) } };
+            return .{ .fail = .{ .msg = try arena.print("key '{s}': the children are all CLDR plural categories but 'other' is missing. A plural key needs 'other' (the universal fallback); if this was meant as a namespace, rename a child", .{path}) } };
         }
         return .namespace;
     }
@@ -170,7 +170,7 @@ fn classifyObject(arena: Allocator, obj: std.json.ObjectMap, path: []const u8) A
     it = obj.iterator();
     while (it.next()) |kv| {
         const cat = plurals.Category.fromName(kv.key_ptr.*).?;
-        set[@intFromEnum(cat)] = try arena.dupe(u8, kv.value_ptr.string);
+        set[@backingInt(cat)] = try arena.dupe(u8, kv.value_ptr.string);
     }
     return .{ .plural = set };
 }
@@ -373,9 +373,9 @@ test "phase 4: a category-shaped object with 'other' is one plural key" {
     );
     try testing.expectEqual(@as(usize, 2), l.entries.len);
     const set = l.get("hud.items").?.plural;
-    try testing.expectEqualStrings("{count} item", set[@intFromEnum(plurals.Category.one)].?);
-    try testing.expectEqualStrings("{count} items", set[@intFromEnum(plurals.Category.other)].?);
-    try testing.expectEqual(@as(?[]const u8, null), set[@intFromEnum(plurals.Category.few)]);
+    try testing.expectEqualStrings("{count} item", set[@backingInt(plurals.Category.one)].?);
+    try testing.expectEqualStrings("{count} items", set[@backingInt(plurals.Category.other)].?);
+    try testing.expectEqual(@as(?[]const u8, null), set[@backingInt(plurals.Category.few)]);
     try testing.expectEqualStrings("Inventory", l.get("hud.title").?.str);
 }
 
@@ -388,7 +388,7 @@ test "phase 4: a lone 'other' is a plural key; all six categories parse" {
         \\  "days": { "zero": "z", "one": "o", "two": "t", "few": "f", "many": "m", "other": "x" },
         \\}
     );
-    try testing.expectEqualStrings("{count} sakana", l.get("hud.fish").?.plural[@intFromEnum(plurals.Category.other)].?);
+    try testing.expectEqualStrings("{count} sakana", l.get("hud.fish").?.plural[@backingInt(plurals.Category.other)].?);
     const days = l.get("days").?.plural;
     for (days) |v| try testing.expect(v != null);
 }

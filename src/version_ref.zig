@@ -42,7 +42,7 @@ pub fn isTagVersion(version: []const u8) bool {
 /// Returns an allocator-owned slice; the caller frees it.
 pub fn versionToGitRef(allocator: std.mem.Allocator, version: []const u8) ![]u8 {
     if (isTagVersion(version)) {
-        return std.fmt.allocPrint(allocator, "v{s}", .{version});
+        return allocator.print("v{s}", .{version});
     }
     return allocator.dupe(u8, version);
 }

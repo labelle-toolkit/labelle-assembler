@@ -95,9 +95,9 @@ fn findJsonComponent(arr: std.json.Array, name: []const u8) ?std.json.ObjectMap 
 /// parse → AstGen gate (the `main_template.zig` fragment check; imports
 /// stay unresolved so no engine checkout is needed).
 fn expectAstGenOk(src: []const u8) !void {
-    const src_z = try std.testing.allocator.dupeZ(u8, src);
+    const src_z = try std.testing.allocator.dupeSentinel(u8, src, 0);
     defer std.testing.allocator.free(src_z);
-    var ast = try std.zig.Ast.parse(std.testing.allocator, src_z, .zig);
+    var ast = try std.zig.Ast.parse(std.testing.allocator, src_z, .{});
     defer ast.deinit(std.testing.allocator);
     if (ast.errors.len != 0) {
         std.debug.print("expectAstGenOk: {d} parse error(s)\n", .{ast.errors.len});
@@ -268,20 +268,20 @@ const StagedProject = struct {
         code: u8,
         record_args: bool,
     ) ![:0]const u8 {
-        const windows = @import("builtin").os.tag == .windows;
+        const windows = @import("builtin").target.os.tag == .windows;
         const dir_abs = try self.tmp.dir.realPathFileAlloc(io, ".", allocator);
         defer allocator.free(dir_abs);
 
         // Payload files, so neither shell has to quote the content.
-        const out_name = try std.fmt.allocPrint(allocator, "{s}.out", .{name});
+        const out_name = try allocator.print("{s}.out", .{name});
         defer allocator.free(out_name);
         try writeFileBytes(self.tmp.dir, out_name, stdout_text);
-        const err_name = try std.fmt.allocPrint(allocator, "{s}.err", .{name});
+        const err_name = try allocator.print("{s}.err", .{name});
         defer allocator.free(err_name);
         try writeFileBytes(self.tmp.dir, err_name, stderr_text);
 
         const script_name = if (windows)
-            try std.fmt.allocPrint(allocator, "{s}.cmd", .{name})
+            try allocator.print("{s}.cmd", .{name})
         else
             try allocator.dupe(u8, name);
         defer allocator.free(script_name);
@@ -381,7 +381,7 @@ const StagedProject = struct {
 fn sokolFixtureRepoAbs(allocator: std.mem.Allocator) ![]const u8 {
     const abs = try std.Io.Dir.cwd().realPathFileAlloc(io, "backends/sokol", allocator);
     defer allocator.free(abs);
-    return std.fmt.allocPrint(allocator, "local:{s}", .{abs});
+    return allocator.print("local:{s}", .{abs});
 }
 
 pub const DECLARE_PHASE_E2E = struct {

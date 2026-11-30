@@ -44,7 +44,7 @@ pub fn contains(haystack: []const []const u8, needle: []const u8) bool {
 /// All allocation goes through `gpa` (an arena at the call site); slices
 /// borrow `source`, which must outlive the result.
 pub fn scan(gpa: std.mem.Allocator, source: []const u8) !Scan {
-    const src_z = try gpa.dupeZ(u8, source);
+    const src_z = try gpa.dupeSentinel(u8, source, 0);
 
     var toks: std.ArrayList(std.zig.Token) = .empty;
     var tz = std.zig.Tokenizer.init(src_z);

@@ -26,6 +26,7 @@
 //! them string-keyed is AS5, a separate RFC.
 
 const std = @import("std");
+const zon_owned = @import("zon_owned.zig");
 const Zoir = std.zig.Zoir;
 const Ast = std.zig.Ast;
 
@@ -47,7 +48,7 @@ const Doc = struct {
     zoir: Zoir,
 
     fn init(gpa: std.mem.Allocator, source: [:0]const u8) !?Doc {
-        var ast = try Ast.parse(gpa, source, .zon);
+        var ast = try Ast.parse(gpa, source, .{ .mode = .zon });
         errdefer ast.deinit(gpa);
         if (ast.errors.len != 0) {
             ast.deinit(gpa);
@@ -69,7 +70,7 @@ const Doc = struct {
 
     /// The root struct literal's fields, or null.
     fn root(self: Doc) ?@FieldType(Zoir.Node, "struct_literal") {
-        return switch (Zoir.Node.Index.root.get(self.zoir)) {
+        return switch (Zoir.Node.Index.root.get(&self.zoir)) {
             .struct_literal => |fields| fields,
             else => null,
         };
@@ -79,7 +80,7 @@ const Doc = struct {
     fn topLevel(self: Doc, name: []const u8) ?Zoir.Node.Index {
         const fields = self.root() orelse return null;
         for (fields.names, 0..) |n, i| {
-            if (std.mem.eql(u8, n.get(self.zoir), name)) return fields.vals.at(@intCast(i));
+            if (std.mem.eql(u8, n.get(&self.zoir), name)) return fields.vals.at(@intCast(i));
         }
         return null;
     }
@@ -88,7 +89,7 @@ const Doc = struct {
     /// empty `.{}`, or not a struct literal — the typed parse's call).
     fn assetCompression(self: Doc) ?@FieldType(Zoir.Node, "struct_literal") {
         const node = self.topLevel("asset_compression") orelse return null;
-        return switch (node.get(self.zoir)) {
+        return switch (node.get(&self.zoir)) {
             .struct_literal => |fields| fields,
             else => null,
         };
@@ -114,13 +115,13 @@ pub fn stripUnknown(gpa: std.mem.Allocator, source: [:0]const u8) !?[:0]u8 {
     errdefer if (out) |o| gpa.free(o);
 
     for (fields.names, 0..) |n, i| {
-        if (isKnownKey(n.get(doc.zoir))) continue;
+        if (isKnownKey(n.get(&doc.zoir))) continue;
         const buf = out orelse blk: {
-            out = try gpa.dupeZ(u8, source);
+            out = try gpa.dupeSentinel(u8, source, 0);
             break :blk out.?;
         };
 
-        const value = fields.vals.at(@intCast(i)).getAstNode(doc.zoir);
+        const value = fields.vals.at(@intCast(i)).getAstNode(&doc.zoir);
         const first = doc.ast.firstToken(value);
         // `.name = value`: the field starts at the `.` three tokens back.
         std.debug.assert(first >= 3);
@@ -195,7 +196,7 @@ pub fn findings(gpa: std.mem.Allocator, source: [:0]const u8, opts: Options) ![]
         var has_web = false;
         var has_wasm = false;
         for (fields.names) |n| {
-            const name = n.get(doc.zoir);
+            const name = n.get(&doc.zoir);
             if (std.mem.eql(u8, name, "web")) {
                 has_web = true;
             } else if (std.mem.eql(u8, name, "wasm")) {
@@ -381,13 +382,10 @@ test "target keys: a typo elsewhere still gets the typed parse's error on the ri
     ;
     const stripped = (try stripUnknown(testing.allocator, src)).?;
     defer testing.allocator.free(stripped);
-    var diag: std.zon.parse.Diagnostics = .{};
+    var diag: zon_owned.Diagnostics = .{};
     defer diag.deinit(testing.allocator);
-    try testing.expectError(error.ParseZon, std.zon.parse.fromSliceAlloc(config.ProjectConfig, testing.allocator, stripped, &diag, .{}));
-    var it = diag.iterateErrors();
-    const e = it.next().?;
-    const loc = e.getLocation(&diag);
-    try testing.expectEqual(@as(usize, 3), loc.line); // 0-based: the `.titel` line
+    try testing.expectError(error.ParseZon, zon_owned.fromSliceAlloc(config.ProjectConfig, testing.allocator, stripped, &diag, .{}));
+    try testing.expectEqual(@as(usize, 3), diag.errors[0].loc.line); // 0-based: the `.titel` line
     // And a known key with a wrong value is still the typed parse's error.
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();

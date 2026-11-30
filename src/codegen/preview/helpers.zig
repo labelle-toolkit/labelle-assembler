@@ -18,7 +18,7 @@ pub const PREVIEW_HELPERS =
     \\    .{ .name = "clock_gettime" },
     \\);
     \\fn _preview_now_ms() u64 {
-    \\    const CLOCK_MONOTONIC: c_int = if (@import("builtin").os.tag == .macos) 6 else 1;
+    \\    const CLOCK_MONOTONIC: c_int = if (@import("builtin").target.os.tag == .macos) 6 else 1;
     \\    var ts: _PreviewTimespec = undefined;
     \\    _ = _preview_clock_gettime(CLOCK_MONOTONIC, &ts);
     \\    return @intCast(@as(i64, ts.sec) * 1000 + @divTrunc(@as(i64, ts.nsec), 1_000_000));

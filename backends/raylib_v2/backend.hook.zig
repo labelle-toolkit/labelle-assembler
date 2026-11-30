@@ -58,7 +58,7 @@ pub const HookContext = struct {
     root_module: *std.Build.Module,
     root_artifact: *std.Build.Step.Compile,
     target: std.Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
+    optimize: std.lang.Optimize,
     platform: Platform,
     ios_sdk_path: ?[]const u8,
     android_target_sdk: ?u32,
@@ -116,7 +116,7 @@ pub fn parseWasmLinkOpt(value: ?[]const u8) error{InvalidWasmLinkOpt}!WasmLinkOp
 
 /// The emcc `-O` flag: `link_opt` verbatim, or the Zig-mode mapping (Debug
 /// `-Og`, ReleaseSmall `-Oz`, ReleaseSafe/ReleaseFast `-O3`).
-pub fn emccOptArg(optimize: std.builtin.OptimizeMode, link_opt: WasmLinkOpt) []const u8 {
+pub fn emccOptArg(optimize: std.lang.Optimize, link_opt: WasmLinkOpt) []const u8 {
     return switch (link_opt) {
         .default => switch (optimize) {
             .Debug => "-Og",
@@ -136,7 +136,7 @@ pub fn emccOptArg(optimize: std.builtin.OptimizeMode, link_opt: WasmLinkOpt) []c
 /// `<-O> -sSAFE_HEAP=1 -sSTACK_OVERFLOW_CHECK=1`; otherwise
 /// `-sASSERTIONS=<1 ReleaseSafe | 0> <-O>` (Emscripten defaults assertions
 /// off at -O1+, so ReleaseSafe sets them explicitly).
-pub fn emccOptimizeArgs(optimize: std.builtin.OptimizeMode, link_opt: WasmLinkOpt) EmccOptimizeArgs {
+pub fn emccOptimizeArgs(optimize: std.lang.Optimize, link_opt: WasmLinkOpt) EmccOptimizeArgs {
     const o = emccOptArg(optimize, link_opt);
     return switch (optimize) {
         .Debug => .{ .buf = .{ o, "-sSAFE_HEAP=1", "-sSTACK_OVERFLOW_CHECK=1" }, .len = 3 },
@@ -172,7 +172,7 @@ pub fn resolveWasmLinkOpt(b: *std.Build) WasmLinkOpt {
 /// residual sets. Uses only `std.Build`/`std.builtin` types so the hook stays
 /// provider-import-free.
 pub const EmLinkOptions = struct {
-    optimize: std.builtin.OptimizeMode,
+    optimize: std.lang.Optimize,
     /// emcc link optimization (`WasmLinkOpt`, labelle-bgfx#208). `default`
     /// keeps the `-Doptimize` mapping; `post_wire` resolves it.
     link_opt: WasmLinkOpt = .default,
@@ -294,7 +294,7 @@ test "wasm emcc args reproduce the enum .link_raylib_wasm settings" {
 }
 
 test "wasm link opt: default keeps the pre-#208 link args, in order" {
-    const Case = struct { mode: std.builtin.OptimizeMode, want: []const []const u8 };
+    const Case = struct { mode: std.lang.Optimize, want: []const []const u8 };
     const cases = [_]Case{
         .{ .mode = .Debug, .want = &.{ "-Og", "-sSAFE_HEAP=1", "-sSTACK_OVERFLOW_CHECK=1" } },
         .{ .mode = .ReleaseSafe, .want = &.{ "-sASSERTIONS=1", "-O3" } },

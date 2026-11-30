@@ -532,7 +532,7 @@ pub const encodePngPackedForTest = encodePngPacked;
 
 /// Encode tightly packed RGBA8 as a PNG. Caller owns the bytes.
 pub fn encodePng(allocator: std.mem.Allocator, rgba: []const u8, w: u32, h: u32) ![]u8 {
-    return encodePngRaw(allocator, rgba, w, h, @intFromEnum(ColorType.rgba), null);
+    return encodePngRaw(allocator, rgba, w, h, @backingInt(ColorType.rgba), null);
 }
 
 // ── Resampling ─────────────────────────────────────────────────────────
@@ -832,7 +832,7 @@ fn gradient(allocator: std.mem.Allocator, w: u32, h: u32) ![]u8 {
 }
 
 test "pngDimensions reads IHDR and rejects non-PNG bytes" {
-    const png = try encodePng(testing.allocator, &[_]u8{0} ** (3 * 2 * 4), 3, 2);
+    const png = try encodePng(testing.allocator, &@as([3 * 2 * 4]u8, @splat(0)), 3, 2);
     defer testing.allocator.free(png);
     const d = pngDimensions(png).?;
     try testing.expectEqual(@as(u32, 3), d.width);
@@ -908,7 +908,7 @@ test "decodePng: every filter type unfilters (multi-row gradient survives zlib+f
 }
 
 test "decodePng refuses interlaced PNGs as Unsupported (not Malformed)" {
-    var png = try encodePng(testing.allocator, &[_]u8{0} ** 16, 2, 2);
+    var png = try encodePng(testing.allocator, &@as([16]u8, @splat(0)), 2, 2);
     defer testing.allocator.free(png);
     png[28] = 1; // IHDR interlace method = Adam7 (CRC now stale; we never check it)
     try testing.expectError(error.Unsupported, decodePng(testing.allocator, png));
@@ -990,7 +990,7 @@ test "buildIco on a small non-square source: centre-crops and keeps the native e
 }
 
 test "buildIco falls back to one verbatim entry for a PNG it cannot decode" {
-    var png = try encodePng(testing.allocator, &[_]u8{0} ** (2 * 2 * 4), 2, 2);
+    var png = try encodePng(testing.allocator, &@as([2 * 2 * 4]u8, @splat(0)), 2, 2);
     defer testing.allocator.free(png);
     png[28] = 1; // interlaced → Unsupported
     const ico = try buildIco(testing.allocator, png);
@@ -1018,7 +1018,7 @@ test "the verbatim fallback refuses to describe an undecodable 512 or non-square
     // caller can reach its bundled-default fallback (see the corrupt-PNG
     // test below), so they never get this far.
     inline for (.{ .{ 512, 512 }, .{ 100, 200 }, .{ 300, 300 } }) |dims| {
-        var png = try encodePng(testing.allocator, &[_]u8{0} ** (4 * 4 * 4), 4, 4);
+        var png = try encodePng(testing.allocator, &@as([4 * 4 * 4]u8, @splat(0)), 4, 4);
         defer testing.allocator.free(png);
         std.mem.writeInt(u32, png[16..20], dims[0], .big);
         std.mem.writeInt(u32, png[20..24], dims[1], .big);
@@ -1029,7 +1029,7 @@ test "the verbatim fallback refuses to describe an undecodable 512 or non-square
 
     // …while an undecodable image that IS representable still falls back: a
     // 256 square is the largest the directory can state (as the byte 0).
-    var ok_png = try encodePng(testing.allocator, &[_]u8{0} ** (4 * 4 * 4), 4, 4);
+    var ok_png = try encodePng(testing.allocator, &@as([4 * 4 * 4]u8, @splat(0)), 4, 4);
     defer testing.allocator.free(ok_png);
     std.mem.writeInt(u32, ok_png[16..20], 256, .big);
     std.mem.writeInt(u32, ok_png[20..24], 256, .big);
@@ -1188,7 +1188,7 @@ test "buildIco: a CORRUPT square PNG propagates Malformed instead of shipping da
     // `writeDesktopIconArtifacts` never reached its bundled-default path and the
     // resource compiler got an .ico it rejects. Corruption must propagate; only a
     // VALID-but-undecodable PNG (interlaced) is shipped whole.
-    const good = try encodePng(testing.allocator, &[_]u8{0xff} ** (4 * 4 * 4), 4, 4);
+    const good = try encodePng(testing.allocator, &@as([4 * 4 * 4]u8, @splat(0xff)), 4, 4);
     defer testing.allocator.free(good);
 
     // Truncate the IDAT payload: still a PNG (IHDR intact, dimensions readable),
@@ -1206,7 +1206,7 @@ test "decodePng: a bit depth the colour type forbids is Malformed, not Unsupport
     // are broken files, not features we declined — the distinction matters
     // because `buildIco`'s verbatim fallback treats both the same but the
     // diagnostics differ.
-    var png = try encodePng(testing.allocator, &[_]u8{0} ** (2 * 2 * 4), 2, 2);
+    var png = try encodePng(testing.allocator, &@as([2 * 2 * 4]u8, @splat(0)), 2, 2);
     defer testing.allocator.free(png);
     png[24] = 4; // 4-bit RGBA: not a thing
     try testing.expectError(error.Malformed, decodePng(testing.allocator, png));

@@ -374,15 +374,15 @@ const Slot = struct {
     instance_id: i32 = 0,
     /// Edge-detection snapshot of canonical buttons 1..17 from the PREVIOUS
     /// `update()`, for `isButtonPressed`. Index 0 unused.
-    prev_buttons: [MAX_CANONICAL_BUTTON + 1]bool = [_]bool{false} ** (MAX_CANONICAL_BUTTON + 1),
+    prev_buttons: [MAX_CANONICAL_BUTTON + 1]bool = @splat(false),
     /// Current-frame snapshot of canonical buttons (refreshed each `update()`).
-    cur_buttons: [MAX_CANONICAL_BUTTON + 1]bool = [_]bool{false} ** (MAX_CANONICAL_BUTTON + 1),
+    cur_buttons: [MAX_CANONICAL_BUTTON + 1]bool = @splat(false),
 };
 
 const State = struct {
     initialized: bool = false,
     init_failed: bool = false,
-    slots: [MAX_GAMEPADS]Slot = [_]Slot{.{}} ** MAX_GAMEPADS,
+    slots: [MAX_GAMEPADS]Slot = @splat(.{}),
     // Pending hotplug events drained by pollEvents (filled in update()).
     events: [RING_CAPACITY]GamepadEvent = undefined,
     events_head: usize = 0,
@@ -552,7 +552,7 @@ fn refreshSnapshots() void {
     for (&state.slots) |*s| {
         const ctrl = s.controller orelse continue;
         s.prev_buttons = s.cur_buttons;
-        var cur = [_]bool{false} ** (MAX_CANONICAL_BUTTON + 1);
+        var cur = @as([MAX_CANONICAL_BUTTON + 1]bool, @splat(false));
 
         var sdl_btn: c_int = 0;
         while (sdl_btn < SDL_CONTROLLER_BUTTON_MAX) : (sdl_btn += 1) {

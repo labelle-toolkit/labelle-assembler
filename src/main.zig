@@ -138,7 +138,7 @@ pub fn main(init: std.process.Init) !void {
         // a normal pipe. Everything else goes to stderr.
         const stdout = std.Io.File.stdout();
         var buf: [16]u8 = undefined;
-        const msg = try std.fmt.bufPrint(&buf, "{d}\n", .{PROTOCOL_VERSION});
+        const msg = try std.mem.print(&buf, "{d}\n", .{PROTOCOL_VERSION});
         try stdout.writeStreamingAll(io, msg);
         return;
     }
@@ -320,7 +320,7 @@ fn cmdGenerate(allocator: std.mem.Allocator, io: std.Io, args: *std.process.Args
         std.process.exit(1);
     };
 
-    const target_name = try std.fmt.allocPrint(allocator, "{s}_{s}", .{ cfg.backendName(), @tagName(cfg.platform) });
+    const target_name = try allocator.print("{s}_{s}", .{ cfg.backendName(), @tagName(cfg.platform) });
     defer allocator.free(target_name);
     std.log.info("labelle-assembler: generated .labelle/{s}/", .{target_name});
 
@@ -350,7 +350,7 @@ fn cmdGenerate(allocator: std.mem.Allocator, io: std.Io, args: *std.process.Args
 fn enumFieldList(comptime E: type) []const u8 {
     return comptime blk: {
         var out: []const u8 = "";
-        for (@typeInfo(E).@"enum".fields) |f| out = out ++ " " ++ f.name;
+        for (@typeInfo(E).@"enum".field_names) |name| out = out ++ " " ++ name;
         break :blk out;
     };
 }
@@ -417,7 +417,7 @@ fn readProjectConfig(allocator: std.mem.Allocator, io: std.Io, project_dir: []co
     const source_raw = try std.Io.Dir.cwd().readFileAlloc(io, labelle_path, allocator, .limited(1024 * 1024));
     defer allocator.free(source_raw);
 
-    const source = try allocator.dupeZ(u8, source_raw);
+    const source = try allocator.dupeSentinel(u8, source_raw, 0);
     // Deprecated / ignored target keys (labelle-cli#471 P1): `.platform`
     // (only when the command line overrode it), the `.asset_compression.web`
     // alias, and `.asset_compression` keys that name no target of this

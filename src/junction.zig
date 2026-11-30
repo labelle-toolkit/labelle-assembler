@@ -98,7 +98,7 @@ fn dirIsEmpty(path: []const u8) bool {
 /// Returns `error.Unsupported` off Windows so callers can keep one code
 /// path and fall through to their own fallback.
 pub fn create(allocator: std.mem.Allocator, target: []const u8, link: []const u8) Error!void {
-    if (builtin.os.tag != .windows) return error.Unsupported;
+    if (builtin.target.os.tag != .windows) return error.Unsupported;
     // A mount point stores an NT path, so a relative or UNC target has no
     // representation here. Say so rather than writing a broken reparse point.
     if (!std.fs.path.isAbsolute(target) or std.mem.startsWith(u8, target, "\\\\")) {
@@ -168,7 +168,7 @@ pub fn create(allocator: std.mem.Allocator, target: []const u8, link: []const u8
     defer allocator.free(win_target);
     std.mem.replaceScalar(u8, win_target, '/', std.fs.path.sep_windows);
 
-    const subst = std.fmt.allocPrint(allocator, "\\??\\{s}", .{win_target}) catch return error.JunctionFailed;
+    const subst = allocator.print("\\??\\{s}", .{win_target}) catch return error.JunctionFailed;
     defer allocator.free(subst);
 
     var subst_w: [std.os.windows.PATH_MAX_WIDE]u16 = undefined;
@@ -187,7 +187,7 @@ pub fn create(allocator: std.mem.Allocator, target: []const u8, link: []const u8
     // common header, so body + paths.
     const header_len = 8;
     const body_len = 8;
-    var buf = [_]u8{0} ** std.os.windows.MAXIMUM_REPARSE_DATA_BUFFER_SIZE;
+    var buf = @as([std.os.windows.MAXIMUM_REPARSE_DATA_BUFFER_SIZE]u8, @splat(0));
     if (header_len + body_len + path_bytes > buf.len) return error.JunctionFailed;
 
     std.mem.writeInt(u32, buf[0..4], IO_REPARSE_TAG_MOUNT_POINT, .little);
@@ -210,7 +210,7 @@ pub fn create(allocator: std.mem.Allocator, target: []const u8, link: []const u8
 }
 
 test "create: junctions link, resolve, read back, and delete without touching the target (#710)" {
-    if (builtin.os.tag != .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag != .windows) return error.SkipZigTest;
     const alloc = std.testing.allocator;
     const io = std.testing.io;
     const cwd = std.Io.Dir.cwd();
@@ -262,7 +262,7 @@ test "create: junctions link, resolve, read back, and delete without touching th
 }
 
 test "create: a relative or UNC target is unsupported, not a broken reparse point (#710)" {
-    if (builtin.os.tag != .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag != .windows) return error.SkipZigTest;
     const alloc = std.testing.allocator;
 
     var tmp = std.testing.tmpDir(.{});
@@ -280,7 +280,7 @@ test "create: a NON-EMPTY existing directory is refused, never converted or dele
     // The cleanup path is a `deleteTree`. If an existing directory could
     // reach it, a failed junction would delete whatever was already there —
     // so a non-empty one must be refused outright, and left intact.
-    if (builtin.os.tag != .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag != .windows) return error.SkipZigTest;
     const alloc = std.testing.allocator;
     const io = std.testing.io;
     const cwd = std.Io.Dir.cwd();
@@ -316,7 +316,7 @@ test "create: an EMPTY existing directory is adopted — the path symLink leaves
     // Zig's `symLink` creates the directory before its privilege check
     // fails, so it leaves an empty one on exactly the path that falls
     // through to a junction. Refusing that would make the fallback useless.
-    if (builtin.os.tag != .windows) return error.SkipZigTest;
+    if (builtin.target.os.tag != .windows) return error.SkipZigTest;
     const alloc = std.testing.allocator;
     const io = std.testing.io;
 

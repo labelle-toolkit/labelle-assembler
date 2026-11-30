@@ -46,12 +46,12 @@ fn generateAndRunWith(locales: []const Locale, harness: []const u8, extra_args: 
 
     for (locales) |l| {
         var path_buf: [64]u8 = undefined;
-        try writeFileIn(tmp.dir, try std.fmt.bufPrint(&path_buf, "game/locales/{s}.jsonc", .{l.tag}), l.body);
+        try writeFileIn(tmp.dir, try std.mem.print(&path_buf, "game/locales/{s}.jsonc", .{l.tag}), l.body);
     }
     try tmp.dir.createDirPath(io, "target");
 
     var rel_buf: [96]u8 = undefined;
-    const rel = try std.fmt.bufPrint(&rel_buf, ".zig-cache/tmp/{s}", .{&tmp.sub_path});
+    const rel = try std.mem.print(&rel_buf, ".zig-cache/tmp/{s}", .{&tmp.sub_path});
     const game = try std.fs.path.join(allocator, &.{ rel, "game" });
     defer allocator.free(game);
     const target = try std.fs.path.join(allocator, &.{ rel, "target" });
@@ -196,7 +196,7 @@ pub const SystemLocale = struct {
             \\
             \\test "an unshipped region in the override is ignored, not a language fallback" {
             \\    // Windows' C runtime has no setenv; comptime-skipped so it never links.
-            \\    if (comptime @import("builtin").os.tag == .windows) return error.SkipZigTest;
+            \\    if (comptime @import("builtin").target.os.tag == .windows) return error.SkipZigTest;
             \\    try std.testing.expectEqual(@as(c_int, 0), setenv("LABELLE_LOCALE", "pt-PT", 1));
             \\    // The override is read on the first lookup.
             \\    try std.testing.expectEqualStrings("en", i18n.activeLocale());

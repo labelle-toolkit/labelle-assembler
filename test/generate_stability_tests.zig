@@ -30,9 +30,9 @@ fn writeFileIn(dir: std.Io.Dir, rel: []const u8, body: []const u8) !void {
 /// the staging rewrite re-anchors) plus one source file.
 fn writePackage(dir: std.Io.Dir, root: []const u8, zon_body: []const u8) !void {
     var buf: [256]u8 = undefined;
-    try writeFileIn(dir, try std.fmt.bufPrint(&buf, "{s}/build.zig.zon", .{root}), zon_body);
-    try writeFileIn(dir, try std.fmt.bufPrint(&buf, "{s}/build.zig", .{root}), "// build\n");
-    try writeFileIn(dir, try std.fmt.bufPrint(&buf, "{s}/src/root.zig", .{root}), "pub const x = 1;\n");
+    try writeFileIn(dir, try std.mem.print(&buf, "{s}/build.zig.zon", .{root}), zon_body);
+    try writeFileIn(dir, try std.mem.print(&buf, "{s}/build.zig", .{root}), "// build\n");
+    try writeFileIn(dir, try std.mem.print(&buf, "{s}/src/root.zig", .{root}), "pub const x = 1;\n");
 }
 
 const plain_zon = ".{ .name = .pkg, .version = \"0.0.0\", .paths = .{\"\"} }\n";
@@ -78,7 +78,7 @@ const Workspace = struct {
     }
 
     fn local(self: *Workspace, rel: []const u8) ![]const u8 {
-        return std.fmt.allocPrint(self.arena.allocator(), "local:{s}", .{try self.abs(rel)});
+        return self.arena.allocator().print("local:{s}", .{try self.abs(rel)});
     }
 
     fn config(self: *Workspace) !generate.ProjectConfig {
@@ -234,7 +234,7 @@ pub const GENERATE_TWICE = struct {
         // The in-tree null v2 backend fixture drives a full generate offline
         // (repo root = the tests' cwd).
         const fixture = try std.Io.Dir.cwd().realPathFileAlloc(io, "backends/null_v2", a);
-        cfg.backend_package = .{ .name = "null_v2", .repo = try std.fmt.allocPrint(a, "local:{s}", .{fixture}) };
+        cfg.backend_package = .{ .name = "null_v2", .repo = try a.print("local:{s}", .{fixture}) };
 
         const out = try ws.abs("out");
         const game = try ws.abs("game");
@@ -274,7 +274,7 @@ pub const MIN_ZIG_VERSION = struct {
         const cfg = try ws.config();
         const zon = try generate.generateBuildZigZon(std.testing.allocator, cfg, null, null, null, .{});
         defer std.testing.allocator.free(zon);
-        const needle = try std.fmt.allocPrint(ws.arena.allocator(), ".minimum_zig_version = \"{s}\",", .{generate.MINIMUM_ZIG_VERSION});
+        const needle = try ws.arena.allocator().print(".minimum_zig_version = \"{s}\",", .{generate.MINIMUM_ZIG_VERSION});
         try std.testing.expect(std.mem.indexOf(u8, zon, needle) != null);
         try std.testing.expect(std.mem.indexOf(u8, zon, "0.15.2") == null);
         // Read from the assembler's own build.zig.zon — never older than the

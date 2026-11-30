@@ -6,15 +6,14 @@
     .version = "0.127.1",
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
-        // Zig 0.17: no zspec RELEASE supports it yet (v0.9.3 still uses the
-        // removed `@typeInfo(...).fields` form). This pins the tip of
-        // upstream's `trello-192-zig-017` branch ("Support Zig 0.17
-        // reflection and test allocator APIs"), which passes zspec's own
-        // suite on 0.17.1. Replace with the tagged release once upstream
-        // merges and tags it.
+        // Zig 0.17: this pin does NOT build there. No zspec release supports
+        // 0.17 yet; the fix is the unmerged apotema/zspec#49 (branch
+        // `trello-192-zig-017`, commit 0ca0234). Until that is released, build
+        // and test with `zig build --fork=<checkout of that branch>`, then
+        // bump this pin to the release.
         .zspec = .{
-            .url = "git+https://github.com/apotema/zspec.git#0ca0234687296710c328be1d776a979cf68f9275",
-            .hash = "zspec-0.9.3-jaKLbbMlBABk11joB9D9xCbJVKzhSIVw5Tuflx78DEYd",
+            .url = "https://github.com/apotema/zspec/archive/v0.9.2.tar.gz",
+            .hash = "zspec-0.9.1-jaKLbXgMBACFwbNjflhbMyP113leoYjboxn-1UOP-FGw",
         },
         // The pure-Zig `.flow.jsonc` parser + Zig-source codegen used by
         // `zig build generate` to emit script files — no imgui/zgui

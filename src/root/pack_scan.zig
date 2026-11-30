@@ -152,7 +152,7 @@ pub fn scanPackScriptsAt(
     scanner.freeNames(allocator, names);
     // The generated `@import` base is the target-relative dir, mirroring
     // `PackScan.import_prefix` (`packs/<name>`) plus `/scripts`.
-    const import_prefix = try std.fmt.allocPrint(allocator, "packs/{s}/scripts", .{pack_name});
+    const import_prefix = try allocator.print("packs/{s}/scripts", .{pack_name});
     defer allocator.free(import_prefix);
     try script_scan.scanPackScriptsDir(pack_scripts_dst, import_prefix, pack_name);
     return true;
@@ -164,7 +164,7 @@ pub fn scanPack(
     target_dir: []const u8,
     pack_name: []const u8,
 ) !main_zig.PackScan {
-    const import_prefix = try std.fmt.allocPrint(allocator, "packs/{s}", .{pack_name});
+    const import_prefix = try allocator.print("packs/{s}", .{pack_name});
     errdefer allocator.free(import_prefix);
     const name_owned = try allocator.dupe(u8, pack_name);
     errdefer allocator.free(name_owned);
@@ -323,7 +323,7 @@ fn rewritePackPrefabRefs(
     defer allocator.free(src_prefabs_dir);
 
     for (prefab_names) |name| {
-        const rel = try std.fmt.allocPrint(allocator, "{s}.jsonc", .{name});
+        const rel = try allocator.print("{s}.jsonc", .{name});
         defer allocator.free(rel);
         const path = try std.fs.path.join(allocator, &.{ prefabs_dir, rel });
         defer allocator.free(path);
@@ -416,7 +416,7 @@ fn rewritePackHookHandlers(
     defer allocator.free(src_hooks_dir);
 
     for (hook_names) |name| {
-        const rel = try std.fmt.allocPrint(allocator, "{s}.zig", .{name});
+        const rel = try allocator.print("{s}.zig", .{name});
         defer allocator.free(rel);
         const path = try std.fs.path.join(allocator, &.{ hooks_dir, rel });
         defer allocator.free(path);

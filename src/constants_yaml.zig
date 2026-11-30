@@ -88,7 +88,7 @@ const Parser = struct {
     };
 
     fn fail(self: *Parser, line: usize, comptime fmt: []const u8, args: anytype) Allocator.Error!ParseResult {
-        return .{ .fail = .{ .line = line, .msg = try std.fmt.allocPrint(self.arena, fmt, args) } };
+        return .{ .fail = .{ .line = line, .msg = try self.arena.print(fmt, args) } };
     }
 
     fn run(self: *Parser) Allocator.Error!ParseResult {
@@ -224,7 +224,7 @@ const Parser = struct {
     fn classify(self: *Parser, text: []const u8, line: usize) Allocator.Error!Classified {
         const failc = struct {
             fn f(arena: Allocator, l: usize, comptime fmt: []const u8, args: anytype) Allocator.Error!Classified {
-                return .{ .err = .{ .line = l, .msg = try std.fmt.allocPrint(arena, fmt, args) } };
+                return .{ .err = .{ .line = l, .msg = try arena.print(fmt, args) } };
             }
         }.f;
 
@@ -433,7 +433,7 @@ fn unescapeDouble(arena: Allocator, s: []const u8, line: usize) Allocator.Error!
                 '"' => '"',
                 // Anything else (\u, \0, \x...) would be silently corrupted by
                 // dropping the slash -- `"é"` became `u00e9`. Loud.
-                else => return .{ .err = .{ .line = line, .msg = try std.fmt.allocPrint(arena, "unsupported escape '\\{c}' -- this subset knows \\n \\t \\r \\\\ \\\". Write the character directly", .{s[i]}) } },
+                else => return .{ .err = .{ .line = line, .msg = try arena.print("unsupported escape '\\{c}' -- this subset knows \\n \\t \\r \\\\ \\\". Write the character directly", .{s[i]}) } },
             };
             try out.append(arena, decoded);
         } else {

@@ -217,7 +217,7 @@ fn isPathResolvedTool(tool: []const u8) bool {
     if (tool.len == 0) return false;
     if (std.mem.indexOfScalar(u8, tool, '{') != null) return false;
     if (std.mem.indexOfScalar(u8, tool, '/') != null) return false;
-    if (builtin.os.tag == .windows and std.mem.indexOfScalar(u8, tool, '\\') != null) return false;
+    if (builtin.target.os.tag == .windows and std.mem.indexOfScalar(u8, tool, '\\') != null) return false;
     return true;
 }
 
@@ -235,13 +235,13 @@ fn toolOnPath(path_value: []const u8, tool: []const u8) bool {
     var buf: [std.fs.max_path_bytes]u8 = undefined;
     while (it.next()) |dir| {
         if (dir.len == 0) continue;
-        if (builtin.os.tag == .windows) {
+        if (builtin.target.os.tag == .windows) {
             for ([_][]const u8{ ".exe", ".cmd", ".bat", "" }) |ext| {
-                const candidate = std.fmt.bufPrint(&buf, "{s}{c}{s}{s}", .{ dir, std.fs.path.sep, tool, ext }) catch continue;
+                const candidate = std.mem.print(&buf, "{s}{c}{s}{s}", .{ dir, std.fs.path.sep, tool, ext }) catch continue;
                 if (cache.dirExists(candidate)) return true;
             }
         } else {
-            const candidate = std.fmt.bufPrint(&buf, "{s}{c}{s}", .{ dir, std.fs.path.sep, tool }) catch continue;
+            const candidate = std.mem.print(&buf, "{s}{c}{s}", .{ dir, std.fs.path.sep, tool }) catch continue;
             if (cache.dirExists(candidate)) return true;
         }
     }

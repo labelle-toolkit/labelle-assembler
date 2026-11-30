@@ -66,7 +66,7 @@ pub const CONTRACTS_PACK_NAME = "contracts";
 /// `packs/<name>/scripts/` form for pack entries).
 pub fn packRelScriptPath(rel_path: []const u8, pack_name: []const u8) []const u8 {
     var buf: [512]u8 = undefined;
-    const prefix = std.fmt.bufPrint(&buf, "packs/{s}/scripts/", .{pack_name}) catch return rel_path;
+    const prefix = std.mem.print(&buf, "packs/{s}/scripts/", .{pack_name}) catch return rel_path;
     if (std.mem.startsWith(u8, rel_path, prefix)) return rel_path[prefix.len..];
     return rel_path;
 }

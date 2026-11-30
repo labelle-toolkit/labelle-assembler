@@ -323,10 +323,10 @@ fn scanFlowDeclsInSource(
     pin_styles_out: *std.ArrayList(PluginPinStyle),
     coercions_out: *std.ArrayList(PluginCoercion),
 ) !void {
-    const src_z = try allocator.dupeZ(u8, src);
+    const src_z = try allocator.dupeSentinel(u8, src, 0);
     defer allocator.free(src_z);
 
-    var ast = try std.zig.Ast.parse(allocator, src_z, .zig);
+    var ast = try std.zig.Ast.parse(allocator, src_z, .{});
     defer ast.deinit(allocator);
 
     const root_decls = ast.rootDecls();

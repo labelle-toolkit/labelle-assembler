@@ -1116,7 +1116,7 @@ test "symlinkToCache: a link that cannot be replaced fails population (#688 revi
     try std.Io.Dir.cwd().createDirPath(config.globalIo(), parent);
     try junction.linkDir(alloc, old_src, slot);
 
-    const parent_z = try alloc.dupeZ(u8, parent);
+    const parent_z = try alloc.dupeSentinel(u8, parent, 0);
     defer alloc.free(parent_z);
     if (std.c.chmod(parent_z, 0o500) != 0) return error.SkipZigTest;
     defer _ = std.c.chmod(parent_z, 0o700);

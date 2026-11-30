@@ -393,7 +393,7 @@ pub fn resolveGuiUrl(allocator: std.mem.Allocator, url: []const u8, ref: []const
     defer allocator.free(packages_dir);
 
     const url_hash = std.hash.Wyhash.hash(0xfa11e11e, url);
-    const hash_str = try std.fmt.allocPrint(allocator, "{x:0>16}", .{url_hash});
+    const hash_str = try allocator.print("{x:0>16}", .{url_hash});
     defer allocator.free(hash_str);
 
     return try std.fs.path.join(allocator, &.{ packages_dir, "gui-url", hash_str, ref });
@@ -498,7 +498,7 @@ pub fn validateCache(allocator: std.mem.Allocator, cfg: config.ProjectConfig) ![
 
     for (framework) |pkg| {
         if (!try isFrameworkCached(allocator, pkg.name, pkg.version)) {
-            try missing.append(allocator, try std.fmt.allocPrint(allocator, "{s} {s}", .{ pkg.name, pkg.version }));
+            try missing.append(allocator, try allocator.print("{s} {s}", .{ pkg.name, pkg.version }));
         }
     }
 
@@ -506,7 +506,7 @@ pub fn validateCache(allocator: std.mem.Allocator, cfg: config.ProjectConfig) ![
     // Use the same assembler release selection as install and dependency linking.
     const asm_ver = config.assemblerPackageVersion(cfg.assembler_version);
     if (!try isAssemblerCached(allocator, asm_ver)) {
-        try missing.append(allocator, try std.fmt.allocPrint(allocator, "assembler {s}", .{asm_ver}));
+        try missing.append(allocator, try allocator.print("assembler {s}", .{asm_ver}));
     }
 
     // External backend package (#386 Phase 6a). A `backend_package` is a
@@ -522,7 +522,7 @@ pub fn validateCache(allocator: std.mem.Allocator, cfg: config.ProjectConfig) ![
     // return null here and stay accounted for by the assembler slot above.
     if (cfg.effectiveBackendPackage()) |bp| {
         if (!try isPluginCached(allocator, bp)) {
-            try missing.append(allocator, try std.fmt.allocPrint(allocator, "backend {s} {s}", .{ bp.name, bp.version }));
+            try missing.append(allocator, try allocator.print("backend {s} {s}", .{ bp.name, bp.version }));
         }
     }
 
@@ -537,14 +537,14 @@ pub fn validateCache(allocator: std.mem.Allocator, cfg: config.ProjectConfig) ![
         const already = cfg.effectiveBackendPackage() != null and
             std.mem.eql(u8, cfg.effectiveBackendPackage().?.name, null_bp.name);
         if (!already and !try isPluginCached(allocator, null_bp)) {
-            try missing.append(allocator, try std.fmt.allocPrint(allocator, "backend {s} {s}", .{ null_bp.name, null_bp.version }));
+            try missing.append(allocator, try allocator.print("backend {s} {s}", .{ null_bp.name, null_bp.version }));
         }
     }
 
     // Plugins
     for (cfg.plugins) |plugin| {
         if (!try isPluginCached(allocator, plugin)) {
-            try missing.append(allocator, try std.fmt.allocPrint(allocator, "plugin {s} {s}", .{ plugin.name, plugin.version }));
+            try missing.append(allocator, try allocator.print("plugin {s} {s}", .{ plugin.name, plugin.version }));
         }
     }
 
@@ -679,7 +679,7 @@ test "resolveProjectRoot: worktree linkfile resolves to main checkout" {
     const wt_abs = try tmp.dir.realPathFileAlloc(std.testing.io, "wt", alloc);
     defer alloc.free(wt_abs);
 
-    const linkfile_contents = try std.fmt.allocPrint(alloc, "gitdir: {s}/.git/worktrees/wt\n", .{main_abs});
+    const linkfile_contents = try alloc.print("gitdir: {s}/.git/worktrees/wt\n", .{main_abs});
     defer alloc.free(linkfile_contents);
     const f = try tmp.dir.createFile(std.testing.io, "wt/.git", .{});
     defer f.close(std.testing.io);
@@ -731,7 +731,7 @@ test "resolveLocalPath: worktree-internal path (no `..` prefix) stays in the wor
     const wt_abs = try tmp.dir.realPathFileAlloc(std.testing.io, "wt", alloc);
     defer alloc.free(wt_abs);
 
-    const linkfile = try std.fmt.allocPrint(alloc, "gitdir: {s}/.git/worktrees/wt\n", .{main_abs});
+    const linkfile = try alloc.print("gitdir: {s}/.git/worktrees/wt\n", .{main_abs});
     defer alloc.free(linkfile);
     const f = try tmp.dir.createFile(std.testing.io, "wt/.git", .{});
     defer f.close(std.testing.io);
@@ -766,7 +766,7 @@ test "resolveLocalPath: escaping path (starts with `..`) anchors at main checkou
     const sibling_abs = try tmp.dir.realPathFileAlloc(std.testing.io, "sibling", alloc);
     defer alloc.free(sibling_abs);
 
-    const linkfile = try std.fmt.allocPrint(alloc, "gitdir: {s}/.git/worktrees/wt\n", .{main_abs});
+    const linkfile = try alloc.print("gitdir: {s}/.git/worktrees/wt\n", .{main_abs});
     defer alloc.free(linkfile);
     const f = try tmp.dir.createFile(std.testing.io, "wt/.git", .{});
     defer f.close(std.testing.io);
@@ -794,7 +794,7 @@ test "anchorLocalPath: missing sibling from a worktree names the main checkout (
     const wt_abs = try tmp.dir.realPathFileAlloc(std.testing.io, "wt", alloc);
     defer alloc.free(wt_abs);
 
-    const linkfile = try std.fmt.allocPrint(alloc, "gitdir: {s}/.git/worktrees/wt\n", .{main_abs});
+    const linkfile = try alloc.print("gitdir: {s}/.git/worktrees/wt\n", .{main_abs});
     defer alloc.free(linkfile);
     const f = try tmp.dir.createFile(std.testing.io, "wt/.git", .{});
     defer f.close(std.testing.io);
@@ -806,7 +806,7 @@ test "anchorLocalPath: missing sibling from a worktree names the main checkout (
     try std.testing.expectEqualStrings(main_abs, anchored.root.?);
     const msg = try local_hint.missingLocalPathMessage(alloc, "../missing", anchored.path, wt_abs, anchored.root);
     defer alloc.free(msg);
-    const main_part = try std.fmt.allocPrint(alloc, "('{s}'), not this worktree ('{s}')", .{ main_abs, wt_abs });
+    const main_part = try alloc.print("('{s}'), not this worktree ('{s}')", .{ main_abs, wt_abs });
     defer alloc.free(main_part);
     try std.testing.expect(std.mem.indexOf(u8, msg, main_part) != null);
     try std.testing.expect(std.mem.indexOf(u8, msg, "pin it with an absolute path") != null);
@@ -836,7 +836,7 @@ test "toMainCheckoutPath: worktree path inside project_dir maps to main checkout
     const wt_libs_foo = try tmp.dir.realPathFileAlloc(std.testing.io, "wt/libs/foo", alloc);
     defer alloc.free(wt_libs_foo);
 
-    const linkfile = try std.fmt.allocPrint(alloc, "gitdir: {s}/.git/worktrees/wt\n", .{main_abs});
+    const linkfile = try alloc.print("gitdir: {s}/.git/worktrees/wt\n", .{main_abs});
     defer alloc.free(linkfile);
     const f = try tmp.dir.createFile(std.testing.io, "wt/.git", .{});
     defer f.close(std.testing.io);
@@ -871,7 +871,7 @@ test "toMainCheckoutPath: path outside project_dir is returned unchanged" {
     const sibling_abs = try tmp.dir.realPathFileAlloc(std.testing.io, "sibling", alloc);
     defer alloc.free(sibling_abs);
 
-    const linkfile = try std.fmt.allocPrint(alloc, "gitdir: {s}/.git/worktrees/wt\n", .{main_abs});
+    const linkfile = try alloc.print("gitdir: {s}/.git/worktrees/wt\n", .{main_abs});
     defer alloc.free(linkfile);
     const f = try tmp.dir.createFile(std.testing.io, "wt/.git", .{});
     defer f.close(std.testing.io);
@@ -1029,7 +1029,7 @@ test "resolveProjectRoot: submodule .git linkfile returns project_dir unchanged"
     const sub_abs = try tmp.dir.realPathFileAlloc(std.testing.io, "super/sub", alloc);
     defer alloc.free(sub_abs);
 
-    const linkfile = try std.fmt.allocPrint(alloc, "gitdir: {s}/.git/modules/sub\n", .{super_abs});
+    const linkfile = try alloc.print("gitdir: {s}/.git/modules/sub\n", .{super_abs});
     defer alloc.free(linkfile);
     const f = try tmp.dir.createFile(std.testing.io, "super/sub/.git", .{});
     defer f.close(std.testing.io);
@@ -1084,8 +1084,7 @@ test "resolveProjectRoot: linkfile with extra keys (commondir) parses first line
     const wt_abs = try tmp.dir.realPathFileAlloc(std.testing.io, "wt", alloc);
     defer alloc.free(wt_abs);
 
-    const linkfile = try std.fmt.allocPrint(
-        alloc,
+    const linkfile = try alloc.print(
         "gitdir: {s}/.git/worktrees/wt\ncommondir: {s}/.git\n",
         .{ main_abs, main_abs },
     );

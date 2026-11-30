@@ -408,7 +408,7 @@ test "stage: an Android material needs essl AND spv at generate time; wasm essl-
             defer tmp.cleanup();
             try tmp.dir.createDirPath(tio, "game/materials/room_lamp");
             try tmp.dir.createDirPath(tio, "out");
-            const json = try std.fmt.allocPrint(std.testing.allocator, "{{\"version\":1,\"fragment\":\"lamp.sc\",\"targets\":{s}}}", .{targets});
+            const json = try std.testing.allocator.print("{{\"version\":1,\"fragment\":\"lamp.sc\",\"targets\":{s}}}", .{targets});
             defer std.testing.allocator.free(json);
             try tmp.dir.writeFile(tio, .{ .sub_path = "game/materials/room_lamp/material.json", .data = json });
             try tmp.dir.writeFile(tio, .{ .sub_path = "game/materials/room_lamp/lamp.sc", .data = "void main() {}\n" });

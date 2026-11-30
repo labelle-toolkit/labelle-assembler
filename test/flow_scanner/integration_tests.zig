@@ -93,7 +93,6 @@ fn setupFixture(allocator: std.mem.Allocator, tmp: *std.testing.TmpDir) !struct 
     return .{ .game_dir = game_dir, .target_dir = target_dir };
 }
 
-
 // ── Shared between section-split files (was inline between sections in the original) ──
 
 // Minimal stub template wired with just the {{all_scripts_block}}
@@ -133,7 +132,6 @@ const tiny_lifecycle_events =
     \\pub fn main() !void {}
     \\
 ;
-
 
 // ── RFC-PLUGIN-EVENTS phase 4 (labelle-assembler#175) ───────────────────
 //
@@ -182,8 +180,6 @@ const oncall_subgraph_flow_body =
     \\
 ;
 
-
-
 // ── RFC-PLUGIN-EVENTS phase 4: `GameHooks` receiver-tuple wiring ────
 //
 // Verifies the assembler threads flow handler structs through both
@@ -212,8 +208,6 @@ const tiny_lifecycle_hooks =
     \\// trailing — body is the embedded `lifecycle_marker.main`.
     \\
 ;
-
-
 
 // ── RFC-FLOW-VOCABULARY phase 2 (labelle-assembler#177) ─────────────────
 //
@@ -353,9 +347,9 @@ pub const AllScriptsIntegration = struct {
 
         // The emitted block must still parse as valid Zig — the nested
         // import line is the only moving part versus the flat case.
-        const sentinel_src = try allocator.dupeZ(u8, main_zig);
+        const sentinel_src = try allocator.dupeSentinel(u8, main_zig, 0);
         defer allocator.free(sentinel_src);
-        var ast = try std.zig.Ast.parse(allocator, sentinel_src, .zig);
+        var ast = try std.zig.Ast.parse(allocator, sentinel_src, .{});
         defer ast.deinit(allocator);
         try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
     }
@@ -365,7 +359,8 @@ pub const GameModuleBinding = struct {
     test "generateBuildZig declares a game_mod from a local game.zig and wires it into the exe imports" {
         const allocator = std.testing.allocator;
 
-        const cfg: generator.ProjectConfig = .{ .y_axis = .up,
+        const cfg: generator.ProjectConfig = .{
+            .y_axis = .up,
             .name = "test-game",
             // Post-#386 every built-in backend resolves to an EXTERNAL provider,
             // so repoint generation at the retained in-tree sokol fixture

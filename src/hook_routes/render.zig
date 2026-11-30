@@ -49,7 +49,7 @@ pub fn writeJson(w: *std.Io.Writer, report: model.Report) !void {
 /// without saying so is how an incidental order comes to be relied upon.
 pub fn writeText(w: *std.Io.Writer, report: model.Report, filter: Filter) !void {
     try w.print("Hook routes for `{s}` (assembler {s})\n", .{ report.project, report.assembler_version });
-    try w.writeAll("=" ** 70);
+    try w.writeAll(&@as([70]u8, @splat('=')));
     try w.writeAll("\n\n");
 
     try writeOrderSection(w, report, filter);
@@ -102,7 +102,7 @@ fn writeOrderSection(w: *std.Io.Writer, report: model.Report, filter: Filter) !v
         if (!receiverPasses(r, report, filter)) continue;
         shown += 1;
         var rank_buf: [16]u8 = undefined;
-        const rank_str = try std.fmt.bufPrint(&rank_buf, "{d}", .{r.rank});
+        const rank_str = try std.mem.print(&rank_buf, "{d}", .{r.rank});
         try w.print("  [{d}] rank {s: >5} {s} {s}\n", .{
             r.order,
             rank_str,
@@ -159,24 +159,21 @@ fn writeEventSection(w: *std.Io.Writer, report: model.Report, filter: Filter) !v
     }
     if (filtered) return;
 
-    try writeInertGroup(w, report, .elided,
-        "ELIDED — declared, then dropped for want of a consumer",
+    try writeInertGroup(w, report, .elided, "ELIDED — declared, then dropped for want of a consumer",
         \\    Not errors. Each was declared by the engine or a plugin, nothing in this
         \\    project handles it, so the variant is not emitted into GameEvents
         \\    (labelle-assembler#630). Add a handler, or name it under
         \\    `.plugin_events`, to keep one.
         \\
     );
-    try writeInertGroup(w, report, .force_kept,
-        "FORCE-KEPT — retained because the provider emits the tag",
+    try writeInertGroup(w, report, .force_kept, "FORCE-KEPT — retained because the provider emits the tag",
         \\    The providing plugin emits these with a raw union literal, so the variant
         \\    survives whether or not anything consumes it — eliding one would break the
         \\    provider's own compile (labelle-assembler#630). This says nothing about
         \\    consumers; a force-kept event may well have listeners.
         \\
     );
-    try writeInertGroup(w, report, null,
-        "AVAILABLE — in the dispatcher, with no listener and no known emit site",
+    try writeInertGroup(w, report, null, "AVAILABLE — in the dispatcher, with no listener and no known emit site",
         \\    Subscribe by declaring `pub fn <tag>(self: *Hooks, ev: <Payload>) void`
         \\    on a hook receiver. Engine lifecycle rows are dispatched by the engine
         \\    itself, so they never show a game-side emit site.
@@ -347,10 +344,8 @@ fn writeNotesSection(w: *std.Io.Writer, report: model.Report, filter: Filter) !v
                 u.receiver,
                 u.handler,
                 switch (u.reason) {
-                    .unknown_event =>
-                        "no event carries this tag. `MergeHooks` rejects this at compile time, so the generated game will not build.",
-                    .engine_payload_unresolved =>
-                        "could not be checked: the engine's HookPayload variant list was not readable, so a valid lifecycle handler looks the same as a typo here.",
+                    .unknown_event => "no event carries this tag. `MergeHooks` rejects this at compile time, so the generated game will not build.",
+                    .engine_payload_unresolved => "could not be checked: the engine's HookPayload variant list was not readable, so a valid lifecycle handler looks the same as a typo here.",
                 },
             });
         }

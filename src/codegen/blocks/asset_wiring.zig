@@ -70,7 +70,7 @@ pub fn writeImageBackendWiring(w: anytype, indent: []const u8) !void {
     // two spaces disjoint by construction. The base is far above any
     // plausible pool id (bgfx caps at 512 slots) and far below u32 max.
     try w.print("{s}    const CATALOG_ID_BASE: u32 = 1 << 24;\n", .{indent});
-    try w.print("{s}    var slots: [MAX_IMAGE_ASSETS]?BackendGfx.Texture = [_]?BackendGfx.Texture{{null}} ** MAX_IMAGE_ASSETS;\n", .{indent});
+    try w.print("{s}    var slots: [MAX_IMAGE_ASSETS]?BackendGfx.Texture = @splat(null);\n", .{indent});
     // Renderer pointer for `registerCatalogTexture` — set after
     // `g` is initialized in main(). Without this the renderer's
     // sprite draw path falls back to treating the slot handle as a
@@ -178,7 +178,7 @@ pub fn writeImageBackendWiring(w: anytype, indent: []const u8) !void {
     try w.print("{s}                if (comptime @hasDecl(Renderer, \"unloadTexture\")) {{\n", .{indent});
     try w.print("{s}                    if (renderer_ref) |r| {{\n", .{indent});
     try w.print("{s}                        const Param = @typeInfo(@TypeOf(Renderer.unloadTexture)).@\"fn\".params[1].type.?;\n", .{indent});
-    try w.print("{s}                        const typed: Param = if (comptime @typeInfo(Param) == .@\"enum\") @enumFromInt(texture) else @intCast(texture);\n", .{indent});
+    try w.print("{s}                        const typed: Param = if (comptime @typeInfo(Param) == .@\"enum\") @fromBackingInt(texture) else @intCast(texture);\n", .{indent});
     try w.print("{s}                        r.unloadTexture(typed);\n", .{indent});
     try w.print("{s}                        break :routed;\n", .{indent});
     try w.print("{s}                    }}\n", .{indent});
@@ -239,7 +239,7 @@ pub fn writeAudioBackendWiring(w: anytype, indent: []const u8) !void {
     try w.print("{s}// (and any auxiliary handles the backend allocates per sound).\n", .{indent});
     try w.print("{s}const AudioBackendAdapter = struct {{\n", .{indent});
     try w.print("{s}    const MAX_AUDIO_ASSETS = 1024;\n", .{indent});
-    try w.print("{s}    var slots: [MAX_AUDIO_ASSETS]?BackendAudio.Sound = [_]?BackendAudio.Sound{{null}} ** MAX_AUDIO_ASSETS;\n", .{indent});
+    try w.print("{s}    var slots: [MAX_AUDIO_ASSETS]?BackendAudio.Sound = @splat(null);\n", .{indent});
     try w.print("{s}\n", .{indent});
     try w.print("{s}    fn decode(\n", .{indent});
     try w.print("{s}        file_type: [:0]const u8,\n", .{indent});
@@ -394,7 +394,7 @@ pub fn writeFontBackendWiring(w: anytype, indent: []const u8) !void {
     try w.print("{s}// compile against every backend.\n", .{indent});
     try w.print("{s}const FontBackendAdapter = struct {{\n", .{indent});
     try w.print("{s}    const MAX_FONT_ASSETS = 1024;\n", .{indent});
-    try w.print("{s}    var slots: [MAX_FONT_ASSETS]?BackendGfx.FontAtlas = [_]?BackendGfx.FontAtlas{{null}} ** MAX_FONT_ASSETS;\n", .{indent});
+    try w.print("{s}    var slots: [MAX_FONT_ASSETS]?BackendGfx.FontAtlas = @splat(null);\n", .{indent});
     // ── Catalog font registry seam (labelle-bgfx#85) ───────────────────
     //
     // The font counterpart of the image arm's `registerCatalogTexture`

@@ -92,7 +92,7 @@ pub fn parseStructDir(
         var pascal_buf: [128]u8 = undefined;
         const decl_name = idents.pathToPascal(name, &pascal_buf);
 
-        const rel = try std.fmt.allocPrint(aa, "{s}.zig", .{name});
+        const rel = try aa.print("{s}.zig", .{name});
         const path = try std.fs.path.join(aa, &.{ game_dir, folder, rel });
 
         const src = std.Io.Dir.cwd().readFileAlloc(io, path, aa, .limited(2 * 1024 * 1024)) catch |err| switch (err) {
@@ -135,8 +135,8 @@ fn nameOnlyDecl(aa: std.mem.Allocator, name: []const u8) !StructDecl {
 /// { ... }` declarations, pulling each struct's flat field list (name +
 /// type source text) and — if present — its `save` policy.
 pub fn parseStructFile(aa: std.mem.Allocator, src: []const u8) ![]const StructDecl {
-    const src_z = try aa.dupeZ(u8, src);
-    var ast = try std.zig.Ast.parse(aa, src_z, .zig);
+    const src_z = try aa.dupeSentinel(u8, src, 0);
+    var ast = try std.zig.Ast.parse(aa, src_z, .{});
     defer ast.deinit(aa);
 
     var decls: std.ArrayList(StructDecl) = .empty;

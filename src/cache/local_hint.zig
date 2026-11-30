@@ -45,10 +45,9 @@ pub fn missingLocalPathMessage(
     project_root: ?[]const u8,
 ) ![]u8 {
     if (!anchoredFromWorktree(written, project_dir, project_root)) {
-        return std.fmt.allocPrint(allocator, "labelle: local path '{s}' does not exist", .{resolved});
+        return allocator.print("labelle: local path '{s}' does not exist", .{resolved});
     }
-    return std.fmt.allocPrint(
-        allocator,
+    return allocator.print(
         "labelle: local path '{s}' does not exist.\n" ++
             "         The pin '{s}' starts with '..', so it resolves from the main checkout\n" ++
             "         ('{s}'), not this worktree ('{s}').\n" ++

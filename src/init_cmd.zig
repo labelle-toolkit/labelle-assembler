@@ -17,6 +17,7 @@
 //! `.jsonc` scenes).
 
 const std = @import("std");
+const zon_owned = @import("zon_owned.zig");
 const gen = @import("root.zig");
 const config = @import("config.zig");
 const escapeZonString = @import("zon_escape.zig").escapeZonString;
@@ -239,7 +240,7 @@ pub fn checkBackendName(name: []const u8) error{UnknownBackend}!config.Backend {
 pub fn unknownBackendDiagnostic(name: []const u8, buf: []u8) []const u8 {
     var w: std.Io.Writer = .fixed(buf);
     w.print("unknown --backend '{s}'; valid backends: ", .{name}) catch return "unknown --backend (diagnostic too long to render)";
-    inline for (std.meta.fieldNames(config.Backend), 0..) |tag, i| {
+    inline for (@typeInfo(config.Backend).@"enum".field_names, 0..) |tag, i| {
         w.print("{s}{s}", .{ if (i == 0) "" else ", ", tag }) catch return "unknown --backend (diagnostic too long to render)";
     }
     return w.buffered();
@@ -529,11 +530,11 @@ test "scaffold pins real fetchable framework versions — #159 regression" {
     // rather than a bogus ref like `vdev`. Asserting the full semver shape
     // (not merely "starts with a digit") stops a stale non-semver default
     // from slipping through.
-    const src = try alloc.dupeZ(u8, labelle);
+    const src = try alloc.dupeSentinel(u8, labelle, 0);
     defer alloc.free(src);
     var arena = std.heap.ArenaAllocator.init(alloc);
     defer arena.deinit();
-    const cfg = try std.zon.parse.fromSliceAlloc(config.ProjectConfig, arena.allocator(), src, null, .{});
+    const cfg = try zon_owned.fromSliceAlloc(config.ProjectConfig, arena.allocator(), src, null, .{});
     try std.testing.expect(config.isSemverVersion(cfg.core_version));
     try std.testing.expect(config.isSemverVersion(cfg.engine_version));
     try std.testing.expect(config.isSemverVersion(cfg.gfx_version));
@@ -620,13 +621,13 @@ test "scaffold writes a parseable project.labelle for a name with a quote" {
     try std.testing.expect(std.mem.indexOf(u8, labelle, "1.0\\\"0") != null);
 
     // ...and the file must still parse as ZON.
-    const src = try alloc.dupeZ(u8, labelle);
+    const src = try alloc.dupeSentinel(u8, labelle, 0);
     defer alloc.free(src);
     // Parse into an arena: ProjectConfig carries comptime-default slice
-    // fields (e.g. `.layers`) that std.zon.parse.free would choke on.
+    // fields (e.g. `.layers`) that zon_owned.free would choke on.
     var arena = std.heap.ArenaAllocator.init(alloc);
     defer arena.deinit();
-    const cfg = try std.zon.parse.fromSliceAlloc(config.ProjectConfig, arena.allocator(), src, null, .{});
+    const cfg = try zon_owned.fromSliceAlloc(config.ProjectConfig, arena.allocator(), src, null, .{});
     try std.testing.expectEqualStrings("ev\"il\\game", cfg.name);
     try std.testing.expectEqualStrings("1.0\"0", cfg.core_version);
 }
@@ -717,7 +718,7 @@ test "scaffold with the default options writes `.backend = .bgfx` (golden)" {
     // build's pins so a release stamp does not break it; everything else is
     // byte-exact. Desktop + bgfx: no provider (web/android), no
     // `.backend_package` — the tag resolves through `builtinProvider`.
-    const expected = try std.fmt.allocPrint(alloc,
+    const expected = try alloc.print(
         \\.{{
         \\    .name = "init-default",
         \\    .title = "init-default",
@@ -751,11 +752,11 @@ test "scaffold with the default options writes `.backend = .bgfx` (golden)" {
 
     // And it parses back to the bgfx tag, which resolves to the builtin
     // bgfx provider package (the mechanism the generator uses).
-    const src = try alloc.dupeZ(u8, labelle);
+    const src = try alloc.dupeSentinel(u8, labelle, 0);
     defer alloc.free(src);
     var arena = std.heap.ArenaAllocator.init(alloc);
     defer arena.deinit();
-    const cfg = try std.zon.parse.fromSliceAlloc(config.ProjectConfig, arena.allocator(), src, null, .{});
+    const cfg = try zon_owned.fromSliceAlloc(config.ProjectConfig, arena.allocator(), src, null, .{});
     try std.testing.expectEqual(config.Backend.bgfx, cfg.backend.?);
     try std.testing.expect(cfg.backend_package == null);
     try std.testing.expectEqualStrings("bgfx", cfg.backendName());
@@ -780,11 +781,11 @@ test "scaffold with --backend=raylib writes `.backend = .raylib`" {
     const labelle = try tmp.dir.readFileAlloc(io, "init-raylib/project.labelle", alloc, .limited(4096));
     defer alloc.free(labelle);
 
-    const src = try alloc.dupeZ(u8, labelle);
+    const src = try alloc.dupeSentinel(u8, labelle, 0);
     defer alloc.free(src);
     var arena = std.heap.ArenaAllocator.init(alloc);
     defer arena.deinit();
-    const cfg = try std.zon.parse.fromSliceAlloc(config.ProjectConfig, arena.allocator(), src, null, .{});
+    const cfg = try zon_owned.fromSliceAlloc(config.ProjectConfig, arena.allocator(), src, null, .{});
     try std.testing.expectEqual(config.Backend.raylib, cfg.backend.?);
     try std.testing.expect(std.mem.indexOf(u8, labelle, ".backend = .raylib,") != null);
 }

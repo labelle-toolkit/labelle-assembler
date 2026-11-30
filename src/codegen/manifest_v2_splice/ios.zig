@@ -210,8 +210,7 @@ test "artifactIdent: ios decl + link sites sanitize a free-form name consistentl
         var decl: std.Io.Writer.Allocating = .init(testing.allocator);
         defer decl.deinit();
         try renderIosBackendDepV2(testing.allocator, m, cfg, &decl.writer);
-        const decl_line = try std.fmt.allocPrint(
-            testing.allocator,
+        const decl_line = try testing.allocator.print(
             "    const {s} = backend_dep.artifact(\"{s}\");\n",
             .{ c.ident, c.raw },
         );
@@ -222,8 +221,7 @@ test "artifactIdent: ios decl + link sites sanitize a free-form name consistentl
         var link: std.Io.Writer.Allocating = .init(testing.allocator);
         defer link.deinit();
         try renderIosLinkV2(m, &link.writer);
-        const link_line = try std.fmt.allocPrint(
-            testing.allocator,
+        const link_line = try testing.allocator.print(
             "    exe.root_module.linkLibrary({s});\n",
             .{c.ident},
         );

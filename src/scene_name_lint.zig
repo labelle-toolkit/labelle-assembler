@@ -486,7 +486,7 @@ pub fn lintSource(
 
         const loc = locOf(src, ref.offset);
         const suggestion = if (candidates.items.len == 1)
-            try std.fmt.allocPrint(arena, "'{s}'", .{candidates.items[0]})
+            try arena.print("'{s}'", .{candidates.items[0]})
         else blk: {
             var aw: std.Io.Writer.Allocating = .init(arena);
             const w = &aw.writer;
@@ -497,8 +497,7 @@ pub fn lintSource(
             }
             break :blk aw.written();
         };
-        const msg = try std.fmt.allocPrint(
-            arena,
+        const msg = try arena.print(
             "scene references component '{s}' by its bare name, but '{s}' is a pack component registered only under its namespaced key; a bare pack-component name silently no-ops as an unknown component (RFC #596). Did you mean {s}?",
             .{ ref.name, ref.name, suggestion },
         );

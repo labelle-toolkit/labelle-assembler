@@ -112,12 +112,12 @@ pub fn scanAndEmit(
             try discovery.scriptModuleLabel(arena_alloc, fn_.module_import_path)
         else
             fn_.module_import_path;
-        const dotted = try std.fmt.allocPrint(arena_alloc, "{s}.{s}", .{ module_label, fn_.node_name });
+        const dotted = try arena_alloc.print("{s}.{s}", .{ module_label, fn_.node_name });
         // Qualified decl name — bit-identical to what
         // `writePluginFlowNodesBlock` emits (`<module_sanitized>__<node>`)
         // so flow-codegen's `game_mod.PluginFlowNodes.<qualified>.impl`
         // call site resolves.
-        const qualified = try std.fmt.allocPrint(arena_alloc, "{s}__{s}", .{ fn_.module_sanitized, fn_.node_name });
+        const qualified = try arena_alloc.print("{s}__{s}", .{ fn_.module_sanitized, fn_.node_name });
         try registry.add(dotted, .{ .qualified = qualified, .is_void = fn_.is_void });
     }
 
@@ -291,8 +291,8 @@ pub fn scanAndEmit(
         // lives on the scratch allocator).
         const rel_stem_owned = try arena_alloc.dupe(u8, rel_stem);
         const name_owned = try arena_alloc.dupe(u8, display_name);
-        const out_rel_zig = try std.fmt.allocPrint(arena_alloc, "{s}.zig", .{rel_stem_owned});
-        const rel_path = try std.fmt.allocPrint(arena_alloc, "flows/{s}", .{out_rel_zig});
+        const out_rel_zig = try arena_alloc.print("{s}.zig", .{rel_stem_owned});
+        const rel_path = try arena_alloc.print("flows/{s}", .{out_rel_zig});
 
         const dst_path = try std.fs.path.join(allocator, &.{ dst_flows, out_rel_zig });
         defer allocator.free(dst_path);
@@ -454,7 +454,7 @@ pub fn pruneStaleSidecars(allocator: std.mem.Allocator, game_dir: []const u8) !v
         // (allocation-free) rather than materialising the name.
         const stem = rel_zig[0 .. rel_zig.len - ".zig".len];
         var source_buf: [std.fs.max_path_bytes]u8 = undefined;
-        const expected_source = std.fmt.bufPrint(&source_buf, "{s}{s}", .{ stem, flow_ext }) catch {
+        const expected_source = std.mem.print(&source_buf, "{s}{s}", .{ stem, flow_ext }) catch {
             // A path longer than max_path_bytes can't exist on disk to
             // pair against anyway; treat as its own edge and skip.
             continue;

@@ -318,7 +318,7 @@ fn archiveFetch(allocator: std.mem.Allocator, repo: []const u8, ref: []const u8,
     const hostpath = try repoHostPath(allocator, repo);
     defer allocator.free(hostpath);
 
-    const url = try std.fmt.allocPrint(allocator, "https://{s}/archive/{s}.tar.gz", .{ hostpath, ref });
+    const url = try allocator.print("https://{s}/archive/{s}.tar.gz", .{ hostpath, ref });
     defer allocator.free(url);
 
     const slug = try slugify(allocator, ref);
@@ -401,7 +401,7 @@ pub fn extractTarGz(allocator: std.mem.Allocator, archive: []const u8, target: [
     defer if (tar_exe) |t| allocator.free(t);
 
     var argv_buf: [6][]const u8 = undefined;
-    if (builtin.os.tag == .windows) {
+    if (builtin.target.os.tag == .windows) {
         const environ = config.globalEnviron();
         const sysroot = environ.getAlloc(allocator, "SystemRoot") catch
             try allocator.dupe(u8, "C:\\Windows");

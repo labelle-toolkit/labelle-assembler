@@ -95,7 +95,8 @@ pub const PREVIEW_MODE = struct {
     }
     test "loop backend emits argv parse + Preview lifecycle + heartbeat — original" {
         if (true) return error.SkipZigTest;
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -145,9 +146,9 @@ pub const PREVIEW_MODE = struct {
         try std.testing.expect(poll_idx.? < tick_idx.?);
 
         // Generated source must still be parseable.
-        const dup = try std.testing.allocator.dupeZ(u8, main_zig);
+        const dup = try std.testing.allocator.dupeSentinel(u8, main_zig, 0);
         defer std.testing.allocator.free(dup);
-        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .zig);
+        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .{});
         defer ast.deinit(std.testing.allocator);
         try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
     }
@@ -158,7 +159,8 @@ pub const PREVIEW_MODE = struct {
     }
     test "sokol callback backend emits module-level Preview + init/frame/cleanup wiring — original" {
         if (true) return error.SkipZigTest;
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .sokol,
             .ecs = .mock,
@@ -205,9 +207,9 @@ pub const PREVIEW_MODE = struct {
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "_p.deinit()") == null);
 
         // AST parses cleanly.
-        const dup = try std.testing.allocator.dupeZ(u8, main_zig);
+        const dup = try std.testing.allocator.dupeSentinel(u8, main_zig, 0);
         defer std.testing.allocator.free(dup);
-        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .zig);
+        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .{});
         defer ast.deinit(std.testing.allocator);
         try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
     }
@@ -254,7 +256,8 @@ pub const PREVIEW_MODE = struct {
         // link or compile against the wrong driver. The conditional on
         // `cfg.backend == .raylib` in `main_zig.zig` is what keeps the
         // readback block out of sdl/bgfx/wgpu — this asserts that.
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .sdl,
             .ecs = .mock,
@@ -287,7 +290,8 @@ pub const PREVIEW_MODE = struct {
         // gate was tightened to `== .raylib and !cfg.isExternal()`. The
         // control plane (hello/heartbeat/bye) must still be wired, exactly like
         // the sdl/bgfx/wgpu non-readback loop backends above.
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             // backend left at the .raylib default on purpose; the package makes it external.
             .backend_package = .{ .name = "nullfixture", .repo = "local:../nullfixture" },
@@ -348,7 +352,8 @@ pub const PREVIEW_MODE = struct {
     test "sokol desktop emits PBO readback + publishFrame between flushScene and endFrame" {
         h.setSokolLifecycle();
         defer h.clearLifecycleOverrides();
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .sokol,
             .ecs = .mock,
@@ -356,13 +361,13 @@ pub const PREVIEW_MODE = struct {
         defer std.testing.allocator.free(main_zig);
 
         // Comptime gating — the entire GL path hides behind
-        // `_sokol_preview_gl_enabled`, a `builtin.os.tag` switch that
+        // `_sokol_preview_gl_enabled`, a `builtin.target.os.tag` switch that
         // returns true on Linux (default sokol GLCORE / Android GLES3)
         // and false on Darwin (Metal) / Windows (D3D11) / iOS (Metal).
         // Slice 1 only handles the GL paths; Metal + D3D11 are deferred
         // to slices 2 and 3 (#122 follow-ups).
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "_sokol_preview_gl_enabled") != null);
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "@import(\"builtin\").os.tag") != null);
+        try std.testing.expect(std.mem.indexOf(u8, main_zig, "@import(\"builtin\").target.os.tag") != null);
 
         // GL extern decls live inside a struct-namespace gated on the
         // flag — the `else struct {}` branch has no symbols, so a
@@ -423,9 +428,9 @@ pub const PREVIEW_MODE = struct {
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "_preview_allocator = allocator;") != null);
 
         // Generated source must still parse as valid Zig.
-        const dup = try std.testing.allocator.dupeZ(u8, main_zig);
+        const dup = try std.testing.allocator.dupeSentinel(u8, main_zig, 0);
         defer std.testing.allocator.free(dup);
-        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .zig);
+        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .{});
         defer ast.deinit(std.testing.allocator);
         try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
     }
@@ -445,7 +450,8 @@ pub const PREVIEW_MODE = struct {
         // inline PBO template emitted here.
         h.setSokolLifecycle();
         defer h.clearLifecycleOverrides();
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .sokol,
             .ecs = .mock,
@@ -491,9 +497,9 @@ pub const PREVIEW_MODE = struct {
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "glReadPixels") != null);
 
         // Generated source must still parse as valid Zig.
-        const dup = try std.testing.allocator.dupeZ(u8, main_zig);
+        const dup = try std.testing.allocator.dupeSentinel(u8, main_zig, 0);
         defer std.testing.allocator.free(dup);
-        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .zig);
+        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .{});
         defer ast.deinit(std.testing.allocator);
         try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
     }
@@ -505,7 +511,8 @@ pub const PREVIEW_MODE = struct {
         // template just calls these around `g.render()`.
         h.setSokolLifecycle();
         defer h.clearLifecycleOverrides();
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .sokol,
             .ecs = .mock,
@@ -534,9 +541,9 @@ pub const PREVIEW_MODE = struct {
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "_preview_mtl_write_slot = _write_slot") == null);
 
         // Generated source must still parse as valid Zig.
-        const dup = try std.testing.allocator.dupeZ(u8, main_zig);
+        const dup = try std.testing.allocator.dupeSentinel(u8, main_zig, 0);
         defer std.testing.allocator.free(dup);
-        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .zig);
+        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .{});
         defer ast.deinit(std.testing.allocator);
         try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
     }
@@ -554,7 +561,8 @@ pub const PREVIEW_MODE = struct {
         // The sokol path is covered separately by the dedicated sokol
         // tests above.
         for ([_]generate.Backend{.sdl}) |backend| {
-            const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+            const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+                .y_axis = .up,
                 .name = "test-game",
                 .backend = backend,
                 .ecs = .mock,
@@ -574,12 +582,13 @@ pub const PREVIEW_MODE = struct {
         // labelle-assembler#126 (slice 2 of #122): Windows sokol-on-D3D11
         // can't share the GL PBO path (no `glReadPixels`), so the
         // generated source emits a parallel block keyed on
-        // `_sokol_preview_d3d11_enabled` (`builtin.os.tag == .windows`).
+        // `_sokol_preview_d3d11_enabled` (`builtin.target.os.tag == .windows`).
         // Both blocks ship side by side; their gates are mutually
         // exclusive so only one runs per target.
         h.setSokolLifecycle();
         defer h.clearLifecycleOverrides();
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .sokol,
             .ecs = .mock,
@@ -588,7 +597,7 @@ pub const PREVIEW_MODE = struct {
 
         // Comptime gate.
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "_sokol_preview_d3d11_enabled") != null);
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "@import(\"builtin\").os.tag == .windows") != null);
+        try std.testing.expect(std.mem.indexOf(u8, main_zig, "@import(\"builtin\").target.os.tag == .windows") != null);
 
         // Struct-namespace pattern matching the GL block — the
         // `else struct {}` branch keeps D3D11 entry points off the
@@ -689,9 +698,9 @@ pub const PREVIEW_MODE = struct {
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "glReadPixels") != null);
 
         // Generated source must still parse as valid Zig.
-        const dup = try std.testing.allocator.dupeZ(u8, main_zig);
+        const dup = try std.testing.allocator.dupeSentinel(u8, main_zig, 0);
         defer std.testing.allocator.free(dup);
-        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .zig);
+        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .{});
         defer ast.deinit(std.testing.allocator);
         try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
     }
@@ -702,7 +711,8 @@ pub const PREVIEW_MODE = struct {
         // pixel publish (their tickets are separate slices). And
         // wasm-raylib (callback branch but `cfg.backend != .sokol`)
         // also must stay unchanged. This guards both.
-        const main_zig_sdl = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig_sdl = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .sdl,
             .ecs = .mock,
@@ -751,7 +761,8 @@ pub const PREVIEW_MODE = struct {
     test "sokol callback emits window.hideWindow inside preview-connect arm (#137)" {
         h.setSokolLifecycle();
         defer h.clearLifecycleOverrides();
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .sokol,
             .ecs = .mock,
@@ -793,9 +804,9 @@ pub const PREVIEW_MODE = struct {
         try std.testing.expect(hide_idx - hello_idx < 2048);
 
         // Generated source must still parse.
-        const dup = try std.testing.allocator.dupeZ(u8, main_zig);
+        const dup = try std.testing.allocator.dupeSentinel(u8, main_zig, 0);
         defer std.testing.allocator.free(dup);
-        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .zig);
+        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .{});
         defer ast.deinit(std.testing.allocator);
         try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
     }
@@ -827,7 +838,7 @@ pub const PREVIEW_MODE = struct {
             var lifecycle: ?[]const u8 = null;
             const prefixes = [_][]const u8{ "", "../", "../../" };
             for (prefixes) |p| {
-                const path = try std.fmt.allocPrint(std.testing.allocator, "{s}{s}", .{ p, case.template });
+                const path = try std.testing.allocator.print("{s}{s}", .{ p, case.template });
                 defer std.testing.allocator.free(path);
                 lifecycle = std.Io.Dir.cwd().readFileAlloc(io, path, std.testing.allocator, .limited(64 * 1024)) catch continue;
                 break;
@@ -838,7 +849,8 @@ pub const PREVIEW_MODE = struct {
             };
             defer std.testing.allocator.free(tmpl);
 
-            const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+            const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+                .y_axis = .up,
                 .name = "test-game",
                 .backend = case.backend,
                 .ecs = .mock,
@@ -867,7 +879,8 @@ pub const PREVIEW_MODE = struct {
         // doesn't exist on the raylib backend's window module. Any
         // leak of the symbol into a non-sokol template would be a
         // hard link error.
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,

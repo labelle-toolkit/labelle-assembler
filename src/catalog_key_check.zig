@@ -345,7 +345,7 @@ pub fn suggest(
 /// `register...FromMemory("<key>", ...)` shims. Any other `register...`
 /// (scenes, hooks, ...) does not populate the catalog.
 pub fn scanZigKeys(arena: std.mem.Allocator, src: []const u8) error{OutOfMemory}!ZigKeys {
-    const src_z = try arena.dupeZ(u8, src);
+    const src_z = try arena.dupeSentinel(u8, src, 0);
     var catalog: std.ArrayList(Literal) = .empty;
     var registered: std.ArrayList([]const u8) = .empty;
 
@@ -388,8 +388,8 @@ fn isIdent(src: []const u8, t: std.zig.Token, name: []const u8) bool {
 /// structs) are ignored: the registry exposes only the file-stem decl.
 /// A source that does not parse yields null (the Zig build reports it).
 pub fn parseKeyDecls(arena: std.mem.Allocator, src: []const u8, component: []const u8) error{OutOfMemory}!?KeyDecl {
-    const src_z = try arena.dupeZ(u8, src);
-    var ast = try std.zig.Ast.parse(arena, src_z, .zig);
+    const src_z = try arena.dupeSentinel(u8, src, 0);
+    var ast = try std.zig.Ast.parse(arena, src_z, .{});
     if (ast.errors.len > 0) return null;
 
     for (ast.rootDecls()) |decl| {
@@ -511,7 +511,7 @@ fn collectDir(
         // source (the same prune the component/script scanners apply).
         if (entry.kind == .directory and scanner.isSkippableDir(dir, entry.name)) continue;
         const child_abs = try std.fs.path.join(arena, &.{ abs, entry.name });
-        const child_rel = try std.fmt.allocPrint(arena, "{s}/{s}", .{ rel, entry.name });
+        const child_rel = try arena.print("{s}/{s}", .{ rel, entry.name });
         switch (entry.kind) {
             .directory => try collectDir(arena, child_abs, child_rel, ext, out),
             .file, .sym_link => {
@@ -520,7 +520,7 @@ fn collectDir(
                 // `.flow.jsonc` later in generate; checking the stale copy
                 // would reject a key the edited flow no longer uses.
                 if (std.mem.eql(u8, ext, ".zig")) {
-                    const flow = try std.fmt.allocPrint(arena, "{s}.flow.jsonc", .{entry.name[0 .. entry.name.len - ".zig".len]});
+                    const flow = try arena.print("{s}.flow.jsonc", .{entry.name[0 .. entry.name.len - ".zig".len]});
                     if (dir.access(io, flow, .{})) |_| continue else |_| {}
                 }
                 const source = std.Io.Dir.cwd().readFileAlloc(io, child_abs, arena, .limited(max_file_bytes)) catch |err| switch (err) {
@@ -536,11 +536,10 @@ fn collectDir(
 
 fn printFinding(arena: std.mem.Allocator, f: Finding) void {
     const what = switch (f.site) {
-        .catalog_literal => std.fmt.allocPrint(arena, "`.catalog = \"{s}\"`", .{f.key}),
-        .component_field => |c| std.fmt.allocPrint(arena, "{s}.{s} = \"{s}\"", .{ c.component, c.field, f.key }),
+        .catalog_literal => arena.print("`.catalog = \"{s}\"`", .{f.key}),
+        .component_field => |c| arena.print("{s}.{s} = \"{s}\"", .{ c.component, c.field, f.key }),
         .unknown_field => |c| {
-            const msg = std.fmt.allocPrint(
-                arena,
+            const msg = arena.print(
                 "labelle-assembler: {s}:{d}: {s}.catalog_keys lists '{s}', which is not a field of {s}; nothing it names would be checked.\n",
                 .{ f.file, f.line, c.component, f.key, c.component },
             ) catch return;
@@ -549,11 +548,10 @@ fn printFinding(arena: std.mem.Allocator, f: Finding) void {
         },
     } catch return;
     const hint = if (f.suggestion) |s|
-        std.fmt.allocPrint(arena, "  Did you mean '{s}'?\n", .{s}) catch return
+        arena.print("  Did you mean '{s}'?\n", .{s}) catch return
     else
         "  No close match among registered keys.\n";
-    const msg = std.fmt.allocPrint(
-        arena,
+    const msg = arena.print(
         "labelle-assembler: {s}:{d}: {s} names catalog key '{s}', which is not registered.\n{s}" ++
             "  Registered keys are project.labelle's `.resources` names (plus pack resources, namespaced `<pack>__<name>`).\n",
         .{ f.file, f.line, what, f.key, hint },

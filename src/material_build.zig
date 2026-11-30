@@ -6,7 +6,7 @@ pub const Input = struct { name: []const u8, json: []const u8 };
 /// generate time from the project's bgfx pin together with `material_shaderc`.
 /// `bgfx_api` is that toolchain's API: an explicit shaderc override must
 /// report it, or it would emit a container the linked bgfx rejects.
-pub fn create(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, core: *std.Build.Module, inputs: []const Input, platform: []const u8, glsl_profile: []const u8, bgfx_api: []const u8) *std.Build.Module {
+pub fn create(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, core: *std.Build.Module, inputs: []const Input, platform: []const u8, glsl_profile: []const u8, bgfx_api: []const u8) *std.Build.Module {
     // Validate the entire set before resolving shaderc or scheduling compilation.
     var uniforms = schema.UniformRegistry{ .allocator = b.allocator };
     defer uniforms.deinit();

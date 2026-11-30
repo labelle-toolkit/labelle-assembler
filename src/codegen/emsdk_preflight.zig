@@ -59,7 +59,7 @@ pub fn managedToolchainReady(
     const root = emsdk_env orelse return false;
     if (root.len == 0) return false;
     var buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
-    const managed_emcc = std.fmt.bufPrint(
+    const managed_emcc = std.mem.print(
         &buf,
         "{s}/upstream/emscripten/emcc",
         .{root},
@@ -248,9 +248,9 @@ test "emitted helper fn parses as valid Zig" {
     defer aw.deinit();
     try aw.writer.writeAll("const std = @import(\"std\");\n");
     try emitHelperFn(&aw.writer);
-    const src = try std.testing.allocator.dupeZ(u8, aw.written());
+    const src = try std.testing.allocator.dupeSentinel(u8, aw.written(), 0);
     defer std.testing.allocator.free(src);
-    var ast = try std.zig.Ast.parse(std.testing.allocator, src, .zig);
+    var ast = try std.zig.Ast.parse(std.testing.allocator, src, .{});
     defer ast.deinit(std.testing.allocator);
     try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
 }

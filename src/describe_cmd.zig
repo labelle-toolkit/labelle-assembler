@@ -95,7 +95,7 @@ pub fn cmdDescribe(allocator: std.mem.Allocator, io: std.Io, args: *std.process.
 fn readProjectConfig(arena: std.mem.Allocator, io: std.Io, project_dir: []const u8) !gen.ProjectConfig {
     const path = try std.fs.path.join(arena, &.{ project_dir, "project.labelle" });
     const raw = try std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(1024 * 1024));
-    return gen.plugin_params.parseProjectConfig(arena, try arena.dupeZ(u8, raw));
+    return gen.plugin_params.parseProjectConfig(arena, try arena.dupeSentinel(u8, raw, 0));
 }
 
 fn missing(io: std.Io, flag: []const u8) void {

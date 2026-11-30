@@ -3,7 +3,7 @@ const m = @import("materials");
 const core = @import("labelle-core");
 test "compiled descriptors use shared core and caller owned binding storage" {
     var textures = m.fog.textures;
-    textures[0].texture = @enumFromInt(1);
+    textures[0].texture = @fromBackingInt(1);
     const d = m.fog.descriptor(&textures);
     try core.shader_material.validateDescriptor(d);
     try std.testing.expect(d.textures.ptr == &textures);

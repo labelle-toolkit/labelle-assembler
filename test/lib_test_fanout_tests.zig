@@ -129,7 +129,7 @@ fn stage(allocator: std.mem.Allocator, tmp: *std.testing.TmpDir, lib_src: []cons
     const block = try splicedFanOutBlock(allocator);
     defer allocator.free(block);
 
-    const harness = try std.fmt.allocPrint(allocator,
+    const harness = try allocator.print(
         \\const std = @import("std");
         \\pub fn build(b: *std.Build) void {{
         \\    const test_step = b.step("test", "Run game-side tests");
@@ -176,7 +176,7 @@ fn runHarness(allocator: std.mem.Allocator, tmp: *std.testing.TmpDir) !RunOutcom
     defer allocator.free(result.stdout);
     defer allocator.free(result.stderr);
 
-    const output = try std.fmt.allocPrint(allocator, "{s}{s}", .{ result.stdout, result.stderr });
+    const output = try allocator.print("{s}{s}", .{ result.stdout, result.stderr });
     return .{
         .exited_zero = result.term == .exited and result.term.exited == 0,
         .output = output,

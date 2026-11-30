@@ -58,7 +58,7 @@ pub const Discovered = struct {
 /// `build_files.emitPluginBuildHooks` emits (`plugin_<name>_build_hook.zig`).
 /// Caller owns the returned slice.
 pub fn stagedName(allocator: std.mem.Allocator, plugin_name: []const u8) ![]const u8 {
-    return std.fmt.allocPrint(allocator, "plugin_{s}_build_hook.zig", .{plugin_name});
+    return allocator.print("plugin_{s}_build_hook.zig", .{plugin_name});
 }
 
 /// Probe every declared plugin's resolved directory for a `plugin.hook.zig`.

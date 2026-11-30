@@ -9,7 +9,7 @@
 ///     buffer) lives at *module scope* because the sokol `init` /
 ///     `frame` / `cleanup` callbacks have no shared local scope.
 ///   - GL externs are gated by `_sokol_preview_gl_enabled`, a comptime
-///     boolean derived from `builtin.os.tag`. Default sokol build picks
+///     boolean derived from `builtin.target.os.tag`. Default sokol build picks
 ///     GLCORE on Linux + GLES3 on Android/web, Metal on macOS/iOS,
 ///     D3D11 on Windows. Slice 1 only handles the GL paths; Metal /
 ///     D3D11 are deferred to slices 2 and 3 (#122 follow-ups). The
@@ -25,7 +25,7 @@ pub const PREVIEW_READBACK_HELPERS_SOKOL =
     \\// Default sokol-zig picks GLCORE on Linux desktop, GLES3 on Android
     \\// and emscripten, Metal on Darwin, D3D11 on Windows. The GL PBO
     \\// path only applies to the first two; Metal / D3D11 are separate
-    \\// slices (IOSurface, staging). Comptime-gating on builtin.os.tag
+    \\// slices (IOSurface, staging). Comptime-gating on builtin.target.os.tag
     \\// keeps the GL externs out of non-GL link lines so e.g. a sokol
     \\// macOS build (Metal) doesn't fail to resolve `glReadPixels`.
     \\// Android in Zig is `os.tag == .linux` with `abi == .android` /
@@ -33,7 +33,7 @@ pub const PREVIEW_READBACK_HELPERS_SOKOL =
     \\// desktop GLCORE and Android GLES3. Emscripten / wasm32 is left
     \\// as a no-op for now — WebGL2 has limited PBO support and slice 1
     \\// doesn't ship a wasm story (see PR body / #122 follow-ups).
-    \\const _sokol_preview_gl_enabled: bool = switch (@import("builtin").os.tag) {
+    \\const _sokol_preview_gl_enabled: bool = switch (@import("builtin").target.os.tag) {
     \\    .linux => true,
     \\    else => false,
     \\};

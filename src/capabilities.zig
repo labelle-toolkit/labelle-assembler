@@ -123,7 +123,7 @@ pub fn validate(
     provider_id: []const u8,
 ) error{UnsupportedCapability}!void {
     // Collect the missing set (required but not declared).
-    var missing_buf: [@typeInfo(Capability).@"enum".fields.len]Capability = undefined;
+    var missing_buf: [@typeInfo(Capability).@"enum".field_names.len]Capability = undefined;
     var missing_len: usize = 0;
     for (required) |cap| {
         if (!declares(declared, cap)) {
@@ -325,7 +325,7 @@ pub fn warnUnsupportedPostFx(
     backend_post_fx: ?[]const config.PostFxKind,
     provider_id: []const u8,
 ) void {
-    var unsupported_buf: [@typeInfo(config.PostFxKind).@"enum".fields.len]config.PostFxKind = undefined;
+    var unsupported_buf: [@typeInfo(config.PostFxKind).@"enum".field_names.len]config.PostFxKind = undefined;
     const report = checkPostFx(declared_passes, backend_post_fx, &unsupported_buf);
     if (report.skipped or report.isClean()) return;
 
@@ -628,7 +628,7 @@ fn hasCap(caps: []const Capability, cap: Capability) bool {
 
 /// A stack buffer wide enough for any `checkPostFx` result (results are per
 /// distinct KIND, so the enum-cardinality bound suffices).
-fn postFxBuf() [@typeInfo(config.PostFxKind).@"enum".fields.len]config.PostFxKind {
+fn postFxBuf() [@typeInfo(config.PostFxKind).@"enum".field_names.len]config.PostFxKind {
     return undefined;
 }
 

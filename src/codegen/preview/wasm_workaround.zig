@@ -117,9 +117,9 @@ const WASM_CONFIGURED_OPTIONS =
 /// references to the original declaration.
 pub fn finalize(a: std.mem.Allocator, source: []const u8) ![]const u8 {
     if (std.mem.indexOf(u8, source, SLOT) == null) return a.dupe(u8, source);
-    const z = try a.dupeZ(u8, source);
+    const z = try a.dupeSentinel(u8, source, 0);
     defer a.free(z);
-    var ast = try std.zig.Ast.parse(a, z, .zig);
+    var ast = try std.zig.Ast.parse(a, z, .{});
     defer ast.deinit(a);
     var has_panic = false;
     var has_debug_io = false;

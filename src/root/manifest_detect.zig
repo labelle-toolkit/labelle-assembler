@@ -6,6 +6,7 @@
 //! the rest of `generate`'s manifest-probing discipline.
 
 const std = @import("std");
+const zon_owned = @import("../zon_owned.zig");
 const config = @import("../config.zig");
 const backend_registry = @import("../backend_registry.zig");
 const manifest_v2 = @import("../codegen/manifest_v2.zig");
@@ -59,7 +60,7 @@ pub fn resolveLoopStyleOverride(
 ) !?manifest_v2.BackendManifestV2.PlatformEntry.LoopStyle {
     const name = backend_manifest_name orelse return null;
     const m = manifest_v2.loadNamedManifest(allocator, cfg, game_dir, name) catch return null;
-    defer std.zon.parse.free(allocator, m);
+    defer zon_owned.free(allocator, m);
     const entry = manifest_v2_splice.platformEntry(m, cfg.platform) orelse return null;
     return entry.loop_style;
 }
@@ -82,7 +83,7 @@ pub fn resolveLifecycleOverride(
 ) !?manifest_v2.BackendManifestV2.PlatformEntry.Lifecycle {
     const name = backend_manifest_name orelse return null;
     const m = manifest_v2.loadNamedManifest(allocator, cfg, game_dir, name) catch return null;
-    defer std.zon.parse.free(allocator, m);
+    defer zon_owned.free(allocator, m);
     const entry = manifest_v2_splice.platformEntry(m, cfg.platform) orelse return null;
     return entry.lifecycle;
 }

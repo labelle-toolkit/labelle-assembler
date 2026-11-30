@@ -356,8 +356,7 @@ test "artifactIdent: wasm decl + link sites sanitize a free-form name consistent
         var decl: std.Io.Writer.Allocating = .init(testing.allocator);
         defer decl.deinit();
         try renderWasmBackendDepV2(testing.allocator, m, cfg, &decl.writer);
-        const decl_line = try std.fmt.allocPrint(
-            testing.allocator,
+        const decl_line = try testing.allocator.print(
             "    const {s} = backend_dep.artifact(\"{s}\");\n",
             .{ c.ident, c.raw },
         );
@@ -368,8 +367,7 @@ test "artifactIdent: wasm decl + link sites sanitize a free-form name consistent
         var link: std.Io.Writer.Allocating = .init(testing.allocator);
         defer link.deinit();
         try renderWasmLinkV2(m, cfg, &link.writer);
-        const link_line = try std.fmt.allocPrint(
-            testing.allocator,
+        const link_line = try testing.allocator.print(
             "    wasm.root_module.linkLibrary({s});\n",
             .{c.ident},
         );

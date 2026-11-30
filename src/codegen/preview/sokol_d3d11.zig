@@ -41,7 +41,7 @@ pub const PREVIEW_READBACK_HELPERS_SOKOL_D3D11 =
     \\// Metal (slice 3, #125). The `comptime`-gated externs and the
     \\// `struct {}` else branch keep the D3D11 entry points off the
     \\// link line for non-Windows targets.
-    \\const _sokol_preview_d3d11_enabled: bool = @import("builtin").os.tag == .windows;
+    \\const _sokol_preview_d3d11_enabled: bool = @import("builtin").target.os.tag == .windows;
     \\
     \\// Staging-texture ring + book-keeping at module scope (same
     \\// rationale as the GL block — sokol's `init` / `frame` / `cleanup`

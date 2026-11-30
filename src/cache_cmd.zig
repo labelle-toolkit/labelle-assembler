@@ -18,6 +18,7 @@
 //! package argument with a clear message.
 
 const std = @import("std");
+const zon_owned = @import("zon_owned.zig");
 const gen = @import("root.zig");
 const version_floors = @import("version_floors.zig");
 const cache = @import("cache.zig");
@@ -750,7 +751,7 @@ fn replaceVersionField(
     new_value: []const u8,
 ) ![]u8 {
     // Locate an existing `.<field>` token (start of a struct field).
-    const field_token = try std.fmt.allocPrint(allocator, ".{s}", .{field_name});
+    const field_token = try allocator.print(".{s}", .{field_name});
     defer allocator.free(field_token);
 
     if (findFieldAssignment(content, field_token)) |span| {
@@ -973,7 +974,7 @@ fn fetchPluginWithFallback(allocator: std.mem.Allocator, plugin: config.PluginDe
     try cache.pluginSubdir.validate(plugin);
     if (findRepoRoot(allocator)) |repo_root| {
         defer allocator.free(repo_root);
-        const plugin_dir = try std.fmt.allocPrint(allocator, "labelle-{s}", .{plugin.name});
+        const plugin_dir = try allocator.print("labelle-{s}", .{plugin.name});
         defer allocator.free(plugin_dir);
         const src = try std.fs.path.join(allocator, &.{ repo_root, plugin_dir });
         defer allocator.free(src);
@@ -1015,7 +1016,7 @@ fn fetchBackendWithFallback(allocator: std.mem.Allocator, bp: config.PluginDep) 
     }
     if (findRepoRoot(allocator)) |repo_root| {
         defer allocator.free(repo_root);
-        const dir_name = try std.fmt.allocPrint(allocator, "labelle-{s}", .{bp.name});
+        const dir_name = try allocator.print("labelle-{s}", .{bp.name});
         defer allocator.free(dir_name);
         const src = try std.fs.path.join(allocator, &.{ repo_root, dir_name });
         defer allocator.free(src);
@@ -1093,7 +1094,7 @@ fn readProjectConfig(allocator: std.mem.Allocator, io: std.Io, project_dir: []co
     const source_raw = try std.Io.Dir.cwd().readFileAlloc(io, labelle_path, allocator, .limited(1024 * 1024));
     defer allocator.free(source_raw);
 
-    const source = try allocator.dupeZ(u8, source_raw);
+    const source = try allocator.dupeSentinel(u8, source_raw, 0);
     // Params-tolerant parse (#591) — cache/upgrade must not choke on a
     // project whose plugins take schema-declared params.
     return try @import("plugin_params.zig").parseProjectConfig(allocator, source);
@@ -1194,13 +1195,13 @@ test "replaceVersionField inserted field round-trips through the ZON parser" {
     }
     defer alloc.free(c);
 
-    const src = try alloc.dupeZ(u8, c);
+    const src = try alloc.dupeSentinel(u8, c, 0);
     defer alloc.free(src);
     // Parse into an arena: ProjectConfig carries comptime-default slice
-    // fields (e.g. `.layers`) that std.zon.parse.free would choke on.
+    // fields (e.g. `.layers`) that zon_owned.free would choke on.
     var arena = std.heap.ArenaAllocator.init(alloc);
     defer arena.deinit();
-    const cfg = try std.zon.parse.fromSliceAlloc(config.ProjectConfig, arena.allocator(), src, null, .{});
+    const cfg = try zon_owned.fromSliceAlloc(config.ProjectConfig, arena.allocator(), src, null, .{});
     try std.testing.expectEqualStrings("1.0.0", cfg.core_version);
     try std.testing.expectEqualStrings("1.0.1", cfg.engine_version);
     try std.testing.expectEqualStrings("1.0.2", cfg.gfx_version);

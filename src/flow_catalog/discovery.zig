@@ -42,9 +42,9 @@ pub fn scriptModuleLabel(aa: std.mem.Allocator, rel_path: []const u8) ![]const u
 /// neither block is present. All slices and strings in the result
 /// live in `aa`.
 pub fn discoverInSource(aa: std.mem.Allocator, src: []const u8, module_name: []const u8) !?ModuleGroup {
-    const src_z = try aa.dupeZ(u8, src);
+    const src_z = try aa.dupeSentinel(u8, src, 0);
 
-    var ast = try std.zig.Ast.parse(aa, src_z, .zig);
+    var ast = try std.zig.Ast.parse(aa, src_z, .{});
     defer ast.deinit(aa);
 
     var nodes: std.ArrayList(FlowNodeEntry) = .empty;
@@ -183,7 +183,7 @@ pub fn extractCoercionEntry(
     }
 
     return .{
-        .qualified = try std.fmt.allocPrint(aa, "{s}.{s}", .{ module_name, decl_name }),
+        .qualified = try aa.print("{s}.{s}", .{ module_name, decl_name }),
         .name = try aa.dupe(u8, decl_name),
         .from_zig_type = if (from.len == 0) try aa.dupe(u8, "") else from,
         .to_zig_type = if (to.len == 0) try aa.dupe(u8, "") else to,
@@ -228,7 +228,7 @@ pub fn extractEventEntry(
     }
 
     return .{
-        .qualified = try std.fmt.allocPrint(aa, "{s}.{s}", .{ module_name, decl_name }),
+        .qualified = try aa.print("{s}.{s}", .{ module_name, decl_name }),
         .name = try aa.dupe(u8, decl_name),
         .pins = try pin_list.toOwnedSlice(aa),
     };
@@ -344,7 +344,7 @@ pub fn extractFlowNodeEntry(
     // Dotted form, matching the editor's on-disk `CustomNode.name`
     // schema. Plugins use their project.labelle name; game scripts use
     // the dotted module-label form built by `scriptModuleLabel`.
-    const qualified = try std.fmt.allocPrint(aa, "{s}.{s}", .{ module_name, decl_name });
+    const qualified = try aa.print("{s}.{s}", .{ module_name, decl_name });
 
     return .{
         .qualified = qualified,

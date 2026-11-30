@@ -23,6 +23,7 @@
 //! same registry, never through `@tagName(cfg.backend)`.
 
 const std = @import("std");
+const zon_owned = @import("../zon_owned.zig");
 const config = @import("../config.zig");
 const backend_registry = @import("../backend_registry.zig");
 
@@ -147,10 +148,10 @@ pub fn loadProviderManifest(allocator: std.mem.Allocator, cfg: ProjectConfig, pr
         return err;
     };
     defer allocator.free(raw);
-    const raw_z = try allocator.dupeZ(u8, raw);
+    const raw_z = try allocator.dupeSentinel(u8, raw, 0);
     defer allocator.free(raw_z);
 
-    return std.zon.parse.fromSliceAlloc(ProviderManifest, allocator, raw_z, null, .{
+    return zon_owned.fromSliceAlloc(ProviderManifest, allocator, raw_z, null, .{
         .ignore_unknown_fields = true,
     }) catch |err| {
         std.log.warn("labelle-assembler: failed to parse backend.manifest.zon (identity/capabilities) at {s}: {any}", .{ manifest_path, err });
@@ -159,7 +160,7 @@ pub fn loadProviderManifest(allocator: std.mem.Allocator, cfg: ProjectConfig, pr
 }
 
 pub fn freeProviderManifest(allocator: std.mem.Allocator, m: ProviderManifest) void {
-    std.zon.parse.free(allocator, m);
+    zon_owned.free(allocator, m);
 }
 
 // ── Tests: external-backend manifest gate (open-config, epic #386 Phase 5) ──
@@ -276,11 +277,11 @@ test "ProviderManifest: parses the id + capability slice, ignoring other fields"
         \\    .capabilities = .{ .screenshots, .raw_gui_adapter, .audio_ogg },
         \\}
     ;
-    const src_z = try alloc.dupeZ(u8, src);
+    const src_z = try alloc.dupeSentinel(u8, src, 0);
     defer alloc.free(src_z);
 
-    const pm = try std.zon.parse.fromSliceAlloc(ProviderManifest, alloc, src_z, null, .{ .ignore_unknown_fields = true });
-    defer std.zon.parse.free(alloc, pm);
+    const pm = try zon_owned.fromSliceAlloc(ProviderManifest, alloc, src_z, null, .{ .ignore_unknown_fields = true });
+    defer zon_owned.free(alloc, pm);
 
     try std.testing.expectEqualStrings("labelle.sokol", pm.id.?);
     try std.testing.expectEqual(@as(usize, 3), pm.capabilities.len);
@@ -312,11 +313,11 @@ test "ProviderManifest: reads the .post_fx_passes slice when the manifest declar
         \\    .post_fx_passes = .{ .bloom, .vignette, .color_grade, .crt },
         \\}
     ;
-    const src_z = try alloc.dupeZ(u8, src);
+    const src_z = try alloc.dupeSentinel(u8, src, 0);
     defer alloc.free(src_z);
 
-    const pm = try std.zon.parse.fromSliceAlloc(ProviderManifest, alloc, src_z, null, .{ .ignore_unknown_fields = true });
-    defer std.zon.parse.free(alloc, pm);
+    const pm = try zon_owned.fromSliceAlloc(ProviderManifest, alloc, src_z, null, .{ .ignore_unknown_fields = true });
+    defer zon_owned.free(alloc, pm);
 
     try std.testing.expect(pm.post_fx_passes != null);
     try std.testing.expectEqual(@as(usize, 4), pm.post_fx_passes.?.len);
@@ -332,11 +333,11 @@ test "ProviderManifest: a manifest with NO .post_fx_passes field parses as null 
     const src =
         \\.{ .id = "labelle.legacy", .capabilities = .{ .screenshots } }
     ;
-    const src_z = try alloc.dupeZ(u8, src);
+    const src_z = try alloc.dupeSentinel(u8, src, 0);
     defer alloc.free(src_z);
 
-    const pm = try std.zon.parse.fromSliceAlloc(ProviderManifest, alloc, src_z, null, .{ .ignore_unknown_fields = true });
-    defer std.zon.parse.free(alloc, pm);
+    const pm = try zon_owned.fromSliceAlloc(ProviderManifest, alloc, src_z, null, .{ .ignore_unknown_fields = true });
+    defer zon_owned.free(alloc, pm);
 
     try std.testing.expect(pm.post_fx_passes == null);
 }
@@ -348,11 +349,11 @@ test "ProviderManifest: an explicit empty .post_fx_passes is non-null (implement
     const src =
         \\.{ .id = "labelle.headless", .post_fx_passes = .{} }
     ;
-    const src_z = try alloc.dupeZ(u8, src);
+    const src_z = try alloc.dupeSentinel(u8, src, 0);
     defer alloc.free(src_z);
 
-    const pm = try std.zon.parse.fromSliceAlloc(ProviderManifest, alloc, src_z, null, .{ .ignore_unknown_fields = true });
-    defer std.zon.parse.free(alloc, pm);
+    const pm = try zon_owned.fromSliceAlloc(ProviderManifest, alloc, src_z, null, .{ .ignore_unknown_fields = true });
+    defer zon_owned.free(alloc, pm);
 
     try std.testing.expect(pm.post_fx_passes != null);
     try std.testing.expectEqual(@as(usize, 0), pm.post_fx_passes.?.len);

@@ -55,7 +55,7 @@ const io = std.testing.io;
 /// a hardcoded POSIX `e2e` simply is not there on Windows (#699). Spelled as
 /// a comptime const rather than `builtin.target.exeFileExt()` inline, which
 /// does not const-fold inside a `++`.
-const exe_suffix = if (builtin.os.tag == .windows) ".exe" else "";
+const exe_suffix = if (builtin.target.os.tag == .windows) ".exe" else "";
 
 test {
     zspec.runAll(@This());
@@ -80,7 +80,7 @@ fn indexOfOrFail(haystack: []const u8, needle: []const u8) !usize {
 fn sokolFixtureRepoAbs(allocator: std.mem.Allocator) ![]const u8 {
     const abs = try std.Io.Dir.cwd().realPathFileAlloc(io, "backends/sokol", allocator);
     defer allocator.free(abs);
-    return std.fmt.allocPrint(allocator, "local:{s}", .{abs});
+    return allocator.print("local:{s}", .{abs});
 }
 
 /// The csharp manifest entry, `zig`-flavored for a runnable suite: the
@@ -98,7 +98,7 @@ fn csharpManifest(allocator: std.mem.Allocator, tool: []const u8) ![]const u8 {
     // to trip over.
     const tool_z = try generate.escapeZonString(allocator, tool);
     defer allocator.free(tool_z);
-    return std.fmt.allocPrint(allocator,
+    return allocator.print(
         \\.{{
         \\    .name = "scripting",
         \\    .manifest_version = 1,
@@ -299,7 +299,7 @@ pub const CSHARP_SPLICE_E2E = struct {
         try staged.tmp.dir.createDirPath(io, "e2e/plugin-build/scripting");
         var e2e_dir = try staged.tmp.dir.openDir(io, "e2e", .{});
         defer e2e_dir.close(io);
-        const e2e_build = try std.fmt.allocPrint(allocator,
+        const e2e_build = try allocator.print(
             \\const std = @import("std");
             \\pub fn build(b: *std.Build) void {{
             \\    const target = b.standardTargetOptions(.{{}});

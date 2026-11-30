@@ -162,16 +162,16 @@ fn validateComponentTuple(comptime components: anytype) void {
     const info = @typeInfo(@TypeOf(components));
     if (info != .@"struct" or !info.@"struct".is_tuple)
         @compileError("query() expects a tuple of component types, e.g. .{Pos, Vel}");
-    inline for (info.@"struct".fields) |field| {
-        if (field.type != type)
-            @compileError("query() tuple elements must be types, got: " ++ @typeName(field.type));
+    inline for (info.@"struct".field_types) |field_type| {
+        if (field_type != type)
+            @compileError("query() tuple elements must be types, got: " ++ @typeName(field_type));
     }
 }
 
 fn QueryResultType(comptime components: anytype) type {
     comptime validateComponentTuple(components);
-    const fields_info = @typeInfo(@TypeOf(components)).@"struct".fields;
-    var fields: [fields_info.len + 1]std.builtin.Type.StructField = undefined;
+    const fields_info = @typeInfo(@TypeOf(components)).@"struct".field_names;
+    var fields: [fields_info.len + 1]std.lang.Type.StructField = undefined;
     fields[0] = .{
         .name = "entity",
         .type = Entity,
@@ -215,7 +215,7 @@ pub fn QueryIterator(comptime components: anytype) type {
                 self_qi.index += 1;
 
                 var has_all = true;
-                inline for (@typeInfo(@TypeOf(components)).@"struct".fields, 0..) |_, i| {
+                inline for (@typeInfo(@TypeOf(components)).@"struct".field_names, 0..) |_, i| {
                     const T = components[i];
                     if (self_qi.backend.getComponent(entity, T) == null) {
                         has_all = false;
@@ -226,7 +226,7 @@ pub fn QueryIterator(comptime components: anytype) type {
 
                 var result: Result = undefined;
                 result.entity = entity;
-                inline for (@typeInfo(@TypeOf(components)).@"struct".fields, 0..) |_, i| {
+                inline for (@typeInfo(@TypeOf(components)).@"struct".field_names, 0..) |_, i| {
                     const T = components[i];
                     @field(result, std.fmt.comptimePrint("comp_{d}", .{i})) = self_qi.backend.getComponent(entity, T).?;
                 }

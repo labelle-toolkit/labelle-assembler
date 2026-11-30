@@ -18,9 +18,9 @@ pub fn check(a: std.mem.Allocator, game: []const []const u8, packs: []const scan
     for (game) |stem| try insert(a, &seen, idents.pathToPascal(stem, &buf), stem);
     var prefix: [128]u8 = undefined;
     for (packs) |pack| for (pack.component_names) |stem| {
-        const key = try std.fmt.allocPrint(a, "{s}__{s}", .{ scan.packNamespacePrefix(pack.name, &prefix), idents.pathToPascal(stem, &buf) });
+        const key = try a.print("{s}__{s}", .{ scan.packNamespacePrefix(pack.name, &prefix), idents.pathToPascal(stem, &buf) });
         defer a.free(key);
-        const owner = try std.fmt.allocPrint(a, "pack {s}/{s}", .{ pack.name, stem });
+        const owner = try a.print("pack {s}/{s}", .{ pack.name, stem });
         defer a.free(owner);
         try insert(a, &seen, key, owner);
     };

@@ -102,11 +102,11 @@ fn currentFloorWarnings(a: std.mem.Allocator, cfg: ProjectConfig) ![]const []con
     var warnings: std.ArrayList([]const u8) = .empty;
     if (v.backend) |b| {
         var buf: [512]u8 = undefined;
-        try warnings.append(a, try std.fmt.allocPrint(a, "this project's current backend/core pairing already trips a floor: {s}", .{b.describe(&buf)}));
+        try warnings.append(a, try a.print("this project's current backend/core pairing already trips a floor: {s}", .{b.describe(&buf)}));
     }
     if (v.trio) |t| {
         var buf: [1024]u8 = undefined;
-        try warnings.append(a, try std.fmt.allocPrint(a, "this project's core/engine/gfx pins already trip a floor: {s}", .{t.describe(&buf)}));
+        try warnings.append(a, try a.print("this project's core/engine/gfx pins already trip a floor: {s}", .{t.describe(&buf)}));
     }
     return warnings.items;
 }
@@ -148,7 +148,7 @@ fn planExplicit(a: std.mem.Allocator, content: []const u8, cfg: ProjectConfig, b
         .kind = .rewrite,
         .content = new_content,
         .warnings = warnings.items,
-        .message = try std.fmt.allocPrint(a, "backend package '{s}' {s} -> {s}", .{ bp.name, bp.version, target }),
+        .message = try a.print("backend package '{s}' {s} -> {s}", .{ bp.name, bp.version, target }),
     };
 }
 
@@ -169,9 +169,9 @@ fn planShorthand(a: std.mem.Allocator, content: []const u8, cfg: ProjectConfig, 
     var warnings: std.ArrayList([]const u8) = .empty;
     if (try floorGate(a, prospective, &warnings)) |r| return r;
 
-    const package_field = try std.fmt.allocPrint(a, ".backend_package = .{{ .name = \"{s}\", .repo = \"{s}\", .version = \"{s}\" }}", .{ official.name, official.repo, target });
+    const package_field = try a.print(".backend_package = .{{ .name = \"{s}\", .repo = \"{s}\", .version = \"{s}\" }}", .{ official.name, official.repo, target });
     const new_content = if (cfg.backend == null) blk: {
-        const backend_field = try std.fmt.allocPrint(a, ".backend = .{s}", .{@tagName(tag)});
+        const backend_field = try a.print(".backend = .{s}", .{@tagName(tag)});
         break :blk try insertTopLevelFields(a, content, &.{ backend_field, package_field });
     } else try insertTopLevelFields(a, content, &.{package_field});
     const nc = new_content orelse
@@ -181,7 +181,7 @@ fn planShorthand(a: std.mem.Allocator, content: []const u8, cfg: ProjectConfig, 
         .kind = .rewrite,
         .content = nc,
         .warnings = warnings.items,
-        .message = try std.fmt.allocPrint(a, "backend '{s}' {s} -> {s} (wrote an explicit `.backend_package`: the shorthand cannot carry a version; delete it to track the assembler's default again)", .{ official.name, official.version, target }),
+        .message = try a.print("backend '{s}' {s} -> {s} (wrote an explicit `.backend_package`: the shorthand cannot carry a version; delete it to track the assembler's default again)", .{ official.name, official.version, target }),
     };
 }
 
@@ -206,7 +206,7 @@ fn floorGate(a: std.mem.Allocator, prospective: ProjectConfig, warnings: *std.Ar
     }
     if (v.trio) |t| {
         var buf: [1024]u8 = undefined;
-        try warnings.append(a, try std.fmt.allocPrint(a, "this project's core/engine/gfx pins already trip a floor (this upgrade changes none of them): {s}", .{t.describe(&buf)}));
+        try warnings.append(a, try a.print("this project's core/engine/gfx pins already trip a floor (this upgrade changes none of them): {s}", .{t.describe(&buf)}));
     }
     return null;
 }
@@ -245,15 +245,15 @@ fn roundTrips(a: std.mem.Allocator, before: ProjectConfig, new_content: []const 
 }
 
 fn parse(a: std.mem.Allocator, content: []const u8) !ProjectConfig {
-    return plugin_params.parseProjectConfig(a, try a.dupeZ(u8, content));
+    return plugin_params.parseProjectConfig(a, try a.dupeSentinel(u8, content, 0));
 }
 
 fn noop(a: std.mem.Allocator, comptime fmt: []const u8, args: anytype) !Outcome {
-    return .{ .kind = .noop, .message = try std.fmt.allocPrint(a, fmt, args) };
+    return .{ .kind = .noop, .message = try a.print(fmt, args) };
 }
 
 fn refuse(a: std.mem.Allocator, code: u8, comptime fmt: []const u8, args: anytype) !Outcome {
-    return .{ .kind = .refuse, .code = code, .message = try std.fmt.allocPrint(a, fmt, args) };
+    return .{ .kind = .refuse, .code = code, .message = try a.print(fmt, args) };
 }
 
 /// Run it: print, and write `project.labelle` on a rewrite. Returns the
@@ -489,7 +489,7 @@ fn insertFieldsAfter(a: std.mem.Allocator, s: []const u8, span: Span, anchor: ?u
     const last = anchor orelse {
         // An empty struct.
         if (multiline) {
-            const indent = try std.fmt.allocPrint(a, "{s}    ", .{lineIndent(s, span.close)});
+            const indent = try a.print("{s}    ", .{lineIndent(s, span.close)});
             for (fields) |f| try buf.print(a, "\n{s}{s},", .{ indent, f });
         } else {
             for (fields) |f| try buf.print(a, " {s},", .{f});
@@ -552,7 +552,7 @@ fn rewritePackageVersion(a: std.mem.Allocator, s: []const u8, version: []const u
         if (end < 2 or s[end - 1] != '"') return null;
         return try splice(a, s, v.value + 1, end - 1 - (v.value + 1), version);
     }
-    const field = try std.fmt.allocPrint(a, ".version = \"{s}\"", .{version});
+    const field = try a.print(".version = \"{s}\"", .{version});
     return try insertFieldsAfter(a, s, pkg, lastSignificant(s, pkg.open + 1, pkg.close), &.{field});
 }
 
@@ -871,7 +871,7 @@ test "upgrade backend: versions are strict semver — 1.2.3.4, 1.2, v1.2.3 inval
             try testing.expectEqual(Outcome.Kind.rewrite, r.kind);
             try testing.expectEqualStrings(pre, (try parse(ar.a(), r.content)).backend_package.?.version);
             const ref = try config.versionToGitRef(ar.a(), pre);
-            try testing.expectEqualStrings(try std.fmt.allocPrint(ar.a(), "v{s}", .{pre}), ref);
+            try testing.expectEqualStrings(try ar.a().print("v{s}", .{pre}), ref);
         }
         // A plain release is still written.
         try testing.expectEqual(Outcome.Kind.rewrite, (try plan(ar.a(), src, "1.2.4")).kind);

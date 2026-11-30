@@ -93,7 +93,6 @@ fn setupFixture(allocator: std.mem.Allocator, tmp: *std.testing.TmpDir) !struct 
     return .{ .game_dir = game_dir, .target_dir = target_dir };
 }
 
-
 // ── Shared between section-split files (was inline between sections in the original) ──
 
 // Minimal stub template wired with just the {{all_scripts_block}}
@@ -133,7 +132,6 @@ const tiny_lifecycle_events =
     \\pub fn main() !void {}
     \\
 ;
-
 
 // ── RFC-PLUGIN-EVENTS phase 4 (labelle-assembler#175) ───────────────────
 //
@@ -182,8 +180,6 @@ const oncall_subgraph_flow_body =
     \\
 ;
 
-
-
 // ── RFC-PLUGIN-EVENTS phase 4: `GameHooks` receiver-tuple wiring ────
 //
 // Verifies the assembler threads flow handler structs through both
@@ -212,8 +208,6 @@ const tiny_lifecycle_hooks =
     \\// trailing — body is the embedded `lifecycle_marker.main`.
     \\
 ;
-
-
 
 // ── RFC-FLOW-VOCABULARY phase 2 (labelle-assembler#177) ─────────────────
 //
@@ -252,11 +246,11 @@ pub const FlowDeclsDiscovery = struct {
     /// `project_dir` to find the same dir.
     fn writePluginRootZig(allocator: std.mem.Allocator, tmp: *std.testing.TmpDir, plugin_name: []const u8, src: []const u8) ![]u8 {
         const io = std.testing.io;
-        const src_sub = try std.fmt.allocPrint(allocator, "{s}/src", .{plugin_name});
+        const src_sub = try allocator.print("{s}/src", .{plugin_name});
         defer allocator.free(src_sub);
         try tmp.dir.createDirPath(io, src_sub);
 
-        const root_sub = try std.fmt.allocPrint(allocator, "{s}/src/root.zig", .{plugin_name});
+        const root_sub = try allocator.print("{s}/src/root.zig", .{plugin_name});
         defer allocator.free(root_sub);
         try tmp.dir.writeFile(io, .{ .sub_path = root_sub, .data = src });
 
@@ -270,7 +264,7 @@ pub const FlowDeclsDiscovery = struct {
     /// relative to `tmp.dir` (e.g. `game/scripts`).
     fn writeScript(allocator: std.mem.Allocator, tmp: *std.testing.TmpDir, scripts_sub: []const u8, rel_path: []const u8, src: []const u8) !void {
         const io = std.testing.io;
-        const full_sub = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ scripts_sub, rel_path });
+        const full_sub = try allocator.print("{s}/{s}", .{ scripts_sub, rel_path });
         defer allocator.free(full_sub);
         if (std.fs.path.dirname(full_sub)) |d| try tmp.dir.createDirPath(io, d);
         try tmp.dir.writeFile(io, .{ .sub_path = full_sub, .data = src });
@@ -309,9 +303,10 @@ pub const FlowDeclsDiscovery = struct {
 
         // `local:<abs>` resolves via cache.resolvePlugin to the path we
         // just wrote. Same shape `discoverPluginEvents` tolerates.
-        const repo = try std.fmt.allocPrint(allocator, "local:{s}", .{plugin_dir});
+        const repo = try allocator.print("local:{s}", .{plugin_dir});
         defer allocator.free(repo);
-        const cfg: generator.ProjectConfig = .{ .y_axis = .up,
+        const cfg: generator.ProjectConfig = .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -459,9 +454,10 @@ pub const FlowDeclsDiscovery = struct {
         ;
         try writeScript(allocator, &tmp, "scripts", "ui_widgets.zig", widgets_src);
 
-        const repo = try std.fmt.allocPrint(allocator, "local:{s}", .{plugin_dir});
+        const repo = try allocator.print("local:{s}", .{plugin_dir});
         defer allocator.free(repo);
-        const cfg: generator.ProjectConfig = .{ .y_axis = .up,
+        const cfg: generator.ProjectConfig = .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,
@@ -560,9 +556,10 @@ pub const FlowDeclsDiscovery = struct {
         const plugin_dir = try writePluginRootZig(allocator, &tmp, "fake_box2d", root_src);
         defer allocator.free(plugin_dir);
 
-        const repo = try std.fmt.allocPrint(allocator, "local:{s}", .{plugin_dir});
+        const repo = try allocator.print("local:{s}", .{plugin_dir});
         defer allocator.free(repo);
-        const cfg: generator.ProjectConfig = .{ .y_axis = .up,
+        const cfg: generator.ProjectConfig = .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .raylib,
             .ecs = .mock,

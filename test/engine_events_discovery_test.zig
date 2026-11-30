@@ -40,11 +40,11 @@ fn writeEngineRootZig(allocator: std.mem.Allocator, tmp: *std.testing.TmpDir, sr
 /// engine-plus-plugin merge test below.
 fn writePluginRootZig(allocator: std.mem.Allocator, tmp: *std.testing.TmpDir, plugin_name: []const u8, src: []const u8) ![]u8 {
     const io = std.testing.io;
-    const src_sub = try std.fmt.allocPrint(allocator, "{s}/src", .{plugin_name});
+    const src_sub = try allocator.print("{s}/src", .{plugin_name});
     defer allocator.free(src_sub);
     try tmp.dir.createDirPath(io, src_sub);
 
-    const root_sub = try std.fmt.allocPrint(allocator, "{s}/src/root.zig", .{plugin_name});
+    const root_sub = try allocator.print("{s}/src/root.zig", .{plugin_name});
     defer allocator.free(root_sub);
     try tmp.dir.writeFile(io, .{ .sub_path = root_sub, .data = src });
 
@@ -79,11 +79,12 @@ test "discoverPluginEvents folds engine.Events under `engine` prefix" {
     const engine_dir = try writeEngineRootZig(allocator, &tmp, engine_src);
     defer allocator.free(engine_dir);
 
-    const engine_version = try std.fmt.allocPrint(allocator, "local:{s}", .{engine_dir});
+    const engine_version = try allocator.print("local:{s}", .{engine_dir});
     defer allocator.free(engine_version);
 
     // Project with no plugins — the engine must still be picked up.
-    const cfg: generator.ProjectConfig = .{ .y_axis = .up,
+    const cfg: generator.ProjectConfig = .{
+        .y_axis = .up,
         .name = "test-game",
         .backend = .raylib,
         .ecs = .mock,
@@ -174,12 +175,13 @@ test "engine + plugin events merge under their respective prefixes" {
     const plugin_dir_z = try writePluginRootZig(allocator, &tmp, "fake_box2d", plugin_src);
     defer allocator.free(plugin_dir_z);
 
-    const engine_version = try std.fmt.allocPrint(allocator, "local:{s}", .{engine_dir});
+    const engine_version = try allocator.print("local:{s}", .{engine_dir});
     defer allocator.free(engine_version);
-    const plugin_repo = try std.fmt.allocPrint(allocator, "local:{s}", .{plugin_dir_z});
+    const plugin_repo = try allocator.print("local:{s}", .{plugin_dir_z});
     defer allocator.free(plugin_repo);
 
-    const cfg: generator.ProjectConfig = .{ .y_axis = .up,
+    const cfg: generator.ProjectConfig = .{
+        .y_axis = .up,
         .name = "test-game",
         .backend = .raylib,
         .ecs = .mock,

@@ -33,7 +33,7 @@ pub var toggle_key: engine.KeyboardKey = .f12;
 /// Bumped from 32 → 128 based on PR #27 review; bump again if a game
 /// legitimately exceeds that.
 const MAX_COMPONENTS: usize = 128;
-var component_filters: [MAX_COMPONENTS]bool = [_]bool{false} ** MAX_COMPONENTS;
+var component_filters: [MAX_COMPONENTS]bool = @splat(false);
 
 // State persistence
 const STATE_FILE = "debug_state.ini";
@@ -118,8 +118,8 @@ fn nsToMs(ns: u64) f64 {
 /// marker), or "-" when the phase cost is zero (never ran / below
 /// clock resolution).
 fn fmtPhase(buf: []u8, ns: u64) [:0]const u8 {
-    if (ns == 0) return std.fmt.bufPrintZ(buf, "-", .{}) catch "?";
-    return std.fmt.bufPrintZ(buf, "{d:.2}{s}", .{ nsToMs(ns), severityMark(ns) }) catch "?";
+    if (ns == 0) return std.mem.printSentinel(buf, "-", .{}, 0) catch "?";
+    return std.mem.printSentinel(buf, "{d:.2}{s}", .{ nsToMs(ns), severityMark(ns) }, 0) catch "?";
 }
 
 /// Read a phase Stat's live ns from an engine profile row, tolerating
@@ -135,7 +135,7 @@ fn phaseNs(row: anytype, comptime phase: []const u8) u64 {
 /// builds always report false.
 fn envTruthy(comptime name: [*:0]const u8) bool {
     const builtin = @import("builtin");
-    if (comptime builtin.cpu.arch == .wasm32 or builtin.os.tag == .emscripten) return false;
+    if (comptime builtin.target.cpu.arch == .wasm32 or builtin.target.os.tag == .emscripten) return false;
     if (comptime !builtin.link_libc) return false;
     const raw = std.c.getenv(name) orelse return false;
     return std.mem.span(raw).len > 0;
@@ -164,12 +164,12 @@ fn drawFpsHeader(game: anytype, comptime Gui: type) void {
     }
     const st = game.frameStats();
     var fps_buf: [64]u8 = undefined;
-    Gui.label(std.fmt.bufPrintZ(&fps_buf, "FPS: {d:.0} | Frame: {d:.1}ms", .{ st.fps, game.frameTimeMs() }) catch "?");
+    Gui.label(std.mem.printSentinel(&fps_buf, "FPS: {d:.0} | Frame: {d:.1}ms", .{ st.fps, game.frameTimeMs() }, 0) catch "?");
 
     if (!show_perf) return;
 
     var mm_buf: [96]u8 = undefined;
-    Gui.label(std.fmt.bufPrintZ(&mm_buf, "min {d:.1} / avg {d:.1} / max {d:.1} ms", .{ st.min_ms, st.avg_ms, st.max_ms }) catch "?");
+    Gui.label(std.mem.printSentinel(&mm_buf, "min {d:.1} / avg {d:.1} / max {d:.1} ms", .{ st.min_ms, st.avg_ms, st.max_ms }, 0) catch "?");
 
     if (comptime @hasDecl(Game, "frameHistory")) {
         // Mini graph: newest 40 frames, one char each, full bar = 33.3ms
@@ -187,7 +187,7 @@ fn drawFpsHeader(game: anytype, comptime Gui: type) void {
             }
             bar[hist.len] = 0;
             var graph_buf: [64]u8 = undefined;
-            Gui.label(std.fmt.bufPrintZ(&graph_buf, "[{s}]", .{bar[0..hist.len :0]}) catch "?");
+            Gui.label(std.mem.printSentinel(&graph_buf, "[{s}]", .{bar[0..hist.len :0]}, 0) catch "?");
         }
     }
 }
@@ -302,7 +302,7 @@ fn drawPerfGroup(
             Gui.tableNextRow();
             var name_buf: [96]u8 = undefined;
             _ = Gui.tableNextColumn();
-            Gui.label(std.fmt.bufPrintZ(&name_buf, "{s}", .{r.name}) catch "?");
+            Gui.label(std.mem.printSentinel(&name_buf, "{s}", .{r.name}, 0) catch "?");
             var cell: [24]u8 = undefined;
             _ = Gui.tableNextColumn();
             Gui.label(fmtPhase(&cell, r.tick_ns));
@@ -321,9 +321,9 @@ fn drawPerfGroup(
     if (full_count > rows.len) {
         // Truncated: total still covers all `full_count` units, but only
         // the priciest `rows.len` are listed above.
-        Gui.label(std.fmt.bufPrintZ(&total_buf, "Total {s}: {d:.2}ms (top {d} of {d})", .{ title, nsToMs(full_total_ns), rows.len, full_count }) catch "?");
+        Gui.label(std.mem.printSentinel(&total_buf, "Total {s}: {d:.2}ms (top {d} of {d})", .{ title, nsToMs(full_total_ns), rows.len, full_count }, 0) catch "?");
     } else {
-        Gui.label(std.fmt.bufPrintZ(&total_buf, "Total {s}: {d:.2}ms", .{ title, nsToMs(full_total_ns) }) catch "?");
+        Gui.label(std.mem.printSentinel(&total_buf, "Total {s}: {d:.2}ms", .{ title, nsToMs(full_total_ns) }, 0) catch "?");
     }
 }
 
@@ -377,9 +377,9 @@ pub const Systems = struct {
             // ── Stats ──
             if (Gui.treeNode("Stats")) {
                 var buf: [64]u8 = undefined;
-                Gui.label(std.fmt.bufPrintZ(&buf, "Entities: {d}", .{game.active_world.ecs_backend.entityCount()}) catch "?");
+                Gui.label(std.mem.printSentinel(&buf, "Entities: {d}", .{game.active_world.ecs_backend.entityCount()}, 0) catch "?");
                 var frame_buf: [64]u8 = undefined;
-                Gui.label(std.fmt.bufPrintZ(&frame_buf, "Frame: {d}", .{game.frame_number}) catch "?");
+                Gui.label(std.mem.printSentinel(&frame_buf, "Frame: {d}", .{game.frame_number}, 0) catch "?");
                 Gui.treePop();
             }
 
@@ -392,13 +392,25 @@ pub const Systems = struct {
                 if (Gui.button("Pause")) game.pause();
             }
             Gui.sameLine();
-            if (Gui.button("0.25x")) { game.setTimeScale(0.25); dirty = true; }
+            if (Gui.button("0.25x")) {
+                game.setTimeScale(0.25);
+                dirty = true;
+            }
             Gui.sameLine();
-            if (Gui.button("0.5x")) { game.setTimeScale(0.5); dirty = true; }
+            if (Gui.button("0.5x")) {
+                game.setTimeScale(0.5);
+                dirty = true;
+            }
             Gui.sameLine();
-            if (Gui.button("1x")) { game.setTimeScale(1.0); dirty = true; }
+            if (Gui.button("1x")) {
+                game.setTimeScale(1.0);
+                dirty = true;
+            }
             Gui.sameLine();
-            if (Gui.button("2x")) { game.setTimeScale(2.0); dirty = true; }
+            if (Gui.button("2x")) {
+                game.setTimeScale(2.0);
+                dirty = true;
+            }
 
             time_scale_slider = game.getTimeScale();
             _ = Gui.sliderFloat("Time Scale", &time_scale_slider, 0, 3);
@@ -428,7 +440,7 @@ pub const Systems = struct {
                 for (categories) |cat| {
                     var cat_on = game.isGizmoCategoryEnabled(cat.id);
                     var name_buf: [64]u8 = undefined;
-                    const name_z = std.fmt.bufPrintZ(&name_buf, "{s}", .{cat.name}) catch "?";
+                    const name_z = std.mem.printSentinel(&name_buf, "{s}", .{cat.name}, 0) catch "?";
                     if (Gui.checkbox(name_z, &cat_on)) {
                         game.setGizmoCategory(cat.id, cat_on);
                         dirty = true;
@@ -591,11 +603,11 @@ fn drawEntityBrowser(game: anytype, comptime Gui: type) void {
 
                 _ = Gui.tableNextColumn();
                 var id_buf: [16]u8 = undefined;
-                Gui.label(std.fmt.bufPrintZ(&id_buf, "{d}", .{entity}) catch "?");
+                Gui.label(std.mem.printSentinel(&id_buf, "{d}", .{entity}, 0) catch "?");
 
                 _ = Gui.tableNextColumn();
                 var pos_buf: [48]u8 = undefined;
-                Gui.label(std.fmt.bufPrintZ(&pos_buf, "({d:.0}, {d:.0})", .{ pos.x, pos.y }) catch "?");
+                Gui.label(std.mem.printSentinel(&pos_buf, "({d:.0}, {d:.0})", .{ pos.x, pos.y }, 0) catch "?");
 
                 _ = Gui.tableNextColumn();
                 var tags_buf: [256]u8 = undefined;
@@ -618,7 +630,7 @@ fn drawEntityBrowser(game: anytype, comptime Gui: type) void {
 
                 _ = Gui.tableNextColumn();
                 var sel_buf: [24]u8 = undefined;
-                const sel_label = std.fmt.bufPrintZ(&sel_buf, "Select##{d}", .{entity}) catch "?";
+                const sel_label = std.mem.printSentinel(&sel_buf, "Select##{d}", .{entity}, 0) catch "?";
                 if (Gui.button(sel_label)) {
                     selected_entity = entity;
                 }
@@ -629,7 +641,7 @@ fn drawEntityBrowser(game: anytype, comptime Gui: type) void {
         }
 
         var total_buf: [48]u8 = undefined;
-        Gui.label(std.fmt.bufPrintZ(&total_buf, "Total: {d}", .{game.active_world.ecs_backend.entityCount()}) catch "?");
+        Gui.label(std.mem.printSentinel(&total_buf, "Total: {d}", .{game.active_world.ecs_backend.entityCount()}, 0) catch "?");
     }
     Gui.endWindow();
 }
@@ -646,7 +658,7 @@ fn drawEntityDetail(game: anytype, comptime Gui: type) void {
 
     if (Gui.beginWindow("Entity Detail")) {
         var id_buf: [32]u8 = undefined;
-        Gui.label(std.fmt.bufPrintZ(&id_buf, "Entity: {d}", .{entity}) catch "?");
+        Gui.label(std.mem.printSentinel(&id_buf, "Entity: {d}", .{entity}, 0) catch "?");
 
         if (Gui.button("Deselect")) {
             selected_entity = null;
@@ -658,9 +670,9 @@ fn drawEntityDetail(game: anytype, comptime Gui: type) void {
         if (game.active_world.ecs_backend.getComponent(entity, PositionOf(@TypeOf(game.*)))) |pos| {
             if (Gui.treeNode("Position")) {
                 var buf: [64]u8 = undefined;
-                Gui.label(std.fmt.bufPrintZ(&buf, "x: {d:.2}", .{pos.x}) catch "?");
+                Gui.label(std.mem.printSentinel(&buf, "x: {d:.2}", .{pos.x}, 0) catch "?");
                 var buf2: [64]u8 = undefined;
-                Gui.label(std.fmt.bufPrintZ(&buf2, "y: {d:.2}", .{pos.y}) catch "?");
+                Gui.label(std.mem.printSentinel(&buf2, "y: {d:.2}", .{pos.y}, 0) catch "?");
                 Gui.treePop();
             }
         }
@@ -678,12 +690,12 @@ fn showStructFields(comptime Gui: type, ptr: anytype, comptime T: type) void {
     const info = @typeInfo(T);
     if (info != .@"struct") return;
 
-    inline for (info.@"struct".fields) |field| {
-        if (field.name[0] == '_') continue;
+    inline for (info.@"struct".field_names, info.@"struct".field_types) |field_name, field_type| {
+        if (field_name[0] == '_') continue;
 
         var buf: [128]u8 = undefined;
-        const value = @field(ptr.*, field.name);
-        const label = formatField(&buf, field.name, field.type, value) catch "?";
+        const value = @field(ptr.*, field_name);
+        const label = formatField(&buf, field_name, field_type, value) catch "?";
         Gui.label(label);
     }
 }
@@ -691,7 +703,7 @@ fn showStructFields(comptime Gui: type, ptr: anytype, comptime T: type) void {
 /// Deinit a query iterator — handles both mock (0 args) and real ECS (1 arg: allocator).
 fn deinitIter(iter: anytype, alloc: anytype) void {
     const DeinitFn = @TypeOf(@TypeOf(iter.*).deinit);
-    const params = @typeInfo(DeinitFn).@"fn".params;
+    const params = @typeInfo(DeinitFn).@"fn".param_types;
     if (params.len == 1) {
         iter.deinit();
     } else {
@@ -767,31 +779,31 @@ fn serializeDebugState(game: anytype, buf: *[4096]u8) usize {
         .{ "gizmos_enabled", game.gizmos_enabled },
     };
     inline for (fields) |f| {
-        const line = std.fmt.bufPrint(buf[pos..], "{s}={s}\n", .{ f[0], if (f[1]) "1" else "0" }) catch return pos;
+        const line = std.mem.print(buf[pos..], "{s}={s}\n", .{ f[0], if (f[1]) "1" else "0" }) catch return pos;
         pos += line.len;
     }
 
     // Time scale
     {
-        const line = std.fmt.bufPrint(buf[pos..], "time_scale={d:.2}\n", .{game.getTimeScale()}) catch return pos;
+        const line = std.mem.print(buf[pos..], "time_scale={d:.2}\n", .{game.getTimeScale()}) catch return pos;
         pos += line.len;
     }
 
     // Gizmo categories
     {
-        const line = std.fmt.bufPrint(buf[pos..], "category_0={s}\n", .{if (game.isGizmoCategoryEnabled(0)) "1" else "0"}) catch return pos;
+        const line = std.mem.print(buf[pos..], "category_0={s}\n", .{if (game.isGizmoCategoryEnabled(0)) "1" else "0"}) catch return pos;
         pos += line.len;
     }
     const categories = @TypeOf(game.*).gizmo_categories;
     for (categories) |cat| {
-        const line = std.fmt.bufPrint(buf[pos..], "category_{d}={s}\n", .{ cat.id, if (game.isGizmoCategoryEnabled(cat.id)) "1" else "0" }) catch return pos;
+        const line = std.mem.print(buf[pos..], "category_{d}={s}\n", .{ cat.id, if (game.isGizmoCategoryEnabled(cat.id)) "1" else "0" }) catch return pos;
         pos += line.len;
     }
 
     // Component filters
     for (0..MAX_COMPONENTS) |i| {
         if (component_filters[i]) {
-            const line = std.fmt.bufPrint(buf[pos..], "filter_{d}=1\n", .{i}) catch return pos;
+            const line = std.mem.print(buf[pos..], "filter_{d}=1\n", .{i}) catch return pos;
             pos += line.len;
         }
     }
@@ -808,7 +820,7 @@ const GizmoCategoryEntry = struct { name: []const u8, id: u8 };
 const MockGame = struct {
     gizmos_enabled: bool = true,
     time_scale: f32 = 1.0,
-    category_enabled: [32]bool = [_]bool{true} ** 32,
+    category_enabled: [32]bool = @splat(true),
 
     pub const gizmo_categories = [_]GizmoCategoryEntry{
         .{ .name = "Workers", .id = 1 },
@@ -834,7 +846,7 @@ fn resetModuleState() void {
     debug_visible = false;
     show_perf = true;
     show_entities = false;
-    component_filters = [_]bool{false} ** MAX_COMPONENTS;
+    component_filters = @splat(false);
 }
 
 test "roundtrip: save then load restores state" {
@@ -925,11 +937,11 @@ test "empty content does nothing" {
 
 fn formatField(buf: []u8, name: []const u8, comptime T: type, value: T) ![:0]u8 {
     return switch (@typeInfo(T)) {
-        .float => std.fmt.bufPrintZ(buf, "{s}: {d:.3}", .{ name, value }),
-        .int, .comptime_int => std.fmt.bufPrintZ(buf, "{s}: {d}", .{ name, value }),
-        .bool => std.fmt.bufPrintZ(buf, "{s}: {s}", .{ name, if (value) "true" else "false" }),
-        .@"enum" => std.fmt.bufPrintZ(buf, "{s}: {s}", .{ name, @tagName(value) }),
-        else => std.fmt.bufPrintZ(buf, "{s}: ({s})", .{ name, @typeName(T) }),
+        .float => std.mem.printSentinel(buf, "{s}: {d:.3}", .{ name, value }, 0),
+        .int, .comptime_int => std.mem.printSentinel(buf, "{s}: {d}", .{ name, value }, 0),
+        .bool => std.mem.printSentinel(buf, "{s}: {s}", .{ name, if (value) "true" else "false" }, 0),
+        .@"enum" => std.mem.printSentinel(buf, "{s}: {s}", .{ name, @tagName(value) }, 0),
+        else => std.mem.printSentinel(buf, "{s}: ({s})", .{ name, @typeName(T) }, 0),
     };
 }
 
@@ -1146,17 +1158,17 @@ const InspectorMock = struct {
     const Brain = struct { mood: Mood = .calm, target: ?u32 = null };
     const Tag = struct {};
     const LongName = struct { n: i16 = 0 };
-    const long_name = "C" ** 130;
+    const long_name = &@as([130]u8, @splat('C'));
 
     const max_entities = 64;
 
     const Ecs = struct {
-        alive: [max_entities]bool = [_]bool{false} ** max_entities,
-        pos: [max_entities]?Pos = [_]?Pos{null} ** max_entities,
-        health: [max_entities]?Health = [_]?Health{null} ** max_entities,
-        brain: [max_entities]?Brain = [_]?Brain{null} ** max_entities,
-        tag: [max_entities]?Tag = [_]?Tag{null} ** max_entities,
-        long: [max_entities]?LongName = [_]?LongName{null} ** max_entities,
+        alive: [max_entities]bool = @splat(false),
+        pos: [max_entities]?Pos = @splat(null),
+        health: [max_entities]?Health = @splat(null),
+        brain: [max_entities]?Brain = @splat(null),
+        tag: [max_entities]?Tag = @splat(null),
+        long: [max_entities]?LongName = @splat(null),
 
         fn slot(self: *Ecs, comptime T: type) *[max_entities]?T {
             return switch (T) {
@@ -1250,7 +1262,7 @@ const InspectorMock = struct {
             check_box = null;
         }
         fn rec(comptime fmt: []const u8, args: anytype) void {
-            const line = std.fmt.bufPrint(buf[len..], fmt ++ "|\n", args) catch @panic("transcript full");
+            const line = std.mem.print(buf[len..], fmt ++ "|\n", args) catch @panic("transcript full");
             len += line.len;
         }
         fn transcript() []const u8 {

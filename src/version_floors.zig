@@ -28,6 +28,7 @@
 //! just not the pairing the backend was released against.
 
 const std = @import("std");
+const zon_owned = @import("zon_owned.zig");
 const config = @import("config.zig");
 
 /// The pin comparison lives in `config` (PR #733) so the generate-time
@@ -148,7 +149,7 @@ pub const FloorViolation = struct {
             .compile_break => "requires",
             .curated => "is released against",
         };
-        return std.fmt.bufPrint(
+        return std.mem.print(
             buf,
             "{s} {s} {s} labelle-core >= {s}; got {s} ({s}). Pass --core-version={s}, the core it was released against.",
             .{ self.backend, self.backend_version, verb, self.core_floor, self.core_version, self.why, self.recommended_core },
@@ -343,7 +344,7 @@ pub const TrioViolation = struct {
             .compile_break => "requires",
             .curated => "is released against",
         };
-        return std.fmt.bufPrint(
+        return std.mem.print(
             buf,
             "{s} {s} {s} {s} >= {s}; got core {s} / engine {s} / gfx {s} ({s}). Pass {s}={s} (the curated set is core {s} / engine {s} / gfx {s}).",
             .{
@@ -908,7 +909,7 @@ test "init refuses --backend=bgfx --core-version=1.26.0 with a named diagnostic,
     try std.testing.expectEqualStrings("2.1.0", v.core_floor);
     try std.testing.expectEqualStrings("2.1.0", v.recommended_core);
     const msg = v.describe(&buf);
-    const want = try std.fmt.bufPrint(&want_buf, "bgfx {s} requires labelle-core >= 2.1.0; got 1.26.0 (", .{bgfx.version});
+    const want = try std.mem.print(&want_buf, "bgfx {s} requires labelle-core >= 2.1.0; got 1.26.0 (", .{bgfx.version});
     try std.testing.expect(std.mem.startsWith(u8, msg, want));
     try std.testing.expect(std.mem.indexOf(u8, msg, "modulate2x") != null);
     try std.testing.expect(std.mem.indexOf(u8, msg, "--core-version=2.1.0") != null);
@@ -982,7 +983,7 @@ test "a project.labelle with NO .backend resolves to bgfx and the builtin bgfx 0
     const src: [:0]const u8 =
         \\.{ .name = "g", .y_axis = .down, .core_version = "2.1.0", .engine_version = "3.4.1", .gfx_version = "2.2.0" }
     ;
-    const cfg = try std.zon.parse.fromSliceAlloc(config.ProjectConfig, arena.allocator(), src, null, .{});
+    const cfg = try zon_owned.fromSliceAlloc(config.ProjectConfig, arena.allocator(), src, null, .{});
 
     // Mechanism: the key really is ABSENT (null), and it is
     // `effectiveBackend`'s no-package branch that picks bgfx — not an
