@@ -6,11 +6,8 @@
     .version = "0.127.1",
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
-        // Zig 0.17: this pin does NOT build there. No zspec release supports
-        // 0.17 yet; the fix is the unmerged apotema/zspec#49 (branch
-        // `trello-192-zig-017`, commit 0ca0234). Until that is released, build
-        // and test with `zig build --fork=<checkout of that branch>`, then
-        // bump this pin to the release.
+        // v0.10.0 is the first zspec release that builds on Zig 0.17 (it
+        // still builds on 0.16 too).
         .zspec = .{
             .url = "https://github.com/apotema/zspec/archive/v0.10.0.tar.gz",
             .hash = "zspec-0.10.0-jaKLbbQlBABK3_qQJn5tDMF0wbJmepYdXFQug35tOur4",
@@ -23,7 +20,12 @@
         // as a dependency (the sibling `../labelle-gui` isn't there).
         // Now its own URL-pinned repo so any consumer resolves it.
         //
-        // Pinned to flow-codegen `main` (4073b58): RFC-FLOW-VOCABULARY
+        // Pinned to flow-codegen v0.2.1, the Zig 0.17 port of the v0.2.0
+        // line (same vocabulary and API; its emitted code is Zig 0.17).
+        // Do NOT move to v0.3.0 without porting: it removes
+        // `flow_io.buildEvent`, which the assembler calls.
+        //
+        // The v0.2.x line carries (from 4073b58): RFC-FLOW-VOCABULARY
         // phase 6 — retires the legacy `event:` header; flows now use
         // pure node-form `Event/Emit` with name-routed dispatch. Phase
         // 3 (CustomNode + v1→v2 converter) landed in df31f1e; phases
@@ -40,8 +42,8 @@
         // -C ../flow-codegen rev-parse <sha>`). Truncated/typo'd
         // shas surface as EndOfStream, not a clear "not found".
         .flow_codegen = .{
-            .url = "git+https://github.com/labelle-toolkit/flow-codegen.git?ref=v0.2.0#82e8c3d1899707124242c9bdd4ccf9376e4c7783",
-            .hash = "flow_codegen-0.1.0-PFKUp-upCgBZvpfJeM-gBX5-cSE6bDsrG8cJJ06zdvCe",
+            .url = "git+https://github.com/labelle-toolkit/flow-codegen.git?ref=v0.2.1#daaf6d05b3f8a21a9b5c1ba6a8f67869f2873484",
+            .hash = "flow_codegen-0.2.1-PFKUp2KoCgBlcNn8dww0laHv5NccFU977QHI35Cg0W3I",
         },
     },
     .paths = .{
