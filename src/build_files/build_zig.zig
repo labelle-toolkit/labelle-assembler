@@ -1040,6 +1040,14 @@ pub fn generateBuildZig(allocator: std.mem.Allocator, cfg: ProjectConfig, opts: 
     // `v2_manifest` unconditionally.
     const manifest = v2_manifest orelse return error.ExternalBackendNeedsManifest;
 
+    // Every non-desktop header below imports the backend hook; without a
+    // declared `.build_hook` nothing is staged and the import would dangle.
+    // `generate` reports this with its message (`provider_contracts`); this is
+    // the same rule on the direct `generateBuildZig` path.
+    if (manifest_v2_splice.platformNeedsBuildHook(cfg.platform) and
+        manifest_v2_splice.platformEntry(manifest, cfg.platform) != null and
+        manifest.build_hook == null) return error.V2PlatformNeedsBuildHook;
+
     if (cfg.platform == .wasm) {
         // manifest-v2 wasm: the header imports the backend hook and resolves the
         // STATIC wasm32-emscripten target inline (design §3 — a fixed .triple, so NO

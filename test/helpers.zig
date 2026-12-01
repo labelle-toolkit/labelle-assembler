@@ -534,6 +534,28 @@ pub fn genWgpuV2BuildZig(
     return generate.generateBuildZig(allocator, cfg, opts);
 }
 
+// `backends/wgpu_v2web`: the wgpu manifest plus the wasm contract bgfx ships
+// (`.wasm` capability, `.platforms.wasm` entry, emsdk root dep, a `post_wire`
+// hook doing the emcc link with WebGPU). Stands in for labelle-wgpu's web
+// branch: it proves a backend gets a web build from its manifest alone.
+pub const wgpu_v2web_fixture_package = generate.PluginDep{ .name = "wgpu_v2web", .repo = "local:backends/wgpu_v2web" };
+
+/// Generate a build.zig against the wgpu web fixture (`cfg.platform` picks
+/// desktop or wasm).
+pub fn genWgpuV2WebBuildZig(
+    allocator: std.mem.Allocator,
+    cfg_in: generate.ProjectConfig,
+    opts_in: generate.BuildZigOptions,
+) ![]const u8 {
+    var cfg = cfg_in;
+    cfg.backend = .wgpu;
+    cfg.backend_package = wgpu_v2web_fixture_package;
+    var opts = opts_in;
+    opts.project_dir = ".";
+    opts.backend_manifest_name = "backend.manifest.v2.zon";
+    return generate.generateBuildZig(allocator, cfg, opts);
+}
+
 // ── THIRD-PARTY (open-config) v2 fixture (manifest-v2, epic #453 PR 11) ──
 // `backends/acme_foo` is a HYPOTHETICAL third-party backend: selected purely by
 // NAME + package with NO matching `Backend` enum tag, declaring a NON-`labelle.`

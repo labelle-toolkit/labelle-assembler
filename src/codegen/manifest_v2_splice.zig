@@ -74,6 +74,8 @@ pub const isDesktopByteAnchor = common.isDesktopByteAnchor;
 pub const hook_import_name = common.hook_import_name;
 pub const stageBackendBuildHook = common.stageBackendBuildHook;
 pub const platformEntry = common.platformEntry;
+pub const platformNeedsBuildHook = common.platformNeedsBuildHook;
+pub const missingBuildHookMessage = common.missingBuildHookMessage;
 pub const renderPackageV2 = common.renderPackageV2;
 pub const emitRootBuildDepsV2 = common.emitRootBuildDepsV2;
 

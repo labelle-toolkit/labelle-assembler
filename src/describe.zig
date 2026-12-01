@@ -495,6 +495,7 @@ test "describe: an explicit .backend_package wins, and a local package reports l
     try f.tmp.dir.createDirPath(testing.io, "vendor/bgfx");
     try f.tmp.dir.writeFile(testing.io, .{ .sub_path = "vendor/bgfx/" ++ manifest_v2.V2_MANIFEST_NAME, .data = test_manifest_desktop_android });
     try writeTemplates(f.tmp.dir, "vendor/bgfx");
+    try f.tmp.dir.writeFile(testing.io, .{ .sub_path = "vendor/bgfx/backend.hook.zig", .data = "" });
     const cfg = try f.parse(
         \\.{ .name = "g", .backend = .bgfx,
         \\   .backend_package = .{ .name = "bgfx", .repo = "local:vendor/bgfx", .version = "0.99.0" } }
@@ -670,7 +671,7 @@ test "describe: human output" {
 /// passes generate's template check.
 fn writeTemplates(dir: std.Io.Dir, pkg_rel: []const u8) !void {
     var buf: [512]u8 = undefined;
-    for ([_][]const u8{ "t/d.txt", "t/a.txt", "templates/desktop.txt", "templates/android.txt" }) |t| {
+    for ([_][]const u8{ "t/d.txt", "t/a.txt", "t/w.txt", "templates/desktop.txt", "templates/android.txt" }) |t| {
         const path = try std.mem.print(&buf, "{s}/{s}", .{ pkg_rel, t });
         try dir.createDirPath(testing.io, std.fs.path.dirname(path).?);
         try dir.writeFile(testing.io, .{ .sub_path = path, .data = "" });
@@ -698,12 +699,16 @@ const callback_desktop = ".desktop = .{ .entry = \"t/d.txt\", .loop_style = .cal
 const callback_desktop_declared = ".desktop = .{ .entry = \"t/d.txt\", .loop_style = .callback, .target = .native, .package = .binary, .lifecycle = .{ .runner_module_var = true } },";
 const privileged_desktop = ".desktop = .{ .entry = \"t/d.txt\", .loop_style = .callback, .target = .native, .package = .binary, .lifecycle = .{ .preview = .sokol_readback } },";
 const loop_android = ".android = .{ .entry = \"t/a.txt\", .loop_style = .loop, .target = .resolved, .package = .{ .apk = .{} } },";
+/// The wasm entry bgfx ships (callback loop, static triple, emsdk root dep).
+const callback_wasm = ".wasm = .{ .entry = \"t/w.txt\", .loop_style = .callback, .target = .{ .triple = \"wasm32-emscripten\" }, .root_build_deps = .{ .{ .name = \"emsdk\", .resolution = .builtin } }, .package = .{ .web = .{ .shell = null } } },";
 
 const acme_cfg = ".{ .name = \"g\", .y_axis = .up, .backend_package = .{ .name = \"acme\", .repo = \"github.com/acme/labelle-acme\", .version = \"1.0.0\" } }";
 const acme_dir = "plugins/github.com/acme/labelle-acme/1.0.0";
 const sokol_cfg = ".{ .name = \"g\", .y_axis = .up, .backend = .sokol }";
 const sokol_dir = "plugins/github.com/labelle-toolkit/labelle-sokol/" ++ ProjectConfig.builtinProvider(.sokol).?.version;
 const bgfx_dir = "plugins/github.com/labelle-toolkit/labelle-bgfx/" ++ ProjectConfig.builtinProvider(.bgfx).?.version;
+const wgpu_cfg = ".{ .name = \"g\", .y_axis = .up, .backend = .wgpu }";
+const wgpu_dir = "plugins/github.com/labelle-toolkit/labelle-wgpu/" ++ ProjectConfig.builtinProvider(.wgpu).?.version;
 
 fn caseManifest(a: std.mem.Allocator, c: Case) ![]const u8 {
     if (c.raw) |r| {
@@ -712,7 +717,16 @@ fn caseManifest(a: std.mem.Allocator, c: Case) ![]const u8 {
         // Splice `.build_hook` in before the closing brace.
         return a.print("{s}    .build_hook = \"backend.hook.zig\",\n}}", .{base[0 .. base.len - 1]});
     }
-    return manifestV2(a, c.id, c.caps, c.platforms);
+    const base = try manifestV2(a, c.id, c.caps, c.platforms);
+    if (!c.hook) return base;
+    return a.print("{s}    .build_hook = \"backend.hook.zig\",\n}}", .{base[0 .. base.len - 1]});
+}
+
+/// Install a case's package: its manifest (plus templates) and, when the
+/// case declares one, an empty build hook file.
+fn installCase(f: *Fixture, c: Case) !void {
+    try f.installFile(c.pkg, c.file, try caseManifest(f.arena(), c));
+    if (c.hook) try f.installFile(c.pkg, "backend.hook.zig", "");
 }
 
 /// One row of the describe ↔ generate agreement table.
@@ -729,6 +743,9 @@ const Case = struct {
     caps: []const u8 = ".screenshots, .android",
     platforms: []const u8 = loop_desktop,
     raw: ?[]const u8 = null,
+    /// Declare `.build_hook` and ship the hook file (a non-desktop entry
+    /// needs one).
+    hook: bool = false,
     /// The error generate fails with, or null when it passes every check.
     expect: ?[]const u8,
     /// The `backend.id` describe reports (checked whenever set, supported
@@ -743,7 +760,13 @@ const cases = [_]Case{
     .{ .name = "happy: built-in without .id derives labelle.<name>", .cfg = sokol_cfg, .pkg = sokol_dir, .expect = null, .expect_id = "labelle.sokol" },
     .{ .name = "happy: third-party with a vendor id", .cfg = acme_cfg, .pkg = acme_dir, .id = "acme.acme", .expect = null, .expect_id = "acme.acme" },
     .{ .name = "happy: declared callback lifecycle", .cfg = acme_cfg, .pkg = acme_dir, .id = "acme.acme", .platforms = callback_desktop_declared, .expect = null, .expect_id = "acme.acme" },
-    .{ .name = "happy: an android entry + capability", .cfg = acme_cfg, .target = "android", .pkg = acme_dir, .id = "acme.acme", .caps = ".android, .surface_loss", .platforms = loop_android, .expect = null, .expect_id = "acme.acme" },
+    .{ .name = "happy: an android entry + capability", .cfg = acme_cfg, .target = "android", .pkg = acme_dir, .id = "acme.acme", .caps = ".android, .surface_loss", .platforms = loop_android, .hook = true, .expect = null, .expect_id = "acme.acme" },
+    .{ .name = "android entry without a build hook", .cfg = acme_cfg, .target = "android", .pkg = acme_dir, .id = "acme.acme", .caps = ".android, .surface_loss", .platforms = loop_android, .expect = "V2PlatformNeedsBuildHook", .expect_id = "acme.acme" },
+    // wgpu on the web: decided by its manifest alone, like bgfx.
+    .{ .name = "happy: wgpu on wasm with the web contract", .cfg = wgpu_cfg, .target = "wasm", .pkg = wgpu_dir, .id = "labelle.wgpu", .caps = ".compressed_textures, .wasm", .platforms = loop_desktop ++ callback_wasm, .hook = true, .expect = null, .expect_id = "labelle.wgpu" },
+    .{ .name = "wgpu on wasm, manifest without .wasm (as released)", .cfg = wgpu_cfg, .target = "wasm", .pkg = wgpu_dir, .id = "labelle.wgpu", .caps = ".compressed_textures", .expect = "UnsupportedCapability", .expect_id = "labelle.wgpu" },
+    .{ .name = "wgpu wasm entry without a build hook", .cfg = wgpu_cfg, .target = "wasm", .pkg = wgpu_dir, .id = "labelle.wgpu", .caps = ".compressed_textures, .wasm", .platforms = loop_desktop ++ callback_wasm, .expect = "V2PlatformNeedsBuildHook", .expect_id = "labelle.wgpu" },
+    .{ .name = "wgpu declares .wasm but no wasm entry", .cfg = wgpu_cfg, .target = "wasm", .pkg = wgpu_dir, .id = "labelle.wgpu", .caps = ".compressed_textures, .wasm", .expect = "V2PlatformUnsupported", .expect_id = "labelle.wgpu" },
     .{ .name = "no manifest at all", .cfg = acme_cfg, .pkg = acme_dir, .file = null, .expect = "ExternalBackendNeedsManifest" },
     .{ .name = "legacy-only manifest", .cfg = acme_cfg, .pkg = acme_dir, .file = manifest_splice.LEGACY_MANIFEST_NAME, .raw = ".{ .id = \"acme.acme\", .capabilities = .{ .screenshots } }", .expect = "ExternalBackendNeedsManifest" },
     .{ .name = "unparseable v2 manifest", .cfg = acme_cfg, .pkg = acme_dir, .raw = ".{ .manifest_version = 2, .dir_name = }", .expect = "BackendManifestParseError" },
@@ -771,8 +794,7 @@ test "describe: agrees with generate's provider check on every case (supported/r
         var f = try Fixture.init();
         defer f.deinit();
         const a = f.arena();
-        const manifest = try caseManifest(a, c);
-        try f.installFile(c.pkg, c.file, manifest);
+        try installCase(&f, c);
         var cfg = try f.parse(c.cfg);
 
         const d = try describeWith(a, cfg, f.dir, c.target, .{ .editor_preview_env = c.env });
@@ -813,8 +835,7 @@ test "describe: the failing cases fail the real generate with the same error" {
         var f = try Fixture.init();
         defer f.deinit();
         const a = f.arena();
-        const manifest = try caseManifest(a, c);
-        try f.installFile(c.pkg, c.file, manifest);
+        try installCase(&f, c);
         var cfg = try f.parse(c.cfg);
         cfg.platform = parseTarget(c.target).?;
         const out = try std.fs.path.join(a, &.{ f.dir, ".labelle" });
@@ -1014,6 +1035,7 @@ const test_manifest_desktop_android =
     \\        .desktop = .{ .entry = "templates/desktop.txt", .loop_style = .loop, .target = .native, .package = .binary },
     \\        .android = .{ .entry = "templates/android.txt", .loop_style = .callback, .target = .resolved, .package = .{ .apk = .{} }, .lifecycle = .{} },
     \\    },
+    \\    .build_hook = "backend.hook.zig",
     \\}
 ;
 

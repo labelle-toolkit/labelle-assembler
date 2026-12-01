@@ -2138,6 +2138,110 @@ pub const MANIFEST_V2_BGFX_WASM_GOLDEN = struct {
     }
 };
 
+// ── manifest-v2 wgpu WASM GOLDEN cell (wgpu on the web) ──
+// The assembler names no backend for web: a backend gets a wasm build.zig when
+// its manifest declares `.wasm`, a `.platforms.wasm` entry and a `build_hook`.
+// `backends/wgpu_v2web` is the wgpu manifest plus that contract, so this cell
+// proves wgpu generates for web through the same generic path as bgfx/raylib.
+// What is specific to it: NO wasm artifacts (no glfw, no native wgpu archive),
+// so the declarative link section links nothing and emcc links the game lib
+// alone in the hook, and the desktop-only macOS frameworks stay off the web.
+pub const MANIFEST_V2_WGPU_WASM_GOLDEN = struct {
+    const golden = @embedFile("goldens/wgpu_v2web_wasm.build.zig");
+
+    const wasm_cfg: generate.ProjectConfig = .{
+        .name = "anchor-game",
+        .backend = .wgpu,
+        .platform = .wasm,
+        .ecs = .mock,
+    };
+
+    fn genWgpuWasm() ![]const u8 {
+        return h.genWgpuV2WebBuildZig(std.testing.allocator, wasm_cfg, .{});
+    }
+
+    test "golden: v2 wgpu-wasm build.zig matches the committed golden" {
+        const out = try genWgpuWasm();
+        defer std.testing.allocator.free(out);
+        try std.testing.expectEqualStrings(golden, out);
+    }
+
+    test "golden: v2 wgpu-wasm build.zig is syntactically valid Zig" {
+        const out = try genWgpuWasm();
+        defer std.testing.allocator.free(out);
+        const dup = try std.testing.allocator.dupeSentinel(u8, out, 0);
+        defer std.testing.allocator.free(dup);
+        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .{});
+        defer ast.deinit(std.testing.allocator);
+        try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
+    }
+
+    test "v2 wgpu-wasm: static wasm32 target, hook post_wire, no desktop artifacts or frameworks" {
+        const out = try genWgpuWasm();
+        defer std.testing.allocator.free(out);
+        try std.testing.expect(std.mem.indexOf(u8, out, ".cpu_arch = .wasm32,") != null);
+        try std.testing.expect(std.mem.indexOf(u8, out, ".os_tag = .emscripten,") != null);
+        try std.testing.expect(std.mem.indexOf(u8, out, "backend_build_hook = @import(\"backend_build_hook.zig\")") != null);
+        try std.testing.expect(std.mem.indexOf(u8, out, "backend_build_hook.post_wire(b, .{") != null);
+        try std.testing.expect(std.mem.indexOf(u8, out, ".platform = .wasm,") != null);
+        try std.testing.expect(std.mem.indexOf(u8, out, "backend_build_hook.resolve_target(") == null);
+        try std.testing.expect(std.mem.indexOf(u8, out, "b.dependency(\"labelle_wgpu\"") != null);
+        try std.testing.expect(std.mem.indexOf(u8, out, "const backend_gfx = backend_dep.module(\"gfx\");") != null);
+        // No wasm artifacts: nothing declared, nothing linked into the lib.
+        try std.testing.expect(std.mem.indexOf(u8, out, "backend_dep.artifact(") == null);
+        try std.testing.expect(std.mem.indexOf(u8, out, "wasm.root_module.linkLibrary(") == null);
+        // The macOS frameworks are a desktop declaration.
+        try std.testing.expect(std.mem.indexOf(u8, out, "linkFramework") == null);
+        try std.testing.expect(std.mem.indexOf(u8, out, "fn unifyCoreDiamond(") != null);
+    }
+
+    test "v2 wgpu-wasm: declaring web leaves the desktop build.zig byte-identical" {
+        // The web additions (capability, wasm entry, build_hook) must not touch
+        // the desktop graph: desktop is hookless and never imports the hook.
+        const web = try h.genWgpuV2WebBuildZig(std.testing.allocator, .{ .name = "anchor-game", .backend = .wgpu, .ecs = .mock }, .{});
+        defer std.testing.allocator.free(web);
+        try std.testing.expectEqualStrings(MANIFEST_V2_WGPU_GOLDEN.golden, web);
+    }
+
+    test "v2 wgpu-wasm build.zig.zon carries the emsdk root build dep" {
+        var cfg = wasm_cfg;
+        cfg.backend_package = h.wgpu_v2web_fixture_package;
+        const zon = try generate.generateBuildZigZon(std.testing.allocator, cfg, null, null, ".", .{ .backend_manifest_name = "backend.manifest.v2.zon" });
+        defer std.testing.allocator.free(zon);
+        try std.testing.expect(std.mem.indexOf(u8, zon, ".emsdk = .{") != null);
+        try std.testing.expect(std.mem.indexOf(u8, zon, "git+https://github.com/emscripten-core/emsdk#4.0.9") != null);
+    }
+
+    test "v2 wgpu-wasm: generate stages the hook next to the wasm build.zig" {
+        var cfg = wasm_cfg;
+        cfg.backend_package = h.wgpu_v2web_fixture_package;
+        var tmp = std.testing.tmpDir(.{});
+        defer tmp.cleanup();
+        const out_abs = try tmp.dir.realPathFileAlloc(std.testing.io, ".", std.testing.allocator);
+        defer std.testing.allocator.free(out_abs);
+        try generate.generate(std.testing.allocator, cfg, out_abs, ".", .{ .is_tests_target = true });
+
+        // `<backendName>_<platform>`: the fixture package names the dir.
+        const target_dir = h.wgpu_v2web_fixture_package.name ++ "_wasm";
+        const build_zig = try tmp.dir.readFileAlloc(std.testing.io, target_dir ++ "/build.zig", std.testing.allocator, .limited(1 << 20));
+        defer std.testing.allocator.free(build_zig);
+        try std.testing.expect(std.mem.indexOf(u8, build_zig, "backend_build_hook.post_wire(b, .{") != null);
+        try std.testing.expect(std.mem.indexOf(u8, build_zig, ".os_tag = .emscripten,") != null);
+
+        const staged = try tmp.dir.readFileAlloc(std.testing.io, target_dir ++ "/backend_build_hook.zig", std.testing.allocator, .limited(1 << 20));
+        defer std.testing.allocator.free(staged);
+        const hook = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, "backends/wgpu_v2web/backend.hook.zig", std.testing.allocator, .limited(1 << 20));
+        defer std.testing.allocator.free(hook);
+        try std.testing.expectEqualStrings(hook, staged);
+    }
+
+    test "the desktop-only wgpu manifest is still refused for wasm, by capability" {
+        // `backends/wgpu_v2` mirrors labelle-wgpu as released (no `.wasm`):
+        // a web project must fail capability negotiation, not emit a build.zig.
+        try std.testing.expectError(error.UnsupportedCapability, h.genWgpuV2BuildZig(std.testing.allocator, wasm_cfg, .{}));
+    }
+};
+
 // ── Plugin modules receive constants/i18n — the libs/ gap (flying-platform#786
 // friction #1) ─────────────────────────────────────────────────────────────
 // RFC-CONSTANTS' headline example (`health_drain_rate`) lives in FP's
