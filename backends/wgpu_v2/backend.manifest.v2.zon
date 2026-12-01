@@ -4,7 +4,9 @@
     // `backend.manifest.zon` + `build_fragments/{backend_dep,link}.txt` +
     // `templates/desktop.txt`. See docs/design/manifest-v2-build-graph.md §3.
     //
-    // wgpu is a DESKTOP-ONLY backend (the CLI rejects wgpu+wasm; no mobile target).
+    // This mirrors labelle-wgpu as released: DESKTOP-ONLY (no `.wasm` capability,
+    // no `.platforms.wasm`), so a wasm project is refused by capability
+    // negotiation. `backends/wgpu_v2web` is the same manifest with the web target.
     // It exercises the v2 codegen's FULLY-DECLARATIVE desktop path (design §7 golden
     // cell, NOT the sokol byte anchor) PLUS per-OS framework emission:
     //   - NO `build_hook` — hookless, so the generated build.zig imports no
@@ -60,7 +62,7 @@
             .artifacts = .{.{ .name = "glfw" }},
             .package = .binary,
         },
-        // No android/ios/wasm — wgpu is desktop-only.
+        // No android/ios/wasm entry (see `backends/wgpu_v2web` for wasm).
     },
 
     // No build_hook — a fully declarative, HOOKLESS backend (design §3): the

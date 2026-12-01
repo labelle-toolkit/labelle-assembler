@@ -1,0 +1,61 @@
+.{
+    // ── wgpu backend manifest WITH a web target (schema v2) ──
+    //
+    // TEST FIXTURE for the wgpu-on-web path: the `backends/wgpu_v2` desktop
+    // manifest plus the wasm contract labelle-bgfx ships (a `.wasm` capability,
+    // a `.platforms.wasm` entry naming `templates/wasm.txt`, the emsdk root
+    // build dep and a `build_hook` whose `post_wire` runs the emcc link), as
+    // labelle-wgpu's web branch (labelle-wgpu#20) declares it. Nothing in the
+    // assembler names wgpu for web, so this manifest alone decides whether a
+    // wgpu project generates for `--platform=wasm`.
+    //
+    // Like the other fixture dirs it ships no build.zig/package: codegen reads
+    // this manifest and stages `backend.hook.zig` offline.
+    .manifest_version = 2,
+    .dir_name = "wgpu",
+    .dep_name = "labelle_wgpu",
+    .id = "labelle.wgpu",
+
+    // `.wasm` is what lets a `.platform = .wasm` project through capability
+    // negotiation (`capabilities.requiredCapabilities`).
+    .capabilities = .{ .compressed_textures, .wasm },
+
+    .modules = .{
+        .{ .name = "gfx", .source = "src/gfx.zig" },
+        .{ .name = "input", .source = "src/input.zig" },
+        .{ .name = "audio", .source = "src/audio.zig" },
+        .{ .name = "window", .source = "src/window.zig" },
+    },
+
+    .frameworks = .{
+        // Desktop-macOS only: the browser provides WebGPU on the web target.
+        .desktop = .{ .macos = .{ "Foundation", "QuartzCore", "Metal" } },
+    },
+
+    .platforms = .{
+        .desktop = .{
+            .entry = "templates/desktop.txt",
+            .loop_style = .loop,
+            .target = .native,
+            .artifacts = .{.{ .name = "glfw" }},
+            .package = .binary,
+        },
+        // Browser WebGPU through Emscripten. The browser owns the frame loop
+        // (`emscripten_set_main_loop`), so `.callback`. No artifacts: there is
+        // no glfw and no wgpu-native archive on the web, the emcc link in the
+        // hook pulls in Emscripten's WebGPU bindings instead.
+        .wasm = .{
+            .entry = "templates/wasm.txt",
+            .loop_style = .callback,
+            .target = .{ .triple = "wasm32-emscripten" },
+            .artifacts = .{},
+            .dep_options = .{},
+            .root_build_deps = .{.{ .name = "emsdk", .resolution = .builtin, .lazy = true }},
+            .package = .{ .web = .{ .shell = null } },
+        },
+    },
+
+    // Required by any non-desktop platform entry: the generated wasm build.zig
+    // imports this hook and calls its `post_wire` for the emcc link.
+    .build_hook = "backend.hook.zig",
+}

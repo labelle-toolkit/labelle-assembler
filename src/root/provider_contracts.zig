@@ -61,7 +61,8 @@ pub const CheckOptions = struct {
 ///   5. the editor-preview wasm link path (only when preview is on);
 ///   6. the declared `.build_hook` file exists (staged into every target);
 ///   7. exe target only: the `.platforms.<platform>` entry
-///      (`V2PlatformUnsupported`), its entry template file
+///      (`V2PlatformUnsupported`), the `.build_hook` a non-desktop entry
+///      needs (`V2PlatformNeedsBuildHook`), its entry template file
 ///      (`TemplateNotFound`), its `.builtin` root build deps
 ///      (`UnknownBuiltinRootDep`), and the callback rule
 ///      (`ExternalCallbackBackendUnsupported`) — the checks the template
@@ -178,6 +179,12 @@ pub fn checkProvider(
         v.problem = .{ .err = error.V2PlatformUnsupported, .message = try arena.print("labelle: v2 backend '{s}' declares no `.platforms.{s}` entry — the platform is unsupported by this backend.", .{ name, @tagName(cfg.platform) }) };
         return v;
     };
+    // A non-desktop header imports the backend hook (android/ios
+    // `resolve_target`, wasm's emcc `post_wire`): no hook, no build.
+    if (manifest_v2_splice.platformNeedsBuildHook(cfg.platform) and m.build_hook == null) {
+        v.problem = .{ .err = error.V2PlatformNeedsBuildHook, .message = try manifest_v2_splice.missingBuildHookMessage(arena, name, cfg.platform) };
+        return v;
+    }
     // The entry template `templates.loadBackendTemplate` reads.
     const tmpl_path = try std.fs.path.join(arena, &.{ pkg_dir, entry.entry });
     // The same bounded read `loadBackendTemplate` does: a missing file, a

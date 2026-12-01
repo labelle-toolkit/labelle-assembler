@@ -181,6 +181,29 @@ pub fn platformEntry(
     };
 }
 
+/// Whether the generated build.zig for `platform` imports the backend hook.
+/// Every non-desktop header does (`render{Android,Ios,Wasm}HeaderV2`):
+/// android/ios call `resolve_target` + `post_wire`, wasm calls `post_wire`
+/// for the emcc link and the web install/run steps. Desktop is declarative.
+/// So a manifest declaring such a platform without a `.build_hook` cannot
+/// generate: the hook import would name a file that is never staged.
+pub fn platformNeedsBuildHook(platform: config.Platform) bool {
+    return platform != .desktop;
+}
+
+/// The diagnostic for a non-desktop platform entry declared without a
+/// `.build_hook` (`error.V2PlatformNeedsBuildHook`). `arena`-owned.
+pub fn missingBuildHookMessage(arena: std.mem.Allocator, backend_name: []const u8, platform: config.Platform) ![]const u8 {
+    const what: []const u8 = switch (platform) {
+        .wasm => "its `post_wire` for the emcc link and the web install/run steps",
+        .android, .ios => "its `resolve_target` and `post_wire`",
+        .desktop => unreachable,
+    };
+    return arena.print("labelle-assembler: backend '{s}' declares `.platforms.{s}` but no `.build_hook`. " ++
+        "The generated {s} build.zig imports the backend hook and calls {s}; " ++
+        "ship a hook file in the backend package and point `.build_hook` at it.", .{ backend_name, @tagName(platform), @tagName(platform), what });
+}
+
 /// v2 packaging seam (design §3/§6): delegate a platform's packaging to the
 /// shared packager, driven by the typed `PlatformEntry.package` recipe. The v2
 /// codegen has no `switch (cfg.platform)` — it drives packaging off manifest
@@ -410,8 +433,8 @@ test "emitRootBuildDepsV2: `.lazy = true` declares the entry lazy (#823)" {
     try emitRootBuildDepsV2(manifest(&.{.{ .name = "emsdk", .resolution = .builtin, .lazy = true }}), .wasm, section, &aw.writer);
     const lazy_emsdk =
         "        .emsdk = .{\n" ++
-        "            .url = \"git+https://github.com/emscripten-core/emsdk#4.0.9\",\n" ++
-        "            .hash = \"N-V-__8AAJl1DwBezhYo_VE6f53mPVm00R-Fk28NPW7P14EQ\",\n" ++
+        "            .url = \"git+https://github.com/emscripten-core/emsdk#4.0.23\",\n" ++
+        "            .hash = \"N-V-__8AAHQFEABC8QdfXNl_LRxXIKI8ELtz4eZ9Yht7K6m2\",\n" ++
         "            .lazy = true,\n" ++
         "        },\n";
     try testing.expect(std.mem.startsWith(u8, aw.written(), lazy_emsdk));

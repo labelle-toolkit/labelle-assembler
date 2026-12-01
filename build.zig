@@ -576,6 +576,18 @@ pub fn build(b: *std.Build) void {
         }),
     });
     test_step.dependOn(&b.addRunArtifact(bgfx_hook_tests).step);
+
+    // The wgpu web fixture hook (`backends/wgpu_v2web/backend.hook.zig`): the
+    // emcc link a wasm build.zig calls through `post_wire`. Compiled here so
+    // `emLinkStep` stays valid against the real `std.Build` API.
+    const wgpu_web_hook_tests = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("backends/wgpu_v2web/backend.hook.zig"),
+            .target = target,
+            .optimize = optimize,
+        }),
+    });
+    test_step.dependOn(&b.addRunArtifact(wgpu_web_hook_tests).step);
 }
 
 /// Configure-time guard for `zig build test-materials` (#741).
