@@ -53,20 +53,53 @@ pub fn emccOptArg(optimize: std.lang.Optimize) []const u8 {
     };
 }
 
+/// The emcc under an external `EMSDK` (the web provider's managed or
+/// inherited toolchain, the one the generated `ensureEmsdkActivated`
+/// preflight accepts), or null to fall back to the emsdk build dependency.
+/// `exists` is injected so the decision is testable without a filesystem.
+pub fn externalEmcc(
+    a: std.mem.Allocator,
+    emsdk_env: ?[]const u8,
+    context: anytype,
+    exists: *const fn (@TypeOf(context), []const u8) bool,
+) !?[]const u8 {
+    const root = emsdk_env orelse return null;
+    if (root.len == 0) return null;
+    const path = try std.fs.path.join(a, &.{ root, "upstream", "emscripten", "emcc" });
+    if (exists(context, path)) return path;
+    a.free(path);
+    return null;
+}
+
+fn fileExists(io: std.Io, path: []const u8) bool {
+    std.Io.Dir.cwd().access(io, path, .{}) catch return false;
+    return true;
+}
+
 pub const EmLinkOptions = struct {
     optimize: std.lang.Optimize,
     /// The game, compiled to the static lib emcc links.
     lib_main: *std.Build.Step.Compile,
-    /// Resolved by the caller via `b.dependency("emsdk", .{})`.
-    emsdk: *std.Build.Dependency,
     threads: bool = false,
 };
+
+/// emcc: `<EMSDK>/upstream/emscripten/emcc` when that exists, else the one
+/// in the emsdk build dependency (declared by the manifest's
+/// `.root_build_deps`).
+fn emccPath(b: *std.Build) std.Build.LazyPath {
+    // The environment is not part of Zig 0.17's configure cache key.
+    b.graph.poisonCache();
+    const env = b.graph.environ_map.get("EMSDK");
+    if (externalEmcc(b.allocator, env, b.graph.io, fileExists) catch @panic("OOM")) |path|
+        return .{ .cwd_relative = path };
+    return b.dependency("emsdk", .{}).path("upstream/emscripten/emcc");
+}
 
 /// The emcc link: `lib_main` into `<name>.html`/`.wasm`/`.js`, installed
 /// under `web/`. Returns the install step.
 pub fn emLinkStep(b: *std.Build, options: EmLinkOptions) *std.Build.Step.InstallDir {
     const emcc = std.Build.Step.Run.create(b, "emcc");
-    emcc.addFileArg(options.emsdk.path("upstream/emscripten/emcc"));
+    emcc.addFileArg(emccPath(b));
     emcc.addArg(emccOptArg(options.optimize));
     emcc.addArg(wasm_webgpu_arg);
     emcc.addArg(wasm_asyncify_arg);
@@ -93,7 +126,6 @@ pub fn post_wire(b: *std.Build, ctx: HookContext) void {
             const install = emLinkStep(b, .{
                 .optimize = ctx.optimize,
                 .lib_main = ctx.root_artifact,
-                .emsdk = b.dependency("emsdk", .{}),
                 .threads = ctx.wasm_threads,
             });
             b.getInstallStep().dependOn(&install.step);
@@ -108,6 +140,24 @@ const testing = std.testing;
 
 test "HOOK_ABI_VERSION matches manifest_v2" {
     try testing.expectEqual(@as(u8, 2), HOOK_ABI_VERSION);
+}
+
+test "an external EMSDK wins only when its emcc exists" {
+    const Fake = struct {
+        fn yes(_: void, _: []const u8) bool {
+            return true;
+        }
+        fn no(_: void, _: []const u8) bool {
+            return false;
+        }
+    };
+    const a = testing.allocator;
+    try testing.expectEqual(@as(?[]const u8, null), try externalEmcc(a, null, {}, Fake.yes));
+    try testing.expectEqual(@as(?[]const u8, null), try externalEmcc(a, "", {}, Fake.yes));
+    try testing.expectEqual(@as(?[]const u8, null), try externalEmcc(a, "/e", {}, Fake.no));
+    const got = (try externalEmcc(a, "/e", {}, Fake.yes)).?;
+    defer a.free(got);
+    try testing.expectEqualStrings("/e/upstream/emscripten/emcc", got);
 }
 
 test "emcc links WebGPU, not WebGL" {
