@@ -39,7 +39,7 @@ pub fn depOptionValue(vs: DepOption.ValueSource, cfg: ProjectConfig) []const u8 
         else
             "false",
         // Route through the resolver (never read `cfg.gamepad` directly) so the
-        // codegen flag and `deps_linker.stagesSdlGamepad` can't disagree: a bgfx
+        // codegen flag and `deps_linker.stagesSdlGamepad` can't disagree: a bgfx/wgpu
         // project with an absent `.gamepad` resolves to `.none` → "false"
         // (assembler#533); raylib/sokol keep the `.auto` default → "true".
         .gamepad_enabled => if (cfg.effectiveGamepad() == .auto) "true" else "false",
@@ -306,6 +306,10 @@ test "depOptionValue: gamepad_enabled routes through effectiveGamepad (assembler
     // now differs from raylib/sokol). An explicit `.auto` on bgfx opts back in.
     try testing.expectEqualStrings("false", depOptionValue(.gamepad_enabled, .{ .name = "g", .backend = .bgfx }));
     try testing.expectEqualStrings("true", depOptionValue(.gamepad_enabled, .{ .name = "g", .backend = .bgfx, .gamepad = .auto }));
+    // wgpu forwards the same option since labelle-wgpu#17 and shares bgfx's
+    // default: off unless the project writes `.gamepad = .auto`.
+    try testing.expectEqualStrings("false", depOptionValue(.gamepad_enabled, .{ .name = "g", .backend = .wgpu }));
+    try testing.expectEqualStrings("true", depOptionValue(.gamepad_enabled, .{ .name = "g", .backend = .wgpu, .gamepad = .auto }));
     // raylib/sokol keep the historical `.auto` default when `.gamepad` is absent.
     try testing.expectEqualStrings("true", depOptionValue(.gamepad_enabled, .{ .name = "g", .backend = .raylib }));
     try testing.expectEqualStrings("true", depOptionValue(.gamepad_enabled, .{ .name = "g", .backend = .sokol }));
