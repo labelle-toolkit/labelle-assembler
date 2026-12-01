@@ -1496,9 +1496,11 @@ pub const ProjectConfig = struct {
             // trio (core 3.0.0 / engine 5.0.0 / gfx 3.0.0): null 0.4.0, sdl
             // 0.5.0, raylib 0.4.0.
             .bgfx => .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.43.0" },
-            // 0.4.0 is the first labelle-wgpu that builds on Zig 0.17.1 (it
-            // pins core 3.0.0 and the labelle-toolkit/wgpu_native_zig fork).
-            .wgpu => .{ .name = "wgpu", .repo = "github.com/labelle-toolkit/labelle-wgpu", .version = "0.4.0" },
+            // 0.4.0 was the first labelle-wgpu on Zig 0.17.1 (core 3.0.0, the
+            // labelle-toolkit/wgpu_native_zig fork). 0.6.0 adds screenshots,
+            // miniaudio output with OGG/MP3, TTF fonts and the SDL gamepad
+            // source (an unset `.gamepad` resolves to `.none` for wgpu).
+            .wgpu => .{ .name = "wgpu", .repo = "github.com/labelle-toolkit/labelle-wgpu", .version = "0.6.0" },
             .null => .{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.4.0" },
             .sdl => .{ .name = "sdl", .repo = "github.com/labelle-toolkit/labelle-sdl", .version = "0.5.0" },
             .raylib => .{ .name = "raylib", .repo = "github.com/labelle-toolkit/labelle-raylib", .version = "0.4.0" },
