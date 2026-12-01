@@ -429,8 +429,8 @@ test "emitRootBuildDepsV2: `.lazy = true` declares the entry lazy (#823)" {
     try emitRootBuildDepsV2(manifest(&.{.{ .name = "emsdk", .resolution = .builtin, .lazy = true }}), .wasm, section, &aw.writer);
     const lazy_emsdk =
         "        .emsdk = .{\n" ++
-        "            .url = \"git+https://github.com/emscripten-core/emsdk#4.0.9\",\n" ++
-        "            .hash = \"N-V-__8AAJl1DwBezhYo_VE6f53mPVm00R-Fk28NPW7P14EQ\",\n" ++
+        "            .url = \"git+https://github.com/emscripten-core/emsdk#4.0.23\",\n" ++
+        "            .hash = \"N-V-__8AAHQFEABC8QdfXNl_LRxXIKI8ELtz4eZ9Yht7K6m2\",\n" ++
         "            .lazy = true,\n" ++
         "        },\n";
     try testing.expect(std.mem.startsWith(u8, aw.written(), lazy_emsdk));

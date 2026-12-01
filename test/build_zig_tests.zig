@@ -478,7 +478,7 @@ pub const MANIFEST_V2_WASM_GOLDEN = struct {
         );
         defer std.testing.allocator.free(zon);
         try std.testing.expect(std.mem.indexOf(u8, zon, ".emsdk = .{") != null);
-        try std.testing.expect(std.mem.indexOf(u8, zon, "git+https://github.com/emscripten-core/emsdk#4.0.9") != null);
+        try std.testing.expect(std.mem.indexOf(u8, zon, "git+https://github.com/emscripten-core/emsdk#4.0.23") != null);
     }
 
     test "v2 sokol-wasm zon emsdk is byte-identical to the enum-path zon" {
@@ -1797,7 +1797,7 @@ pub const MANIFEST_V2_RAYLIB_WASM_GOLDEN = struct {
         );
         defer std.testing.allocator.free(zon);
         try std.testing.expect(std.mem.indexOf(u8, zon, ".emsdk = .{") != null);
-        try std.testing.expect(std.mem.indexOf(u8, zon, "git+https://github.com/emscripten-core/emsdk#4.0.9") != null);
+        try std.testing.expect(std.mem.indexOf(u8, zon, "git+https://github.com/emscripten-core/emsdk#4.0.23") != null);
     }
 
     test "v2 raylib-wasm zon emsdk is byte-identical to the enum-path zon" {
@@ -2203,13 +2203,15 @@ pub const MANIFEST_V2_WGPU_WASM_GOLDEN = struct {
         try std.testing.expectEqualStrings(MANIFEST_V2_WGPU_GOLDEN.golden, web);
     }
 
-    test "v2 wgpu-wasm build.zig.zon carries the emsdk root build dep" {
+    test "v2 wgpu-wasm build.zig.zon carries the lazy emsdk root build dep" {
         var cfg = wasm_cfg;
         cfg.backend_package = h.wgpu_v2web_fixture_package;
         const zon = try generate.generateBuildZigZon(std.testing.allocator, cfg, null, null, ".", .{ .backend_manifest_name = "backend.manifest.v2.zon" });
         defer std.testing.allocator.free(zon);
         try std.testing.expect(std.mem.indexOf(u8, zon, ".emsdk = .{") != null);
-        try std.testing.expect(std.mem.indexOf(u8, zon, "git+https://github.com/emscripten-core/emsdk#4.0.9") != null);
+        // emdawnwebgpu needs emcc >= 4.0.10: the shared pin is 4.0.23.
+        try std.testing.expect(std.mem.indexOf(u8, zon, "git+https://github.com/emscripten-core/emsdk#4.0.23") != null);
+        try std.testing.expect(std.mem.indexOf(u8, zon, "N-V-__8AAHQFEABC8QdfXNl_LRxXIKI8ELtz4eZ9Yht7K6m2\",\n            .lazy = true,") != null);
     }
 
     test "v2 wgpu-wasm: generate stages the hook next to the wasm build.zig" {

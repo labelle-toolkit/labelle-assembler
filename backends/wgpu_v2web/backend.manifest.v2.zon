@@ -4,8 +4,8 @@
     // TEST FIXTURE for the wgpu-on-web path: the `backends/wgpu_v2` desktop
     // manifest plus the wasm contract labelle-bgfx ships (a `.wasm` capability,
     // a `.platforms.wasm` entry naming `templates/wasm.txt`, the emsdk root
-    // build dep and a `build_hook` whose `post_wire` runs the emcc link). It
-    // stands in for labelle-wgpu's web branch until that ships: nothing in the
+    // build dep and a `build_hook` whose `post_wire` runs the emcc link), as
+    // labelle-wgpu's web branch (labelle-wgpu#20) declares it. Nothing in the
     // assembler names wgpu for web, so this manifest alone decides whether a
     // wgpu project generates for `--platform=wasm`.
     //
@@ -48,7 +48,9 @@
             .entry = "templates/wasm.txt",
             .loop_style = .callback,
             .target = .{ .triple = "wasm32-emscripten" },
-            .root_build_deps = .{.{ .name = "emsdk", .resolution = .builtin }},
+            .artifacts = .{},
+            .dep_options = .{},
+            .root_build_deps = .{.{ .name = "emsdk", .resolution = .builtin, .lazy = true }},
             .package = .{ .web = .{ .shell = null } },
         },
     },

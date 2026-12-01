@@ -36,10 +36,11 @@ pub const HookContext = struct {
     wasm_threads: bool = false,
 };
 
-/// Emscripten's WebGPU bindings (the `webgpu.h` the backend calls into).
-pub const wasm_webgpu_arg = "-sUSE_WEBGPU=1";
-/// Adapter and device requests are asynchronous in the browser.
-pub const wasm_asyncify_arg = "-sASYNCIFY";
+/// Browser WebGPU through Emscripten's `emdawnwebgpu` port, as
+/// labelle-wgpu's web hook links it (the port needs emcc >= 4.0.10; the
+/// assembler's emsdk pin is 4.0.23).
+pub const wasm_webgpu_arg = "--use-port=emdawnwebgpu";
+pub const wasm_default_to_cxx_arg = "-sDEFAULT_TO_CXX=1";
 pub const wasm_allow_memory_growth_arg = "-sALLOW_MEMORY_GROWTH=1";
 pub const wasm_stack_size_arg = "-sSTACK_SIZE=524288";
 pub const wasm_pthread_arg = "-pthread";
@@ -84,25 +85,28 @@ pub const EmLinkOptions = struct {
 };
 
 /// emcc: `<EMSDK>/upstream/emscripten/emcc` when that exists, else the one
-/// in the emsdk build dependency (declared by the manifest's
-/// `.root_build_deps`).
-fn emccPath(b: *std.Build) std.Build.LazyPath {
+/// in the emsdk build dependency (a LAZY root build dep in the manifest:
+/// null until Zig has fetched it, after which the build is re-run).
+fn emccPath(b: *std.Build) ?std.Build.LazyPath {
     // The environment is not part of Zig 0.17's configure cache key.
     b.graph.poisonCache();
     const env = b.graph.environ_map.get("EMSDK");
     if (externalEmcc(b.allocator, env, b.graph.io, fileExists) catch @panic("OOM")) |path|
         return .{ .cwd_relative = path };
-    return b.dependency("emsdk", .{}).path("upstream/emscripten/emcc");
+    const emsdk = b.lazyDependency("emsdk", .{}) orelse return null;
+    return emsdk.path("upstream/emscripten/emcc");
 }
 
 /// The emcc link: `lib_main` into `<name>.html`/`.wasm`/`.js`, installed
-/// under `web/`. Returns the install step.
-pub fn emLinkStep(b: *std.Build, options: EmLinkOptions) *std.Build.Step.InstallDir {
+/// under `web/`. Returns the install step, or null while the lazy emsdk
+/// dependency is still being fetched.
+pub fn emLinkStep(b: *std.Build, options: EmLinkOptions) ?*std.Build.Step.InstallDir {
+    const emcc_path = emccPath(b) orelse return null;
     const emcc = std.Build.Step.Run.create(b, "emcc");
-    emcc.addFileArg(emccPath(b));
+    emcc.addFileArg(emcc_path);
     emcc.addArg(emccOptArg(options.optimize));
     emcc.addArg(wasm_webgpu_arg);
-    emcc.addArg(wasm_asyncify_arg);
+    emcc.addArg(wasm_default_to_cxx_arg);
     emcc.addArg(wasm_allow_memory_growth_arg);
     emcc.addArg(wasm_stack_size_arg);
     if (options.threads) emcc.addArg(wasm_pthread_arg);
@@ -127,7 +131,7 @@ pub fn post_wire(b: *std.Build, ctx: HookContext) void {
                 .optimize = ctx.optimize,
                 .lib_main = ctx.root_artifact,
                 .threads = ctx.wasm_threads,
-            });
+            }) orelse return;
             b.getInstallStep().dependOn(&install.step);
             const run_step = b.step("run", "Serve WASM build");
             run_step.dependOn(&install.step);
@@ -157,11 +161,13 @@ test "an external EMSDK wins only when its emcc exists" {
     try testing.expectEqual(@as(?[]const u8, null), try externalEmcc(a, "/e", {}, Fake.no));
     const got = (try externalEmcc(a, "/e", {}, Fake.yes)).?;
     defer a.free(got);
-    try testing.expectEqualStrings("/e/upstream/emscripten/emcc", got);
+    const want = try std.fs.path.join(a, &.{ "/e", "upstream", "emscripten", "emcc" });
+    defer a.free(want);
+    try testing.expectEqualStrings(want, got);
 }
 
 test "emcc links WebGPU, not WebGL" {
-    try testing.expectEqualStrings("-sUSE_WEBGPU=1", wasm_webgpu_arg);
+    try testing.expectEqualStrings("--use-port=emdawnwebgpu", wasm_webgpu_arg);
     try testing.expectEqualStrings("-Og", emccOptArg(.debug));
     try testing.expectEqualStrings("-Oz", emccOptArg(.small));
     try testing.expectEqualStrings("-O3", emccOptArg(.fast));
