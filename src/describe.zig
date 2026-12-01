@@ -138,8 +138,8 @@ const BuiltinSnapshot = struct {
 const builtin_snapshots = [_]BuiltinSnapshot{
     // labelle-bgfx v0.43.0 backend.manifest.v2.zon
     .{ .backend = .bgfx, .version = "0.43.0", .capabilities = &.{ .android, .surface_loss, .compressed_textures, .screenshots, .gamepad_polling, .raw_gui_adapter, .wasm } },
-    // labelle-wgpu v0.3.0
-    .{ .backend = .wgpu, .version = "0.3.0", .capabilities = &.{.compressed_textures} },
+    // labelle-wgpu v0.4.0
+    .{ .backend = .wgpu, .version = "0.4.0", .capabilities = &.{.compressed_textures} },
     // labelle-null v0.4.0
     .{ .backend = .null, .version = "0.4.0", .capabilities = &.{.headless} },
     // labelle-sdl v0.5.0
