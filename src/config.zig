@@ -1495,9 +1495,9 @@ pub const ProjectConfig = struct {
             // trio (core 3.0.0 / engine 5.0.0 / gfx 3.0.0): null 0.4.0, sdl
             // 0.5.0, raylib 0.4.0.
             .bgfx => .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.43.0" },
-            // NO Zig 0.17 release yet (blocked on snorm-dev/wgpu_native_zig):
-            // this default does not build under this assembler's output.
-            .wgpu => .{ .name = "wgpu", .repo = "github.com/labelle-toolkit/labelle-wgpu", .version = "0.3.0" },
+            // 0.4.0 is the first labelle-wgpu that builds on Zig 0.17.1 (it
+            // pins core 3.0.0 and the labelle-toolkit/wgpu_native_zig fork).
+            .wgpu => .{ .name = "wgpu", .repo = "github.com/labelle-toolkit/labelle-wgpu", .version = "0.4.0" },
             .null => .{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.4.0" },
             .sdl => .{ .name = "sdl", .repo = "github.com/labelle-toolkit/labelle-sdl", .version = "0.5.0" },
             .raylib => .{ .name = "raylib", .repo = "github.com/labelle-toolkit/labelle-raylib", .version = "0.4.0" },
