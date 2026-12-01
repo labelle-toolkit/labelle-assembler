@@ -194,8 +194,9 @@ pub const AssetCompression = struct {
 ///
 /// The DEFAULT when `.gamepad` is omitted is backend-aware — see
 /// `ProjectConfig.effectiveGamepad()`: raylib/sokol default to `.auto`, bgfx
-/// defaults to `.none` (assembler#533, bgfx is a pure renderer with no native
-/// input so it should not pull SDL unless the project opts in explicitly).
+/// and wgpu default to `.none` (assembler#533; both are renderers with no
+/// native gamepad input, so they should not pull SDL unless the project opts
+/// in explicitly).
 ///
 /// - `.auto`: the shared windowless-SDL desktop gamepad source
 ///   (`backends/sdl_gamepad/`) is staged, SDL2 is linked, and the raylib /
@@ -1249,8 +1250,8 @@ pub const ProjectConfig = struct {
     /// OPTIONAL so an ABSENT key (`null`) is distinguishable from an explicit
     /// `.auto`: the two must resolve differently on bgfx. NEVER read this field
     /// directly — always go through `effectiveGamepad()`, which applies the
-    /// backend-aware default (bgfx → `.none`, all other desktop backends →
-    /// `.auto`). See that method for the rationale.
+    /// backend-aware default (bgfx/wgpu → `.none`, all other desktop backends
+    /// → `.auto`). See that method for the rationale.
     gamepad: ?GamepadSource = null,
     /// Opt into SDL's HIDAPI raw-HID driver for the desktop gamepad source.
     /// HIDAPI decodes Nintendo/8BitDo Switch-mode pads that GLFW/sokol can't,
@@ -1587,17 +1588,19 @@ pub const ProjectConfig = struct {
     /// default when `.gamepad` is ABSENT from project.labelle (assembler#533).
     ///
     /// An explicit `.gamepad` (either `.auto` or `.none`) is honored verbatim on
-    /// EVERY backend — writing `.gamepad = .auto` on a bgfx project still links
-    /// SDL2. Only when the key is OMITTED does the default kick in:
+    /// EVERY backend — writing `.gamepad = .auto` on a bgfx or wgpu project
+    /// still links SDL2. Only when the key is OMITTED does the default kick in:
     ///
-    ///   - `.bgfx` → `.none`. bgfx is a pure renderer with no native input, so
-    ///     `.auto` would silently pull in SDL2 — a heavyweight system dependency
-    ///     that's painful on Windows. A bgfx project should build with zero
-    ///     system deps by default and opt into gamepad explicitly.
+    ///   - `.bgfx`, `.wgpu` → `.none`. Both are renderers whose desktop gamepad
+    ///     input is the shared SDL source, so `.auto` would silently pull in
+    ///     SDL2 — a heavyweight system dependency that's painful on Windows.
+    ///     Such a project should build with zero system deps by default and opt
+    ///     into gamepad explicitly. wgpu joined bgfx when it gained the SDL
+    ///     gamepad source (labelle-wgpu#17).
     ///   - every other desktop backend (raylib/sokol/sdl/…) → `.auto`, the
     ///     historical default (unchanged).
     ///
-    /// We key off the `.bgfx` ENUM TAG, not `backendName()` (assembler#534
+    /// We key off the ENUM TAG, not `backendName()` (assembler#534
     /// review evaluated + rejected the name/capability alternatives):
     ///   - The tag `.bgfx` IS the canonical identity of the built-in bgfx: the
     ///     rest of the gamepad wiring (`deps_linker.stagesSdlGamepad`'s
@@ -1629,7 +1632,10 @@ pub const ProjectConfig = struct {
     /// routes through here so they can never disagree. Never read `.gamepad`
     /// directly.
     pub fn effectiveGamepad(self: ProjectConfig) GamepadSource {
-        return self.gamepad orelse (if (self.effectiveBackend() == .bgfx) .none else .auto);
+        return self.gamepad orelse switch (self.effectiveBackend()) {
+            .bgfx, .wgpu => .none,
+            else => .auto,
+        };
     }
 
     /// True when the backend resolves from a PACKAGE (external) rather than the
@@ -1814,10 +1820,11 @@ test "PluginDep.declaredLanguage: typed field, bag string, AND bag enum literal 
     try std.testing.expect((PluginDep{ .name = "s" }).declaredLanguage() == null);
 }
 
-test "effectiveGamepad: bgfx defaults to .none, other backends to .auto, explicit honored (assembler#533)" {
+test "effectiveGamepad: bgfx/wgpu default to .none, other backends to .auto, explicit honored (assembler#533)" {
     // ABSENT `.gamepad` (null): backend-aware default.
     try std.testing.expectEqual(GamepadSource.none, (ProjectConfig{ .name = "g", .backend = .bgfx }).effectiveGamepad());
-    inline for (.{ Backend.raylib, .sokol, .sdl, .wgpu, .null }) |b| {
+    try std.testing.expectEqual(GamepadSource.none, (ProjectConfig{ .name = "g", .backend = .wgpu }).effectiveGamepad());
+    inline for (.{ Backend.raylib, .sokol, .sdl, .null }) |b| {
         try std.testing.expectEqual(GamepadSource.auto, (ProjectConfig{ .name = "g", .backend = b }).effectiveGamepad());
     }
 
@@ -1830,6 +1837,12 @@ test "effectiveGamepad: bgfx defaults to .none, other backends to .auto, explici
         .name = "g",
         .backend = .bgfx,
         .backend_package = .{ .name = "bgfx_v2", .repo = "local:backends/bgfx_v2" },
+    }).effectiveGamepad());
+    // Same for wgpu, including a local checkout of the backend (labelle-wgpu#17).
+    try std.testing.expectEqual(GamepadSource.none, (ProjectConfig{
+        .name = "g",
+        .backend = .wgpu,
+        .backend_package = .{ .name = "wgpu", .repo = "local:../labelle-wgpu" },
     }).effectiveGamepad());
     // Documented limitation (assembler#534): a THIRD-PARTY renderer-only backend
     // selected purely via `.backend_package`, with `.backend` left at its
