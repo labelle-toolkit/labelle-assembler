@@ -1499,8 +1499,10 @@ pub const ProjectConfig = struct {
             // 0.4.0 was the first labelle-wgpu on Zig 0.17.1 (core 3.0.0, the
             // labelle-toolkit/wgpu_native_zig fork). 0.6.0 adds screenshots,
             // miniaudio output with OGG/MP3, TTF fonts and the SDL gamepad
-            // source (an unset `.gamepad` resolves to `.none` for wgpu).
-            .wgpu => .{ .name = "wgpu", .repo = "github.com/labelle-toolkit/labelle-wgpu", .version = "0.6.0" },
+            // source (an unset `.gamepad` resolves to `.none` for wgpu). 0.7.0
+            // adds the browser build (`.wasm`, emdawnwebgpu; needs emcc >=
+            // 4.0.10, i.e. the 4.0.23 emsdk pin).
+            .wgpu => .{ .name = "wgpu", .repo = "github.com/labelle-toolkit/labelle-wgpu", .version = "0.7.0" },
             .null => .{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.4.0" },
             .sdl => .{ .name = "sdl", .repo = "github.com/labelle-toolkit/labelle-sdl", .version = "0.5.0" },
             .raylib => .{ .name = "raylib", .repo = "github.com/labelle-toolkit/labelle-raylib", .version = "0.4.0" },
