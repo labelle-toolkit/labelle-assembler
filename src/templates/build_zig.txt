@@ -98,6 +98,9 @@ pub fn build(b: *std.Build) void {
             // Inherited by the web provider's threaded and fallback builds.
             // Unset preserves Zig's default; this does not change runtime safety.
             .strip = strip: {
+                // Zig 0.17 caches the configure phase and the environment is not
+                // part of its key: without this a changed value would be ignored.
+                b.graph.poisonCache();
                 const value = b.graph.environ_map.get("LABELLE_WASM_STRIP") orelse break :strip null;
                 if (std.mem.eql(u8, value, "1") or std.mem.eql(u8, value, "true")) break :strip true;
                 if (std.mem.eql(u8, value, "0") or std.mem.eql(u8, value, "false")) break :strip false;
