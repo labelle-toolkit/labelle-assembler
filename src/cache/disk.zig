@@ -393,6 +393,84 @@ fn isCanonicalSemver(version: []const u8) bool {
     return parts == 3;
 }
 
+// ── #792 migration: suffixed pins fetched as branches before #789 ────
+
+/// Marker a remotely fetched version slot records its git ref in (#792) —
+/// the same file a `.url` GUI slot writes (see `fetch.fetchGuiUrl`).
+pub const REF_MARKER_FILE = ".labelle-ref";
+
+/// Record the git ref a version slot was fetched at. Called by the fetchers
+/// once the archive is in place. Best-effort: a missing marker only costs a
+/// re-fetch of a pin `purgePreTagBranchSlot` judges, never a wrong build.
+pub fn writeSlotRef(allocator: std.mem.Allocator, slot_path: []const u8, ref: []const u8) void {
+    const io = config.globalIo();
+    const marker_path = std.fs.path.join(allocator, &.{ slot_path, REF_MARKER_FILE }) catch return;
+    defer allocator.free(marker_path);
+    const file = std.Io.Dir.cwd().createFile(io, marker_path, .{}) catch return;
+    defer file.close(io);
+    file.writeStreamingAll(io, ref) catch {};
+}
+
+/// Whether `slot_path` carries a ref marker naming exactly `ref`.
+fn slotRefIs(allocator: std.mem.Allocator, slot_path: []const u8, ref: []const u8) bool {
+    const marker_path = std.fs.path.join(allocator, &.{ slot_path, REF_MARKER_FILE }) catch return false;
+    defer allocator.free(marker_path);
+    const content = std.Io.Dir.cwd().readFileAlloc(config.globalIo(), marker_path, allocator, .limited(1024)) catch return false;
+    defer allocator.free(content);
+    return std.mem.eql(u8, std.mem.trim(u8, content, " \t\r\n"), ref);
+}
+
+/// Whether #789 changed the git ref `version` is fetched at: a semver pin
+/// with a pre-release or build suffix (`2.10.0-feature`, `1.2.3-rc.1`),
+/// which an assembler before v0.119.0 fetched as the BRANCH of that exact
+/// name and which now maps to the tag `v<version>`. Plain releases were
+/// tags before and after; ref names were branches before and after.
+fn refChangedByTagMapping(version: []const u8) bool {
+    return config.isTagVersion(version) and !config.isSemverVersion(version);
+}
+
+/// Remove a version slot whose pin is a suffixed semver (#792) unless the
+/// slot records that it was fetched at the pin's current ref.
+///
+/// Before #789 a pin such as `2.10.0-feature` was fetched as the branch of
+/// that name into `…/<package>/2.10.0-feature/`; since #789 it maps to the
+/// tag `v2.10.0-feature`, but the slot path is unchanged and every presence
+/// probe only checks that the directory exists. Without this the project
+/// would keep building the old branch snapshot and never fetch the tag.
+///
+/// The fetchers record the ref in `REF_MARKER_FILE`, so a slot with no
+/// marker, or one naming another ref, is dropped and re-fetched. That also
+/// re-fetches, once, a slot an assembler from v0.119.0 on fetched before the
+/// marker existed: the cost of not being able to tell it from a branch.
+/// Releases and ref-name pins are left alone — their ref never changed —
+/// as is a symlinked slot, which is `purgeLegacyLocalSlot`'s business.
+///
+/// Returns true when the slot was removed. A removal that FAILS is an
+/// error, for the same reason as in `purgeLegacyLocalSlot`.
+pub fn purgePreTagBranchSlot(allocator: std.mem.Allocator, slot_path: []const u8, version: []const u8) error{PurgeFailed}!bool {
+    if (!refChangedByTagMapping(version)) return false;
+    if (isSymlink(slot_path) or !dirExists(slot_path)) return false;
+    if (!withinPackagesDir(allocator, slot_path)) {
+        std.log.warn("labelle: refusing to touch cache slot '{s}' — it is outside the package cache", .{slot_path});
+        return false;
+    }
+
+    const ref = config.versionToGitRef(allocator, version) catch return error.PurgeFailed;
+    defer allocator.free(ref);
+    if (slotRefIs(allocator, slot_path, ref)) return false;
+
+    std.Io.Dir.cwd().deleteTree(config.globalIo(), slot_path) catch |err| {
+        std.log.warn("labelle: could not remove cache slot '{s}': {any}", .{ slot_path, err });
+        return error.PurgeFailed;
+    };
+    std.log.warn(
+        "labelle: removed cache slot '{s}' — nothing records it was fetched from tag {s}; " ++
+            "an assembler before v0.119.0 fetched '{s}' as a branch, so it is re-fetched (#792)",
+        .{ slot_path, ref, version },
+    );
+    return true;
+}
+
 /// Whether `path` lies strictly inside the packages directory, with no
 /// `..` component to walk back out of it. A prefix test alone is not
 /// enough: `<packages>/gfx/../../tmp/x` starts with the packages dir and
@@ -509,6 +587,7 @@ pub fn purgeLegacyLocalSlots(allocator: std.mem.Allocator, cfg: config.ProjectCo
         const slot = std.fs.path.join(allocator, &.{ packages_dir, pkg.name, pkg.version }) catch continue;
         defer allocator.free(slot);
         _ = try purgeLegacyLocalSlot(allocator, slot, pkg.version);
+        _ = try purgePreTagBranchSlot(allocator, slot, pkg.version);
     }
 
     // The assembler slot is a real directory whose backends/ecs/gui SUBDIRS
@@ -540,6 +619,7 @@ pub fn purgeLegacyLocalSlots(allocator: std.mem.Allocator, cfg: config.ProjectCo
             );
             break;
         }
+        _ = try purgePreTagBranchSlot(allocator, slot, asm_ver);
     }
 
     for (cfg.plugins) |plugin| {
@@ -559,6 +639,7 @@ pub fn purgeLegacyLocalSlots(allocator: std.mem.Allocator, cfg: config.ProjectCo
         const slot = path_key.pluginCachePath(allocator, packages_dir, pkg, ver) catch break :blk;
         defer allocator.free(slot);
         _ = try purgeLegacyLocalSlot(allocator, slot, ver);
+        _ = try purgePreTagBranchSlot(allocator, slot, ver);
     }
 
     // The tests target (#83) ALWAYS forces `.backend = .null`, so `validateCache`
@@ -588,6 +669,9 @@ fn purgeLegacyPluginSlot(allocator: std.mem.Allocator, packages_dir: []const u8,
     // non-semver version skips the content rule, the symlink rule still runs.
     const judged_version = if (plugin.subdir.len > 0) "" else plugin.version;
     _ = try purgeLegacyLocalSlot(allocator, slot, judged_version);
+    // Judged by the PIN even for a `.subdir` plugin: the ref is the
+    // monorepo's, and it changed in #789 all the same (#792).
+    _ = try purgePreTagBranchSlot(allocator, slot, plugin.version);
 }
 
 /// Whether `path` exists and is accessible. Public so the cache
@@ -1478,4 +1562,124 @@ test "purgeLegacyLocalSlot: an absent slot is a silent no-op, not a containment 
     // A no-op creates nothing on its way through.
     try testing.expect(!local.pathExists(parent));
     try testing.expect(!local.pathExists(slot));
+}
+
+test "purgePreTagBranchSlot: a suffixed pin's slot is kept only when it records the v-tag (#792)" {
+    const alloc = testing.allocator;
+
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(testing.io, "home/packages/gfx");
+
+    const home = try tmp.dir.realPathFileAlloc(testing.io, "home", alloc);
+    defer alloc.free(home);
+
+    env.setCacheRootForTesting(home);
+    defer env.setCacheRootForTesting(null);
+
+    const io = config.globalIo();
+    const slot = try std.fs.path.join(alloc, &.{ home, "packages", "gfx", "2.10.0-feature" });
+    defer alloc.free(slot);
+
+    // Filled before #789: the `2.10.0-feature` BRANCH, no marker.
+    try std.Io.Dir.cwd().createDirPath(io, slot);
+    try writeVersionStamp(slot, "branch");
+    try testing.expect(try purgePreTagBranchSlot(alloc, slot, "2.10.0-feature"));
+    try testing.expect(!dirExists(slot));
+
+    // A marker naming another ref is no better than none.
+    try std.Io.Dir.cwd().createDirPath(io, slot);
+    writeSlotRef(alloc, slot, "2.10.0-feature");
+    try testing.expect(try purgePreTagBranchSlot(alloc, slot, "2.10.0-feature"));
+    try testing.expect(!dirExists(slot));
+
+    // Fetched from the tag: kept, and stays kept.
+    try std.Io.Dir.cwd().createDirPath(io, slot);
+    writeSlotRef(alloc, slot, "v2.10.0-feature");
+    try testing.expect(!try purgePreTagBranchSlot(alloc, slot, "2.10.0-feature"));
+    try testing.expect(!try purgePreTagBranchSlot(alloc, slot, "2.10.0-feature"));
+    try testing.expect(dirExists(slot));
+
+    // Absent: a silent no-op.
+    const absent = try std.fs.path.join(alloc, &.{ home, "packages", "gfx", "1.2.3-rc.1" });
+    defer alloc.free(absent);
+    try testing.expect(!try purgePreTagBranchSlot(alloc, absent, "1.2.3-rc.1"));
+}
+
+test "purgePreTagBranchSlot: releases and ref-name pins keep a marker-less slot (#792)" {
+    // Their ref did not change in #789, so a slot without a marker — every
+    // slot an older assembler filled — is still the right content.
+    const alloc = testing.allocator;
+
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(testing.io, "home/packages/gfx");
+
+    const home = try tmp.dir.realPathFileAlloc(testing.io, "home", alloc);
+    defer alloc.free(home);
+
+    env.setCacheRootForTesting(home);
+    defer env.setCacheRootForTesting(null);
+
+    const io = config.globalIo();
+    for ([_][]const u8{ "1.2.3", "1.2", "main", "159-fix", "1.2.3-" }) |version| {
+        const slot = try std.fs.path.join(alloc, &.{ home, "packages", "gfx", version });
+        defer alloc.free(slot);
+        try std.Io.Dir.cwd().createDirPath(io, slot);
+        try testing.expect(!try purgePreTagBranchSlot(alloc, slot, version));
+        try testing.expect(dirExists(slot));
+    }
+}
+
+test "purgeLegacyLocalSlots: drops marker-less slots of suffixed framework, plugin and subdir pins (#792)" {
+    const alloc = testing.allocator;
+
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(testing.io, "home");
+
+    const home = try tmp.dir.realPathFileAlloc(testing.io, "home", alloc);
+    defer alloc.free(home);
+
+    env.setCacheRootForTesting(home);
+    defer env.setCacheRootForTesting(null);
+
+    const plugins = [_]config.PluginDep{
+        .{ .name = "fx", .repo = "github.com/example/labelle-fx", .version = "0.4.0-beta.2" },
+        .{ .name = "debug", .repo = "github.com/example/mono", .version = "0.9.0+b.1", .subdir = "plugins/debug" },
+        .{ .name = "kept", .repo = "github.com/example/labelle-kept", .version = "0.4.0-beta.2" },
+    };
+    const cfg = config.ProjectConfig{
+        .name = "demo",
+        .core_version = "1.0.0-rc.1",
+        .assembler_version = "0.200.0-rc.1",
+        .plugins = &plugins,
+    };
+
+    const io = config.globalIo();
+    const core_slot = try std.fs.path.join(alloc, &.{ home, "packages", "core", "1.0.0-rc.1" });
+    defer alloc.free(core_slot);
+    const asm_slot = try std.fs.path.join(alloc, &.{ home, "packages", "assembler", "0.200.0-rc.1" });
+    defer alloc.free(asm_slot);
+    const packages_dir = try env.getPackagesDir(alloc);
+    defer alloc.free(packages_dir);
+    const fx_slot = try path_key.pluginCachePath(alloc, packages_dir, plugins[0].repo, plugins[0].version);
+    defer alloc.free(fx_slot);
+    const debug_slot = try path_key.pluginCachePath(alloc, packages_dir, plugins[1].repo, plugins[1].version);
+    defer alloc.free(debug_slot);
+    const kept_slot = try path_key.pluginCachePath(alloc, packages_dir, plugins[2].repo, plugins[2].version);
+    defer alloc.free(kept_slot);
+
+    for ([_][]const u8{ core_slot, asm_slot, fx_slot, debug_slot, kept_slot }) |slot| {
+        try std.Io.Dir.cwd().createDirPath(io, slot);
+    }
+    writeSlotRef(alloc, kept_slot, "v0.4.0-beta.2");
+
+    try purgeLegacyLocalSlots(alloc, cfg);
+
+    try testing.expect(!dirExists(core_slot));
+    try testing.expect(!dirExists(asm_slot));
+    try testing.expect(!dirExists(fx_slot));
+    try testing.expect(!dirExists(debug_slot));
+    try testing.expect(dirExists(kept_slot));
 }
