@@ -9,8 +9,9 @@
 //! registered set — project `.resources` plus the merged, namespaced
 //! `<pack>__<name>` pack entries — so a static typo is catchable here.
 //!
-//! Two sources of static keys are checked, both over the game's own
-//! `components/` and `scripts/` (packs: #803):
+//! Two sources of static keys are checked, over the game's own
+//! `components/` and `scripts/` and over the same dirs of every declared
+//! pack's resolved source tree (#803):
 //!
 //!   1. **Zig literals.** Every `.catalog = "<key>"` string literal,
 //!      found with the Zig tokenizer (so comments, line breaks and
@@ -32,8 +33,11 @@
 //!          };
 //!
 //!      Read with the Zig parser from the file-stem component struct (the
-//!      one decl the registry exposes). Every string value those fields
-//!      take in `prefabs/` and `scenes/` is checked (component sites
+//!      one decl the registry exposes; a pack component's scene key is the
+//!      namespaced `<pack>__<Component>`). Every string value those fields
+//!      take in `prefabs/` and `scenes/` — the game's, and each pack's
+//!      `prefabs/`, where the pack's own components also go by their bare
+//!      local name — is checked (component sites
 //!      located by the scene walker `scene_name_lint.collectComponentRefs`,
 //!      so opaque payload that happens to reuse a component name is not),
 //!      and so is each field's string-literal default in the component.
@@ -49,6 +53,7 @@ const scanner = @import("scanner.zig");
 const scene_name_lint = @import("scene_name_lint.zig");
 const i18n_locales = @import("i18n_locales.zig");
 const idents = @import("codegen/idents.zig");
+const scan = @import("codegen/scan.zig");
 
 pub const Error = error{ UnregisteredCatalogKey, OutOfMemory };
 
@@ -66,8 +71,19 @@ pub const Site = union(enum) {
     unknown_field: struct { component: []const u8 },
 };
 
+/// A declared pack whose source tree is checked like the game's own.
+pub const Pack = struct {
+    /// The pack's `.plugins` name. Its components register as
+    /// `<pack>__<Component>` (the ident-sanitized form).
+    name: []const u8,
+    /// The pack's resolved source dir (`PackEntry.resolveSrcDir`).
+    dir: []const u8,
+};
+
 pub const Finding = struct {
-    /// Path relative to the game directory, forward slashes.
+    /// Path relative to the game directory, forward slashes. A pack file
+    /// outside the game directory (a cached or `local:` pack) is shown
+    /// as `<pack dir>/<sub>/...`.
     file: []const u8,
     /// 1-based; 0 when the key's text could not be located.
     line: usize,
@@ -107,69 +123,151 @@ pub fn validate(
     allocator: std.mem.Allocator,
     game_dir: []const u8,
     resources: []const config.ResourceDef,
+    packs: []const Pack,
 ) Error!void {
     var arena_state = std.heap.ArenaAllocator.init(allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    const findings = try check(arena, game_dir, resources);
+    const findings = try check(arena, game_dir, resources, packs);
     if (findings.len == 0) return;
     for (findings) |f| printFinding(arena, f);
     return error.UnregisteredCatalogKey;
 }
 
-/// Collect every unregistered static key under `game_dir`. All returned
-/// memory belongs to `arena`.
+/// One source tree the check walks: the game, or a pack.
+const Unit = struct {
+    /// Display prefix of the unit's files ("" for the game).
+    rel: []const u8,
+    /// `<pack>__` component-name prefix (null for the game).
+    pack: ?[]const u8,
+    /// `components/` files first, then `scripts/`.
+    zig_files: []const SourceFile,
+    component_file_count: usize,
+};
+
+/// Collect every unregistered static key under `game_dir` and each pack
+/// source tree. All returned memory belongs to `arena`.
 pub fn check(
     arena: std.mem.Allocator,
     game_dir: []const u8,
     declared: []const config.ResourceDef,
+    packs: []const Pack,
 ) error{OutOfMemory}![]Finding {
     var findings: std.ArrayList(Finding) = .empty;
 
-    var zig_files: std.ArrayList(SourceFile) = .empty;
-    try collect(arena, game_dir, "components", ".zig", &zig_files);
-    const component_file_count = zig_files.items.len;
-    try collect(arena, game_dir, "scripts", ".zig", &zig_files);
+    const units = try arena.alloc(Unit, 1 + packs.len);
+    for (units, 0..) |*u, i| {
+        const dir = if (i == 0) game_dir else packs[i - 1].dir;
+        const rel = if (i == 0) "" else try packRel(arena, game_dir, dir);
+        var zig_files: std.ArrayList(SourceFile) = .empty;
+        try collect(arena, dir, rel, "components", ".zig", &zig_files);
+        const component_file_count = zig_files.items.len;
+        try collect(arena, dir, rel, "scripts", ".zig", &zig_files);
+        u.* = .{
+            .rel = rel,
+            .pack = if (i == 0) null else packs[i - 1].name,
+            .zig_files = zig_files.items,
+            .component_file_count = component_file_count,
+        };
+    }
 
-    // Registered = declared resources + keys the game's own code registers.
+    // Registered = declared resources (game + namespaced pack entries) +
+    // keys the game's or a pack's own code registers: the catalog is one
+    // global table, so a key registered anywhere resolves everywhere.
     var registered: std.ArrayList(config.ResourceDef) = .empty;
     try registered.appendSlice(arena, declared);
-    const zig_keys = try arena.alloc(ZigKeys, zig_files.items.len);
-    for (zig_files.items, zig_keys) |f, *k| {
-        k.* = try scanZigKeys(arena, f.source);
-        for (k.registered) |key| try registered.append(arena, .{ .name = key });
+    const zig_keys = try arena.alloc([]ZigKeys, units.len);
+    for (units, zig_keys) |u, *ks| {
+        ks.* = try arena.alloc(ZigKeys, u.zig_files.len);
+        for (u.zig_files, ks.*) |f, *k| {
+            k.* = try scanZigKeys(arena, f.source);
+            for (k.registered) |key| try registered.append(arena, .{ .name = key });
+        }
     }
     const resources = registered.items;
 
-    for (zig_files.items, zig_keys) |f, k| {
-        for (k.catalog) |lit| {
-            if (isRegistered(lit.key, resources)) continue;
-            try findings.append(arena, .{
-                .file = f.rel,
-                .line = lit.line,
-                .site = .catalog_literal,
-                .key = lit.key,
-                .suggestion = try suggest(arena, lit.key, resources),
-            });
+    for (units, zig_keys) |u, ks| {
+        for (u.zig_files, ks) |f, k| {
+            for (k.catalog) |lit| {
+                if (isRegistered(lit.key, resources)) continue;
+                try findings.append(arena, .{
+                    .file = f.rel,
+                    .line = lit.line,
+                    .site = .catalog_literal,
+                    .key = lit.key,
+                    .suggestion = try suggest(arena, lit.key, resources),
+                });
+            }
         }
     }
 
-    // Component declarations come from `components/` only.
+    // Component declarations come from `components/` only. `local[i]` is
+    // unit i's declarations under their bare (pack-local) names.
     var decls: std.ArrayList(KeyDecl) = .empty;
-    for (zig_files.items[0..component_file_count]) |f| {
+    const local = try arena.alloc([]const KeyDecl, units.len);
+    for (units, local) |u, *loc| {
+        var unit_decls: std.ArrayList(KeyDecl) = .empty;
+        try collectDecls(arena, u, resources, &unit_decls, &decls, &findings);
+        loc.* = unit_decls.items;
+    }
+
+    if (decls.items.len == 0) return findings.items;
+
+    // The game's prefabs and scenes see every component under its
+    // registry name (pack components namespaced).
+    var json_files: std.ArrayList(SourceFile) = .empty;
+    try collect(arena, game_dir, "", "prefabs", ".jsonc", &json_files);
+    try collect(arena, game_dir, "", "scenes", ".jsonc", &json_files);
+    for (json_files.items) |f| {
+        try checkJsonSource(arena, f.rel, f.source, decls.items, resources, &findings);
+    }
+
+    // A pack's prefabs name its own components by their bare local name
+    // (generate rewrites them to `<pack>__<Name>` in the copy), so those
+    // come first; namespaced names resolve as in the game.
+    for (units[1..], local[1..], packs) |u, loc, p| {
+        const pack_decls = try std.mem.concat(arena, KeyDecl, &.{ loc, decls.items });
+        var pack_json: std.ArrayList(SourceFile) = .empty;
+        try collect(arena, p.dir, u.rel, "prefabs", ".jsonc", &pack_json);
+        for (pack_json.items) |f| {
+            try checkJsonSource(arena, f.rel, f.source, pack_decls, resources, &findings);
+        }
+    }
+    return findings.items;
+}
+
+/// Parse unit `u`'s component declarations: append each (under its
+/// registry name) to `all` and (under its local name) to `local`, and
+/// report misspelled opt-ins and unregistered defaults.
+fn collectDecls(
+    arena: std.mem.Allocator,
+    u: Unit,
+    resources: []const config.ResourceDef,
+    local: *std.ArrayList(KeyDecl),
+    all: *std.ArrayList(KeyDecl),
+    findings: *std.ArrayList(Finding),
+) error{OutOfMemory}!void {
+    for (u.zig_files[0..u.component_file_count]) |f| {
         // The registry exposes only the file-stem Pascal decl
         // (`components/<path>.zig` -> `pathToPascal(<path>)`).
         var buf: [128]u8 = undefined;
-        const stem = idents.pathToPascal(f.rel["components/".len..], &buf);
-        const decl = (try parseKeyDecls(arena, f.source, try arena.dupe(u8, stem))) orelse continue;
-        try decls.append(arena, decl);
-        for (decl.unknown) |u| {
+        const stem = idents.pathToPascal(f.inner, &buf);
+        const local_decl = (try parseKeyDecls(arena, f.source, try arena.dupe(u8, stem))) orelse continue;
+        try local.append(arena, local_decl);
+        var decl = local_decl;
+        if (u.pack) |pack_name| {
+            var prefix_buf: [128]u8 = undefined;
+            const prefix = scan.packNamespacePrefix(pack_name, &prefix_buf);
+            decl.component = try arena.print("{s}__{s}", .{ prefix, stem });
+        }
+        try all.append(arena, decl);
+        for (decl.unknown) |entry| {
             try findings.append(arena, .{
                 .file = f.rel,
-                .line = u.line,
+                .line = entry.line,
                 .site = .{ .unknown_field = .{ .component = decl.component } },
-                .key = u.key,
+                .key = entry.key,
                 .suggestion = null,
             });
         }
@@ -184,16 +282,17 @@ pub fn check(
             });
         }
     }
+}
 
-    if (decls.items.len > 0) {
-        var json_files: std.ArrayList(SourceFile) = .empty;
-        try collect(arena, game_dir, "prefabs", ".jsonc", &json_files);
-        try collect(arena, game_dir, "scenes", ".jsonc", &json_files);
-        for (json_files.items) |f| {
-            try checkJsonSource(arena, f.rel, f.source, decls.items, resources, &findings);
-        }
-    }
-    return findings.items;
+/// Display prefix for a pack's files: game-relative when the pack lives
+/// under the game directory (`@packs/...`), else the pack dir itself.
+fn packRel(arena: std.mem.Allocator, game_dir: []const u8, dir: []const u8) error{OutOfMemory}![]const u8 {
+    const inside = dir.len > game_dir.len + 1 and std.mem.startsWith(u8, dir, game_dir) and
+        std.fs.path.isSep(dir[game_dir.len]);
+    const rel = if (inside) dir[game_dir.len + 1 ..] else dir;
+    const out = try arena.dupe(u8, std.mem.trimEnd(u8, rel, "/\\"));
+    std.mem.replaceScalar(u8, out, '\\', '/');
+    return out;
 }
 
 /// Check one prefab/scene source against the component declarations.
@@ -474,20 +573,30 @@ fn lineAt(src: []const u8, pos: usize) usize {
 
 // ── File collection & output ───────────────────────────────────────────
 
-const SourceFile = struct { rel: []const u8, source: []const u8 };
+const SourceFile = struct {
+    /// Display path (`<root rel>/<sub>/<path>`).
+    rel: []const u8,
+    source: []const u8,
+    /// Path below `<sub>/` (the component stem source).
+    inner: []const u8 = "",
+};
 
-/// Read every `*<ext>` file under `<game_dir>/<sub>` (recursively), in a
-/// stable sorted order. A missing directory contributes nothing.
+/// Read every `*<ext>` file under `<root>/<sub>` (recursively), in a
+/// stable sorted order, shown as `<root_rel>/<sub>/...` (`<sub>/...` for
+/// an empty `root_rel`). A missing directory contributes nothing.
 fn collect(
     arena: std.mem.Allocator,
-    game_dir: []const u8,
+    root: []const u8,
+    root_rel: []const u8,
     sub: []const u8,
     ext: []const u8,
     out: *std.ArrayList(SourceFile),
 ) error{OutOfMemory}!void {
-    const abs = try std.fs.path.join(arena, &.{ game_dir, sub });
+    const abs = try std.fs.path.join(arena, &.{ root, sub });
+    const rel = if (root_rel.len == 0) sub else try arena.print("{s}/{s}", .{ root_rel, sub });
     const start = out.items.len;
-    try collectDir(arena, abs, sub, ext, out);
+    try collectDir(arena, abs, rel, ext, out);
+    for (out.items[start..]) |*f| f.inner = f.rel[rel.len + 1 ..];
     std.mem.sort(SourceFile, out.items[start..], {}, struct {
         fn lt(_: void, a: SourceFile, b: SourceFile) bool {
             return std.mem.lessThan(u8, a.rel, b.rel);

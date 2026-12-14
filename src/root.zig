@@ -963,7 +963,21 @@ pub fn generate(
     // registers; otherwise the typo only surfaces on the device as
     // `AssetNotRegistered` (#738). Same merged game + pack resource list.
     // After the sidecar prune, so a stale flow sidecar can't fail it.
-    try @import("catalog_key_check.zig").validate(allocator, game_dir, cfg.resources);
+    // Every pack's source tree is checked too (#803).
+    {
+        const catalog_key_check = @import("catalog_key_check.zig");
+        var ck_packs: std.ArrayList(catalog_key_check.Pack) = .empty;
+        defer {
+            for (ck_packs.items) |p| allocator.free(p.dir);
+            ck_packs.deinit(allocator);
+        }
+        try ck_packs.ensureTotalCapacity(allocator, pack_entries.items.len);
+        for (pack_entries.items) |e| {
+            const dir = try e.resolveSrcDir(allocator, game_dir);
+            ck_packs.appendAssumeCapacity(.{ .name = e.plugin.name, .dir = dir });
+        }
+        try catalog_key_check.validate(allocator, game_dir, cfg.resources, ck_packs.items);
+    }
 
     try scanner.linkDir(allocator, game_dir, target_dir, "scripts");
 

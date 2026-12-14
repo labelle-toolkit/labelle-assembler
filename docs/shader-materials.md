@@ -50,7 +50,8 @@ resources (project `.resources` plus namespaced `<pack>__<name>` pack entries)
 and fails with the file, line, authoring site and closest registered key
 (`error.UnregisteredCatalogKey`, #738). It checks:
 
-- every `.catalog = "<key>"` string literal in `scripts/` and `components/`;
+- every `.catalog = "<key>"` string literal in `scripts/` and `components/`,
+  the game's and every declared pack's (#803);
 - every prefab/scene value, and the string default, of a component field listed in that component's
   `catalog_keys` declaration:
 
@@ -67,7 +68,11 @@ A key the game registers from code (the leading string literal of an
 in `scripts/` or `components/`) counts as registered. A `catalog_keys` entry
 that names no field of the component fails `generate` too. A key computed at
 runtime (`.catalog = w.mask`) is not checked here; it still reports
-`AssetNotRegistered` at runtime. Pack sources are not scanned yet (#803).
+`AssetNotRegistered` at runtime.
+
+A pack component's `catalog_keys` fields are checked wherever the component is
+used: in the game's prefabs and scenes under its namespaced key
+(`<pack>__WaterShader`), and in the pack's own `prefabs/` under its bare name.
 
 A binding that is registered but not yet resident returns `error.TextureNotReady`
 (streaming) or `error.AssetLoadFailed`; retry, do not treat either as fatal.
