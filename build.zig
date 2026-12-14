@@ -172,12 +172,10 @@ pub fn build(b: *std.Build) void {
     });
     assembler_exe.root_module.addOptions("build_options", options);
     assembler_exe.root_module.addImport("flow_codegen", flow_codegen_module);
-    // `src/flow_catalog/json_writer.zig` calls `std.posix.system.clock_gettime`
-    // for the sidecar's `generated_at` timestamp. On Linux/macOS Zig finds
-    // the libc symbols implicitly via the system loader, but Windows
-    // cross-compiles require explicit `linkLibC()` (Zig 0.16's `std.time.timestamp`
-    // was removed). Cheap addition for a build tool that already depends on
-    // libc transparently.
+    // Originally added for the sidecars' `generated_at` timestamp
+    // (`clock_gettime` through libc). That field is gone (#859), but libc
+    // stays linked: dropping it would change how the release binaries link
+    // (e.g. fully static on Linux), which is a separate decision.
     assembler_exe.root_module.link_libc = true;
     b.installArtifact(assembler_exe);
 
