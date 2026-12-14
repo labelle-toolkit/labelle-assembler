@@ -88,12 +88,42 @@ pub fn problem(allocator: std.mem.Allocator, os: std.Target.Os.Tag, repo: []cons
 }
 
 /// Print `problem` for the host (stderr), for the user-facing resolvers. A
-/// no-op when the pair is usable.
+/// no-op when the pair is usable. This line is the only explanation the user
+/// gets (the resolvers just return `error.UnusableCachePath`), so it must
+/// not be dropped: the message is built in a page-backed arena, which a long
+/// repo/version (plus the `normalizeRemote` suggestion) cannot outgrow the
+/// way it outgrew the old 1 KiB fixed buffer (#797), and `writeReport` falls
+/// back to a plain line if allocation fails anyway.
 pub fn report(repo: []const u8, version: []const u8) void {
-    var buf: [1024]u8 = undefined;
-    var fba = std.heap.FixedBufferAllocator.init(&buf);
-    const msg = (problem(fba.allocator(), builtin.target.os.tag, repo, version) catch return) orelse return;
-    std.debug.print("labelle: {s}\n", .{msg});
+    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer arena.deinit();
+    // Same locking `std.debug.print` does, so the line is not interleaved.
+    const io = std.Options.debug_io;
+    const prev = io.swapCancelProtection(.blocked);
+    defer _ = io.swapCancelProtection(prev);
+    var buffer: [64]u8 = undefined;
+    const stderr = std.debug.lockStderr(&buffer);
+    defer std.debug.unlockStderr();
+    writeReport(&stderr.file_writer.interface, arena.allocator(), builtin.target.os.tag, repo, version) catch {};
+}
+
+/// `report`'s line for `os`, written to `w`: `problem` built in `allocator`,
+/// or — when that allocation fails — a plain line that still names both
+/// values, so the user is never left with a bare `UnusableCachePath`. Writes
+/// nothing when the pair is usable.
+pub fn writeReport(
+    w: *std.Io.Writer,
+    allocator: std.mem.Allocator,
+    os: std.Target.Os.Tag,
+    repo: []const u8,
+    version: []const u8,
+) std.Io.Writer.Error!void {
+    const msg = problem(allocator, os, repo, version) catch {
+        try w.print("labelle: package repo '{s}' / version '{s}' cannot be used as a cache path on this OS\n", .{ repo, version });
+        return w.flush();
+    } orelse return;
+    try w.print("labelle: {s}\n", .{msg});
+    try w.flush();
 }
 
 // ── tests ──────────────────────────────────────────────────────────────
@@ -172,4 +202,35 @@ test "path_key: problem names the field and byte, and suggests the canonical spe
     try testing.expect(std.mem.indexOf(u8, (try problem(a, .linux, "x\x00y", "1.0.0")).?, "control byte 0x00") != null);
     try testing.expect((try problem(a, .linux, "git+https://github.com/x/y", "1.0.0")) == null);
     try testing.expect((try problem(a, .windows, "github.com/x/y", "1.0.0")) == null);
+}
+
+test "path_key: writeReport keeps a long diagnostic whole, and falls back on OOM (#797)" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    // A repo far past the old 1 KiB buffer, with the canonical suggestion
+    // quoted too: the whole line comes out, suggestion included.
+    const tail: [1500]u8 = @splat('x');
+    const repo = "git+https://github.com/labelle-toolkit/" ++ tail;
+    var out: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer out.deinit();
+    try writeReport(&out.writer, a, .windows, repo, "1.0.0");
+    const line = out.written();
+    try testing.expect(line.len > 3000);
+    try testing.expect(std.mem.startsWith(u8, line, "labelle: package repo '" ++ repo ++ "'"));
+    try testing.expect(std.mem.endsWith(u8, line, "Spell it 'github.com/labelle-toolkit/" ++ tail ++ "' — the same remote\n"));
+
+    // Allocation failure still prints a line naming both values.
+    var failing = std.testing.FailingAllocator.init(testing.allocator, .{ .fail_index = 0 });
+    var fb: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer fb.deinit();
+    try writeReport(&fb.writer, failing.allocator(), .windows, "a:b", "1.0.0");
+    try testing.expectEqualStrings("labelle: package repo 'a:b' / version '1.0.0' cannot be used as a cache path on this OS\n", fb.written());
+
+    // A usable pair writes nothing.
+    var none: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer none.deinit();
+    try writeReport(&none.writer, a, .windows, "github.com/x/y", "1.0.0");
+    try testing.expectEqual(@as(usize, 0), none.written().len);
 }
