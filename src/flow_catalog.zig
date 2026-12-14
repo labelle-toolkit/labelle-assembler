@@ -17,7 +17,6 @@
 //!
 //! ```jsonc
 //! {
-//!   "generated_at": "2026-05-23T...",   // when the content last changed (#801)
 //!   "plugins": [
 //!     {
 //!       "name": "box2d",
@@ -545,7 +544,7 @@ test "JSON output round-trips through std.json.parse" {
     var parsed = try std.json.parseFromSlice(std.json.Value, aa, json_bytes, .{});
     defer parsed.deinit();
     const root = parsed.value.object;
-    try std.testing.expect(root.contains("generated_at"));
+    try std.testing.expect(!root.contains("generated_at")); // #859
     const plugins_arr = root.get("plugins").?.array;
     try std.testing.expectEqual(@as(usize, 1), plugins_arr.items.len);
     const plugin0 = plugins_arr.items[0].object;
@@ -611,11 +610,11 @@ test "emitFlowCatalogSidecar: writes a sidecar that round-trips to a parseable f
     var parsed = try std.json.parseFromSlice(std.json.Value, aa, bytes, .{});
     defer parsed.deinit();
     const root = parsed.value.object;
-    try std.testing.expect(root.contains("generated_at"));
+    try std.testing.expect(!root.contains("generated_at")); // #859
     try std.testing.expectEqual(@as(usize, 0), root.get("plugins").?.array.items.len);
 }
 
-test "emitFlowCatalogSidecar: unchanged content keeps the old file and timestamp (#801)" {
+test "emitFlowCatalogSidecar: re-emitting unchanged content leaves the file alone (#801, #859)" {
     const aa = std.testing.allocator;
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
@@ -625,15 +624,8 @@ test "emitFlowCatalogSidecar: unchanged content keeps the old file and timestamp
 
     const cfg = ProjectConfig{ .name = "tmp", .engine_version = NO_ENGINE };
     _ = try emitFlowCatalogSidecar(aa, cfg, target_dir, target_dir, target_dir, &.{});
-
-    // Backdate the timestamp, as if the previous generate ran long ago.
     const first = try tmp.dir.readFileAlloc(io, SIDECAR_FILENAME, aa, .limited(1 << 20));
     defer aa.free(first);
-    const key = "\"generated_at\": \"";
-    const at = (std.mem.indexOf(u8, first, key) orelse return error.TestUnexpectedResult) + key.len;
-    const old_ts = "2000-01-01T00:00:00Z";
-    @memcpy(first[at..][0..old_ts.len], old_ts);
-    try tmp.dir.writeFile(io, .{ .sub_path = SIDECAR_FILENAME, .data = first });
     const before = try tmp.dir.statFile(io, SIDECAR_FILENAME, .{});
 
     _ = try emitFlowCatalogSidecar(aa, cfg, target_dir, target_dir, target_dir, &.{});

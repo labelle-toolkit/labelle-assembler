@@ -200,15 +200,15 @@ pub fn emitManifestSidecar(
     try writeSidecar(labelle_dir, json_bytes);
 }
 
-/// Leaves a manifest that differs only in `generated_at` alone (#801), so
-/// its mtime and timestamp change only when the content does.
+/// Leaves a manifest that already holds these bytes alone (#801), so its
+/// mtime changes only when the content does.
 fn writeSidecar(labelle_dir: []const u8, bytes: []const u8) !void {
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
     try cwd.createDirPath(io, labelle_dir);
     var dir = try cwd.openDir(io, labelle_dir, .{});
     defer dir.close(io);
-    _ = try write_if_changed.writeIfChangedIgnoringTimestamp(io, dir, MANIFEST_FILENAME, bytes);
+    _ = try write_if_changed.writeIfChanged(io, dir, MANIFEST_FILENAME, bytes);
 }
 
 // ─── Tests ──────────────────────────────────────────────────────────────
@@ -234,10 +234,11 @@ test "emitManifestSidecar: writes a parseable sidecar for an empty project" {
     const root = parsed.value.object;
     try std.testing.expect(root.contains("index"));
     try std.testing.expect(root.contains("realms"));
+    try std.testing.expect(!root.contains("generated_at")); // #859
     try std.testing.expectEqual(@as(usize, 1), root.get("realms").?.array.items.len); // game only
 }
 
-test "emitManifestSidecar: unchanged content keeps the old file and timestamp (#801)" {
+test "emitManifestSidecar: re-emitting unchanged content leaves the file alone (#801, #859)" {
     const aa = std.testing.allocator;
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
@@ -247,15 +248,8 @@ test "emitManifestSidecar: unchanged content keeps the old file and timestamp (#
 
     const cfg = ProjectConfig{ .name = "tmp" };
     try emitManifestSidecar(aa, cfg, dir, dir, dir, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{});
-
-    // Backdate the timestamp, as if the previous generate ran long ago.
     const first = try tmp.dir.readFileAlloc(io, MANIFEST_FILENAME, aa, .limited(1 << 20));
     defer aa.free(first);
-    const key = "\"generated_at\": \"";
-    const at = (std.mem.indexOf(u8, first, key) orelse return error.TestUnexpectedResult) + key.len;
-    const old_ts = "2000-01-01T00:00:00Z";
-    @memcpy(first[at..][0..old_ts.len], old_ts);
-    try tmp.dir.writeFile(io, .{ .sub_path = MANIFEST_FILENAME, .data = first });
     const before = try tmp.dir.statFile(io, MANIFEST_FILENAME, .{});
 
     try emitManifestSidecar(aa, cfg, dir, dir, dir, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{});
