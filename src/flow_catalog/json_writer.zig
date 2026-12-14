@@ -11,6 +11,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const config = @import("../config.zig");
 const types = @import("types.zig");
+const write_if_changed = @import("../write_if_changed.zig");
 
 const FlowNodeEntry = types.FlowNodeEntry;
 const PinStyleEntry = types.PinStyleEntry;
@@ -26,7 +27,9 @@ const SIDECAR_FILENAME = types.SIDECAR_FILENAME;
 pub fn writeCatalogJson(w: *std.Io.Writer, groups: []const ModuleGroup) !void {
     // ISO-8601 timestamp at minute resolution. The editor uses
     // mtime-keyed caching (not this string) so the exact format isn't
-    // critical, but a human-readable one helps debugging.
+    // critical, but a human-readable one helps debugging. `writeSidecar`
+    // keeps the old file when only this value differs (#801), so on
+    // disk it reads as "content last changed".
     var ts_buf: [32]u8 = undefined;
     const ts = formatTimestamp(&ts_buf);
 
@@ -309,14 +312,13 @@ fn isLeapYear(y: i64) bool {
     return @mod(y, 400) == 0;
 }
 
-/// Write `<target_dir>/flow_catalog.json`. Mirrors the pattern other
-/// generated artifacts (`main.zig`, `build.zig`) use.
+/// Write `<target_dir>/flow_catalog.json`, unless the file on disk differs
+/// only in `generated_at` (#801): then it is left alone, so its mtime and
+/// timestamp change only when the catalog does.
 pub fn writeSidecar(target_dir: []const u8, bytes: []const u8) !void {
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
     var dir = try cwd.openDir(io, target_dir, .{});
     defer dir.close(io);
-    const file = try dir.createFile(io, SIDECAR_FILENAME, .{});
-    defer file.close(io);
-    try file.writeStreamingAll(io, bytes);
+    _ = try write_if_changed.writeIfChangedIgnoringTimestamp(io, dir, SIDECAR_FILENAME, bytes);
 }
