@@ -213,7 +213,8 @@ pub fn check(
     }
 
     // Component declarations come from `components/` only. `local[i]` is
-    // unit i's declarations under their bare (pack-local) names.
+    // unit i's declarations under their bare (pack-local) names, including
+    // pack components without opt-ins (no fields) so they shadow the game's.
     var decls: std.ArrayList(KeyDecl) = .empty;
     const local = try arena.alloc([]const KeyDecl, units.len);
     for (units, local) |u, *loc| {
@@ -263,7 +264,14 @@ fn collectDecls(
         // (`components/<path>.zig` -> `pathToPascal(<path>)`).
         var buf: [128]u8 = undefined;
         const stem = idents.pathToPascal(f.inner, &buf);
-        const local_decl = (try parseKeyDecls(arena, f.source, try arena.dupe(u8, stem))) orelse continue;
+        const name = try arena.dupe(u8, stem);
+        const local_decl = (try parseKeyDecls(arena, f.source, name)) orelse {
+            // A pack component without opt-ins still shadows a same-named
+            // game component in the pack's prefabs (generate rewrites the
+            // bare name to `<pack>__<Name>`), so record it with no fields.
+            if (u.pack != null) try local.append(arena, .{ .component = name, .fields = &.{} });
+            continue;
+        };
         try local.append(arena, local_decl);
         var decl = local_decl;
         if (u.pack) |pack_name| {
