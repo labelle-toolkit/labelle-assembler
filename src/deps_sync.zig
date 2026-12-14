@@ -67,10 +67,27 @@ fn isSkipDir(name: []const u8) bool {
 /// Mirror `src_path` into `dest_path` (see module doc). Errors when the source
 /// dir cannot be opened (a missing source is `error.FileNotFound`).
 pub fn syncTree(allocator: std.mem.Allocator, src_path: []const u8, dest_path: []const u8, opts: Options, stats: *Stats) !void {
-    try syncDir(allocator, src_path, dest_path, opts, true, stats);
+    const tmp = try tempLinkPath(allocator, dest_path);
+    defer allocator.free(tmp);
+    defer std.Io.Dir.cwd().deleteFile(config.globalIo(), tmp) catch {};
+    try syncDir(allocator, src_path, dest_path, opts, true, tmp, stats);
 }
 
-fn syncDir(allocator: std.mem.Allocator, src_path: []const u8, dest_path: []const u8, opts: Options, top: bool, stats: *Stats) !void {
+/// The scratch path `stageFile` hardlinks to before renaming over the dest
+/// file (#809): a sibling of the stage root, OUTSIDE the mirrored namespace —
+/// `<dest>.labelle-link` could be a real file the package ships, and staging
+/// `<dest>` would delete it. Same directory as the stage, so same filesystem
+/// (the rename must not cross devices). Hidden and named after the stage, so
+/// no package link name collides with it; a leftover from an interrupted run
+/// is swept by `deps_linker`'s top-level prune.
+fn tempLinkPath(allocator: std.mem.Allocator, dest_path: []const u8) ![]u8 {
+    const parent = std.fs.path.dirname(dest_path) orelse ".";
+    const name = try allocator.print(".{s}.labelle-link", .{std.fs.path.basename(dest_path)});
+    defer allocator.free(name);
+    return std.fs.path.join(allocator, &.{ parent, name });
+}
+
+fn syncDir(allocator: std.mem.Allocator, src_path: []const u8, dest_path: []const u8, opts: Options, top: bool, tmp: []const u8, stats: *Stats) !void {
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
 
@@ -110,7 +127,7 @@ fn syncDir(allocator: std.mem.Allocator, src_path: []const u8, dest_path: []cons
                 } else if (destKind(dest_sub)) |k| {
                     if (k != .directory) try removeEntry(dest_sub);
                 }
-                try syncDir(allocator, src_sub, dest_sub, opts, false, stats);
+                try syncDir(allocator, src_sub, dest_sub, opts, false, tmp, stats);
             },
             .file => {
                 if (top and opts.preserve_top_zon and std.mem.eql(u8, entry.name, "build.zig.zon") and destKind(dest_sub) != null) {
@@ -121,7 +138,7 @@ fn syncDir(allocator: std.mem.Allocator, src_path: []const u8, dest_path: []cons
                     stats.kept += 1;
                     continue;
                 }
-                if (try stageFile(allocator, src_sub, dest_sub)) stats.linked += 1 else stats.kept += 1;
+                if (try stageFile(allocator, src_sub, dest_sub, tmp)) stats.linked += 1 else stats.kept += 1;
             },
             .sym_link => {
                 var src_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
@@ -215,16 +232,14 @@ fn isSameFile(src: []const u8, dest: []const u8) bool {
 
 /// Make `dest` the source file. Returns true when it changed `dest`.
 ///
-/// Hardlink first, to a temp name renamed over `dest` (the old file is never
-/// written through). Only when hardlinking is impossible (cross-device, no
+/// Hardlink first, to the scratch path `tmp` (`tempLinkPath`) renamed over
+/// `dest` (the old file is never written through). Only when hardlinking is impossible (cross-device, no
 /// hardlink support) does it fall back to a copy — and then an existing
 /// `dest` with the same bytes and permissions is kept (returns false), so the
 /// copy fallback is byte-stable too.
-fn stageFile(allocator: std.mem.Allocator, src: []const u8, dest: []const u8) !bool {
+fn stageFile(allocator: std.mem.Allocator, src: []const u8, dest: []const u8, tmp: []const u8) !bool {
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
-    const tmp = try allocator.print("{s}.labelle-link", .{dest});
-    defer allocator.free(tmp);
     cwd.deleteFile(io, tmp) catch {};
 
     if (hardLink(allocator, src, tmp)) {
@@ -416,6 +431,31 @@ test "syncTree: a stage detached from an atomically replaced source (same bytes)
     try testing.expectEqual(@as(usize, 1), s.linked);
     const src_now = try fx.tmp.dir.statFile(testing.io, "pkg/src/root.zig", .{});
     try testing.expectEqual(src_now.inode, (try fx.stat("src/root.zig")).inode);
+}
+
+test "syncTree: a package file named '<x>.labelle-link' survives staging '<x>' (#809)" {
+    // The old temp path was `<dest>.labelle-link` inside the stage: staging
+    // `x` deleted an already-staged sibling with that name.
+    var fx = try Fixture.init();
+    defer fx.deinit();
+    try fx.tmp.dir.writeFile(testing.io, .{ .sub_path = "pkg/src/root.zig.labelle-link", .data = "sibling" });
+    _ = try fx.sync(.{});
+    // Force a relink of `root.zig` with the sibling already staged.
+    try fx.tmp.dir.deleteFile(testing.io, "pkg/src/root.zig");
+    try fx.tmp.dir.writeFile(testing.io, .{ .sub_path = "pkg/src/root.zig", .data = "pub const x = 2;" });
+
+    const s = try fx.sync(.{});
+    try testing.expectEqual(@as(usize, 1), s.linked);
+    try testing.expectEqual(@as(usize, 0), s.removed);
+    var buf: [32]u8 = undefined;
+    const p = try std.fs.path.join(testing.allocator, &.{ fx.dest, "src/root.zig.labelle-link" });
+    defer testing.allocator.free(p);
+    try testing.expectEqualStrings("sibling", try std.Io.Dir.cwd().readFile(testing.io, p, &buf));
+
+    // No scratch link is left next to the stage either.
+    const scratch = try tempLinkPath(testing.allocator, fx.dest);
+    defer testing.allocator.free(scratch);
+    try testing.expectError(error.FileNotFound, std.Io.Dir.cwd().statFile(testing.io, scratch, .{}));
 }
 
 test "syncTree: a link overlay over a source dir is unlinked (never followed) and the dir restored" {
