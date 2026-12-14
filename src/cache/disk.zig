@@ -402,11 +402,30 @@ pub const REF_MARKER_FILE = ".labelle-ref";
 /// Record the git ref a version slot was fetched at. Called by the fetchers
 /// once the archive is in place. Best-effort: a missing marker only costs a
 /// re-fetch of a pin `purgePreTagBranchSlot` judges, never a wrong build.
+///
+/// The slot holds an extracted archive, and `tar -xf` keeps symlinks: a
+/// `.labelle-ref` the archive shipped as a link must not be written THROUGH
+/// (that would truncate whatever it points at, outside the slot). Whatever
+/// entry sits at the marker path is removed without following links, and
+/// the marker is created exclusively — `O_CREAT|O_EXCL` / `CREATE_NEW`
+/// refuse an existing path, dangling links included, on every platform.
 pub fn writeSlotRef(allocator: std.mem.Allocator, slot_path: []const u8, ref: []const u8) void {
     const io = config.globalIo();
+    const cwd = std.Io.Dir.cwd();
     const marker_path = std.fs.path.join(allocator, &.{ slot_path, REF_MARKER_FILE }) catch return;
     defer allocator.free(marker_path);
-    const file = std.Io.Dir.cwd().createFile(io, marker_path, .{}) catch return;
+    if (cwd.statFile(io, marker_path, .{ .follow_symlinks = false })) |st| {
+        if (st.kind == .directory) {
+            cwd.deleteTree(io, marker_path) catch return;
+        } else {
+            cwd.deleteFile(io, marker_path) catch |err| switch (err) {
+                // Windows directory symlinks / junctions are removed as dirs.
+                error.IsDir => cwd.deleteDir(io, marker_path) catch return,
+                else => return,
+            };
+        }
+    } else |_| {}
+    const file = cwd.createFile(io, marker_path, .{ .exclusive = true }) catch return;
     defer file.close(io);
     file.writeStreamingAll(io, ref) catch {};
 }
@@ -1604,6 +1623,41 @@ test "purgePreTagBranchSlot: a suffixed pin's slot is kept only when it records 
     const absent = try std.fs.path.join(alloc, &.{ home, "packages", "gfx", "1.2.3-rc.1" });
     defer alloc.free(absent);
     try testing.expect(!try purgePreTagBranchSlot(alloc, absent, "1.2.3-rc.1"));
+}
+
+test "writeSlotRef: an archive-supplied .labelle-ref symlink is replaced, never written through (#858 review)" {
+    const alloc = testing.allocator;
+
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(testing.io, "slot");
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "outside.txt", .data = "precious" });
+
+    const slot = try tmp.dir.realPathFileAlloc(testing.io, "slot", alloc);
+    defer alloc.free(slot);
+    const outside = try tmp.dir.realPathFileAlloc(testing.io, "outside.txt", alloc);
+    defer alloc.free(outside);
+
+    // What `tar -xf` leaves behind for an archive shipping the marker as a link.
+    const marker = try std.fs.path.join(alloc, &.{ slot, REF_MARKER_FILE });
+    defer alloc.free(marker);
+    std.Io.Dir.cwd().symLink(testing.io, outside, marker, .{}) catch return error.SkipZigTest;
+
+    writeSlotRef(alloc, slot, "v2.10.0-feature");
+
+    const kept = try tmp.dir.readFileAlloc(testing.io, "outside.txt", alloc, .limited(64));
+    defer alloc.free(kept);
+    try testing.expectEqualStrings("precious", kept);
+
+    const st = try std.Io.Dir.cwd().statFile(testing.io, marker, .{ .follow_symlinks = false });
+    try testing.expectEqual(std.Io.File.Kind.file, st.kind);
+    try testing.expect(slotRefIs(alloc, slot, "v2.10.0-feature"));
+
+    // A directory at the marker path is replaced too.
+    try std.Io.Dir.cwd().deleteFile(testing.io, marker);
+    try std.Io.Dir.cwd().createDirPath(testing.io, marker);
+    writeSlotRef(alloc, slot, "v2.10.0-feature");
+    try testing.expect(slotRefIs(alloc, slot, "v2.10.0-feature"));
 }
 
 test "purgePreTagBranchSlot: releases and ref-name pins keep a marker-less slot (#792)" {
