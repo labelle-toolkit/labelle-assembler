@@ -2030,8 +2030,9 @@ fn nestedCheckoutDiagnostic(
         "  the {s} scripting build LIVE-LINKS all of {s}/ into the plugin's crate, so the compiler " ++
             "would see that checkout's sources too — anything that reaches it (e.g. a `mod` declaration) " ++
             "silently builds another revision's code.\n" ++
-            "  move the checkout outside {s}/ (e.g. `git worktree move`) and regenerate.\n",
-        .{ splice.language, splice.dir, splice.dir },
+            "  move the checkout outside {s}/ (e.g. `git worktree move`) — or, if a symlink under " ++
+            "{s}/ reaches it, remove that symlink — and regenerate.\n",
+        .{ splice.language, splice.dir, splice.dir, splice.dir },
     );
     return aw.toOwnedSlice();
 }
@@ -2083,7 +2084,12 @@ fn collectNativeSources(
             // A symlinked DIR: the link exposes what is below it too.
             var sub = dir.openDir(io, entry.name, .{ .iterate = true }) catch break :linked;
             defer sub.close(io);
-            const real = dir.realPathFileAlloc(io, entry.name, allocator) catch continue;
+            // Only a link that vanished since `openDir` is skipped: any other
+            // failure must not let a checkout behind it slip through.
+            const real = dir.realPathFileAlloc(io, entry.name, allocator) catch |err| switch (err) {
+                error.FileNotFound, error.NotDir => continue,
+                else => return err,
+            };
             var walked = false;
             for (seen.items) |p| walked = walked or std.mem.eql(u8, p, real);
             if (walked) {
@@ -3469,6 +3475,7 @@ test "nestedCheckoutDiagnostic: names the directory, says it would be live-linke
     try testing.expect(std.mem.indexOf(u8, msg, "scripts/player") != null);
     try testing.expect(std.mem.indexOf(u8, msg, "LIVE-LINKS all of scripts/") != null);
     try testing.expect(std.mem.indexOf(u8, msg, "move the checkout outside scripts/") != null);
+    try testing.expect(std.mem.indexOf(u8, msg, "remove that symlink") != null);
 }
 
 test "stageNativeSources: deps staging fell back to the shared cache → HARD error, nothing placed" {
