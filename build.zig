@@ -5,12 +5,19 @@ pub fn build(b: *std.Build) void {
     const optimize = b.standardOptimizeOption(.{});
 
     // CLI version stamped into a freshly scaffolded project.labelle's
-    // `.labelle_version`. Curated WITH the framework trio below (bump
-    // together): it must be a real released CLI version — the release
-    // workflow used to stamp the ASSEMBLER tag into this (and the trio),
-    // scaffolding nonsense pins like `labelle_version = "0.91.0"`
-    // (labelle-cli#322); release builds no longer override any of these.
-    const cli_version: []const u8 = b.option([]const u8, "cli_version", "CLI version string") orelse "1.61.2";
+    // `.labelle_version`. It must be a real released CLI version — the
+    // release workflow used to stamp the ASSEMBLER tag into this (and the
+    // trio), scaffolding nonsense pins like `labelle_version = "0.91.0"`
+    // (labelle-cli#322).
+    //
+    // A RELEASE build stamps the latest published labelle-cli release
+    // (`-Dcli_version`, read from the CLI's own `cli/latest.txt` pointer by
+    // .github/workflows/release.yml), so a bare-assembler scaffold tracks the
+    // CLI instead of lagging it (#770: this default sat at 1.61.2 while the
+    // CLI shipped v5). This default is what dev and local builds get: keep
+    // it a real release that drives this assembler's Zig (5.1.0 is a Zig
+    // 0.17.1 CLI), and bump it when the trio below moves.
+    const cli_version: []const u8 = b.option([]const u8, "cli_version", "CLI version string") orelse "5.1.0";
     // Framework version defaults stamped into a freshly scaffolded
     // project.labelle by `init`. These MUST be real, fetchable release
     // versions — a fresh project has to build out of the box. They used to
@@ -95,8 +102,8 @@ pub fn build(b: *std.Build) void {
     // Verified end to end: a real bgfx desktop game (imgui 0.16.0, web 0.6.0,
     // pathfinding 5.0.0) installed from the published tarballs into an empty
     // LABELLE_HOME, generated, built and tested with no override.
-    // `cli_version` above is NOT moved: no labelle-cli release drives Zig
-    // 0.17 yet, so it stays the last real release until one exists.
+    // `cli_version` above moved to 5.1.0 later (#770), once labelle-cli v5
+    // shipped on Zig 0.17.1.
     // Bump all three together when moving the engine default (their
     // build.zig.zon pins/floors must agree — read them from the tags), and
     // keep `src/init_cmd.zig`'s "scaffold pins a MUTUALLY COMPATIBLE trio"
