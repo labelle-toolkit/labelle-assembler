@@ -291,7 +291,10 @@ pub fn processOnePack(
 
     // Any other atlas (outside `assets/`, or unreadable at the source) keeps
     // the original path: collect the frames from the target copy, if one
-    // exists, and namespace it in place.
+    // exists, and namespace it in place. Its frames are also kept apart: the
+    // prefabs `scanPack` staged never saw them (`collectSourceFrames`).
+    var fallback_frames: std.ArrayList([]const u8) = .empty;
+    defer fallback_frames.deinit(allocator);
     for (entry.manifest.resources) |res| {
         if (res.kind() != .atlas) continue;
         if (isStaged(staged.items, res.json)) continue;
@@ -306,6 +309,8 @@ pub fn processOnePack(
             const dup = try allocator.dupe(u8, f);
             errdefer allocator.free(dup);
             try own_frames.append(allocator, dup);
+            // Borrows `dup`, now owned by `own_frames`.
+            try fallback_frames.append(allocator, dup);
         }
         try namespaceAtlasFile(allocator, json_path, pack_name, frames);
     }
@@ -343,10 +348,16 @@ pub fn processOnePack(
 
     // 4. Validate each of the pack's OWN prefabs. `scanPack` already staged
     //    them with the sprite refs namespaced (from `collectSourceFrames`), so
-    //    the rewrite here normally finds nothing left to change and writes
-    //    nothing; it still catches what that pass could not see (a `.json`
-    //    prefab, an atlas outside `assets/`).
-    try processPackPrefabs(allocator, dst_base, pack_name, own_frames.items, dep_frames.items);
+    //    a staged prefab is NOT namespaced again with those frames — a pack
+    //    shipping both `a.png` and `terrain/a.png` would turn the staged
+    //    `terrain/a.png` into `terrain/terrain/a.png`. Only the frames that
+    //    pass could not see (an atlas outside `assets/`) are applied to it;
+    //    any other prefab (a `.json`, one with no source) gets every frame.
+    try processPackPrefabs(allocator, dst_base, pack_src_dir, pack_name, .{
+        .own = own_frames.items,
+        .fallback = fallback_frames.items,
+        .dep = dep_frames.items,
+    });
 }
 
 /// An own atlas JSON built in its final form from the pack source (#800).
@@ -422,21 +433,36 @@ pub fn freeFrames(allocator: std.mem.Allocator, frames: []const []u8) void {
     allocator.free(frames);
 }
 
+/// The frame sets `processPackPrefabs` works with. `own`: every bare frame of
+/// the pack's own atlases (rewrite + validation). `fallback`: the subset
+/// `scanPack` did not apply when staging (atlases outside `assets/` or
+/// unreadable at the source). `dep`: bare `depends_on_resources` frames.
+const PrefabFrames = struct {
+    own: []const []const u8,
+    fallback: []const []const u8,
+    dep: []const []const u8,
+};
+
 /// Rewrite (in place) every pack prefab's `sprite_name` refs that name one of
 /// the pack's OWN frames to the namespaced `<pack>/<frame>` form (#574), then
 /// validate that every `sprite_name` in the rewritten prefab resolves to a
 /// pack frame (`<pack>/…`) or a `depends_on_resources` (bare) frame (#575).
+/// A prefab `scanPack` staged (a `.jsonc` with a source under
+/// `<pack_src_dir>/prefabs/`) is already namespaced with the `assets/` frames
+/// and only gets `frames.fallback` applied (#800).
 fn processPackPrefabs(
     allocator: std.mem.Allocator,
     dst_base: []const u8,
+    pack_src_dir: []const u8,
     pack_name: []const u8,
-    own_frames: []const []const u8,
-    dep_frames: []const []const u8,
+    frames: PrefabFrames,
 ) !void {
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
     const prefabs_dir = try std.fs.path.join(allocator, &.{ dst_base, "prefabs" });
     defer allocator.free(prefabs_dir);
+    const src_prefabs_dir = try std.fs.path.join(allocator, &.{ pack_src_dir, "prefabs" });
+    defer allocator.free(src_prefabs_dir);
 
     var dir = cwd.openDir(io, prefabs_dir, .{ .iterate = true }) catch |err| switch (err) {
         error.FileNotFound => return,
@@ -444,16 +470,16 @@ fn processPackPrefabs(
     };
     defer dir.close(io);
 
-    try walkPrefabDir(allocator, dir, prefabs_dir, pack_name, own_frames, dep_frames);
+    try walkPrefabDir(allocator, dir, prefabs_dir, src_prefabs_dir, pack_name, frames);
 }
 
 fn walkPrefabDir(
     allocator: std.mem.Allocator,
     dir: std.Io.Dir,
     dir_path: []const u8,
+    src_dir_path: []const u8,
     pack_name: []const u8,
-    own_frames: []const []const u8,
-    dep_frames: []const []const u8,
+    frames: PrefabFrames,
 ) !void {
     const io = config.globalIo();
     var iter = dir.iterate();
@@ -462,15 +488,23 @@ fn walkPrefabDir(
             .directory => {
                 const sub_path = try std.fs.path.join(allocator, &.{ dir_path, e.name });
                 defer allocator.free(sub_path);
+                const src_sub_path = try std.fs.path.join(allocator, &.{ src_dir_path, e.name });
+                defer allocator.free(src_sub_path);
                 var sub = try dir.openDir(io, e.name, .{ .iterate = true });
                 defer sub.close(io);
-                try walkPrefabDir(allocator, sub, sub_path, pack_name, own_frames, dep_frames);
+                try walkPrefabDir(allocator, sub, sub_path, src_sub_path, pack_name, frames);
             },
             .file => {
                 if (!std.mem.endsWith(u8, e.name, ".jsonc") and !std.mem.endsWith(u8, e.name, ".json")) continue;
                 const path = try std.fs.path.join(allocator, &.{ dir_path, e.name });
                 defer allocator.free(path);
-                try rewriteAndValidatePrefab(allocator, path, pack_name, own_frames, dep_frames);
+                const src_path = try std.fs.path.join(allocator, &.{ src_dir_path, e.name });
+                defer allocator.free(src_path);
+                // `scanPack` stages exactly the source `.jsonc` prefabs.
+                const staged = std.mem.endsWith(u8, e.name, ".jsonc") and
+                    if (std.Io.Dir.cwd().access(io, src_path, .{})) |_| true else |_| false;
+                const rewrite_frames = if (staged) frames.fallback else frames.own;
+                try rewriteAndValidatePrefab(allocator, path, pack_name, rewrite_frames, frames.own, frames.dep);
             },
             else => {},
         }
@@ -481,6 +515,7 @@ fn rewriteAndValidatePrefab(
     allocator: std.mem.Allocator,
     path: []const u8,
     pack_name: []const u8,
+    rewrite_frames: []const []const u8,
     own_frames: []const []const u8,
     dep_frames: []const []const u8,
 ) !void {
@@ -493,7 +528,7 @@ fn rewriteAndValidatePrefab(
     };
     defer allocator.free(src);
 
-    const rewritten = try namespaceSpriteRefs(allocator, src, pack_name, own_frames);
+    const rewritten = try namespaceSpriteRefs(allocator, src, pack_name, rewrite_frames);
     defer allocator.free(rewritten);
 
     // Validate BEFORE persisting so a bad ref fails generate rather than
@@ -1335,6 +1370,9 @@ test "pack .resources: a second generate leaves the staged atlas + prefab untouc
 
     // Pin every staged mtime to a known past value: a rewrite on the second
     // run moves it to "now", even within the filesystem's mtime granularity.
+    // Zig 0.17.1's `Dir.setTimestamps` panics on Windows ("TODO implement
+    // dirSetTimestamps windows"), so the mtime half is POSIX-only.
+    if (@import("builtin").target.os.tag == .windows) return error.SkipZigTest;
     const pinned: std.Io.Timestamp = .{ .nanoseconds = 1_600_000_000 * std.time.ns_per_s };
     for (staged) |rel| try tmp.dir.setTimestamps(tio, rel, .{ .modify_timestamp = .{ .new = pinned } });
 
@@ -1346,6 +1384,61 @@ test "pack .resources: a second generate leaves the staged atlas + prefab untouc
             std.debug.print("rewritten on an unchanged generate: {s}\n", .{rel});
             return err;
         };
+    }
+}
+
+test "pack .resources: a staged sprite ref is namespaced once, not again by the asset pass (#800)" {
+    const allocator = testing.allocator;
+    const tio = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    // The pack ships BOTH `a.png` and `terrain/a.png`: namespacing a staged
+    // `terrain/a.png` a second time would silently pick the other frame.
+    try writeTestFile(tmp.dir, "src/terrain/assets/tiles.json",
+        \\{ "frames": { "terrain/a.png": { "frame": {} }, "a.png": { "frame": {} } }, "meta": { "image": "tiles.png" } }
+    );
+    try writeTestFile(tmp.dir, "src/terrain/assets/tiles.png", "PNGDATA");
+    try writeTestFile(tmp.dir, "src/terrain/prefabs/bare.jsonc",
+        \\{ "Sprite": { "sprite_name": "a.png" } }
+    );
+    try writeTestFile(tmp.dir, "src/terrain/prefabs/nested.jsonc",
+        \\{ "Sprite": { "sprite_name": "terrain/a.png" } }
+    );
+    try tmp.dir.createDirPath(tio, "target");
+
+    const src_path = try tmp.dir.realPathFileAlloc(tio, "src/terrain", allocator);
+    defer allocator.free(src_path);
+    const target_path = try tmp.dir.realPathFileAlloc(tio, "target", allocator);
+    defer allocator.free(target_path);
+
+    const manifest = plugin_manifest.PackManifest{
+        .name = "terrain",
+        .manifest_version = 1,
+        .convention_dirs = .copy_and_scan,
+        .resources = &.{.{ .name = "tiles", .json = "assets/tiles.json", .texture = "assets/tiles.png" }},
+        .allocator = allocator,
+    };
+    const entry = PackEntry{ .plugin = .{ .name = "terrain" }, .manifest = manifest };
+
+    // Twice: the second generate must not move the refs either.
+    for (0..2) |_| {
+        const frames = try collectSourceFrames(allocator, entry.manifest.resources, src_path);
+        defer freeFrames(allocator, frames);
+        var scanned = try pack_scan.scanPackWithFrames(allocator, src_path, target_path, "terrain", frames);
+        scanned.deinit(allocator);
+        try processOnePack(allocator, entry, &.{}, src_path, target_path);
+
+        const bare = try tmp.dir.readFileAlloc(tio, "target/packs/terrain/prefabs/bare.jsonc", allocator, .limited(1 << 20));
+        defer allocator.free(bare);
+        try testing.expectEqualStrings(
+            \\{ "Sprite": { "sprite_name": "terrain/a.png" } }
+        , bare);
+        const nested = try tmp.dir.readFileAlloc(tio, "target/packs/terrain/prefabs/nested.jsonc", allocator, .limited(1 << 20));
+        defer allocator.free(nested);
+        try testing.expectEqualStrings(
+            \\{ "Sprite": { "sprite_name": "terrain/terrain/a.png" } }
+        , nested);
     }
 }
 
