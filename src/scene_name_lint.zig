@@ -42,6 +42,7 @@ const std = @import("std");
 const check = @import("check.zig");
 const scanner = @import("scanner.zig");
 const scene_keys = @import("scene_keys.zig");
+const pack_refs_common = @import("codegen/scan/pack_refs/common.zig");
 
 // ── Inputs ────────────────────────────────────────────────────────────────
 
@@ -110,10 +111,19 @@ pub const KeyFeature = enum {
 /// True iff `src` uses `feature` in a position where the engine gives it
 /// meaning. Same scope walk and fail-closed depth rule as
 /// `sourceUsesTargetKeys`.
+///
+/// A legacy root-wrapped file (`{ "root": { ... }, ... }`) is classified
+/// first, with the pack rewrite's first-match probe
+/// (`pack_refs/common.rootWrapperValueOpen`, the engine's `rootObject`):
+/// the document object walks as `.file_container` and only the FIRST
+/// `"root"` value as the entity. A sibling key beside the wrapper
+/// (`"rooms__Room": {}`) is dead data the loader never reads on any
+/// engine, so it must not trip the version gate (labelle-assembler#805).
 pub fn sourceUsesKeyFeature(src: []const u8, comptime feature: KeyFeature) bool {
     var stack_buf: [256]Scope = undefined;
     var sp: usize = 0;
     var pending_key: ?[]const u8 = null;
+    const root_open = pack_refs_common.rootWrapperValueOpen(src);
 
     var i: usize = 0;
     while (i < src.len) {
@@ -129,7 +139,15 @@ pub fn sourceUsesKeyFeature(src: []const u8, comptime feature: KeyFeature) bool 
         }
         if (c == '{') {
             if (sp >= stack_buf.len) return true; // fail closed — see doc
-            stack_buf[sp] = childScope(if (sp > 0) stack_buf[sp - 1] else null, pending_key);
+            stack_buf[sp] = blk: {
+                if (root_open) |ro| {
+                    // THE root binding (first match); a later duplicate
+                    // `"root"` falls through to `.payload` below.
+                    if (i == ro) break :blk .entity;
+                    if (sp == 0) break :blk .file_container;
+                }
+                break :blk childScope(if (sp > 0) stack_buf[sp - 1] else null, pending_key);
+            };
             sp += 1;
             pending_key = null;
             i += 1;
@@ -219,6 +237,11 @@ const Scope = enum {
     array_entities,
     /// Any other array — payload/unknown lists. Elements are opaque.
     array_other,
+    /// The document object of a legacy `"root"`-wrapper file. Only
+    /// `sourceUsesKeyFeature` produces it (#805). Its members are opaque
+    /// except `children`/`entities`, which the engine still reads as
+    /// entity lists. Mirrors `pass2.Scope.file_container`.
+    file_container,
 };
 
 /// Scope of the object introduced by a `{`, given its parent's scope and
@@ -249,7 +272,7 @@ fn childScope(parent: ?Scope, pending_key: ?[]const u8) Scope {
             }
             break :blk .payload;
         },
-        .payload, .array_other => .payload,
+        .payload, .array_other, .file_container => .payload,
     };
 }
 
@@ -259,7 +282,7 @@ fn childScope(parent: ?Scope, pending_key: ?[]const u8) Scope {
 /// but additionally treats the document-root array as a bundle of entities.
 fn childArrayScope(parent: ?Scope, pending_key: ?[]const u8) Scope {
     const p = parent orelse return .array_entities; // top-level bundle
-    if (p == .entity) {
+    if (p == .entity or p == .file_container) {
         if (pending_key) |k| {
             if (std.mem.eql(u8, k, "children") or std.mem.eql(u8, k, "entities")) {
                 return .array_entities;
