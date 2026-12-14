@@ -1753,6 +1753,16 @@ pub fn freeEmbedScripts(allocator: std.mem.Allocator, scripts: []EmbedScript) vo
 ///   - `<dir>/<module_root>` (rust: `scripts/mod.rs`) is REQUIRED once any
 ///     source exists: it becomes the crate's game-module root
 ///     (`error.NativeScriptsMissingModuleRoot` names the convention).
+///   - A nested checkout ANYWHERE under `<dir>/` (a subdir holding a
+///     `.git` — worktree, submodule or clone; the same `isRepoRoot` probe
+///     `collectNativeSources` prunes on, so validation and staging agree)
+///     fails generate (`error.NativeScriptsNestedCheckout`, #717). The
+///     link below exposes the WHOLE dir, so the validation-side prune
+///     (#692/#716) would not stop the compiler: a `mod player;` resolving
+///     to a parked worktree builds another revision's code with no
+///     indication. Refusing is cheap, language-independent and can never
+///     build the wrong code; a filtered-copy staging for that layout can
+///     follow if someone needs it. Every other layout keeps the live link.
 ///
 /// Validation walks the SOURCE dir (`<ext>` files, dot-entries skipped;
 /// the walk is recursive so LEGACY-dir module subtrees keep working —
@@ -1797,7 +1807,12 @@ pub fn stageNativeSources(
         for (rel_paths.items) |p| allocator.free(p);
         rel_paths.deinit(allocator);
     }
-    try collectNativeSources(allocator, io, src_dir, "", splice.extension, &rel_paths);
+    var nested_checkouts: std.ArrayList([]const u8) = .empty;
+    defer {
+        for (nested_checkouts.items) |p| allocator.free(p);
+        nested_checkouts.deinit(allocator);
+    }
+    try collectNativeSources(allocator, io, src_dir, "", splice.extension, &rel_paths, &nested_checkouts);
 
     if (rel_paths.items.len == 0) {
         // The shared scripts/ dir with zero native sources is a normal
@@ -1826,6 +1841,16 @@ pub fn stageNativeSources(
             .{ splice.dir, splice.extension, splice.dir, module_root, stage_subdir, module_root },
         );
         return error.NativeScriptsMissingModuleRoot;
+    }
+
+    // #717: refuse BEFORE any placement (module doc) — the live link would
+    // hand the nested checkout to the compiler even though validation above
+    // never saw its sources.
+    if (nested_checkouts.items.len > 0) {
+        const msg = try nestedCheckoutDiagnostic(allocator, splice, nested_checkouts.items);
+        defer allocator.free(msg);
+        std.debug.print("{s}", .{msg});
+        return error.NativeScriptsNestedCheckout;
     }
 
     // The staged package — never the shared cache (module doc).
@@ -1965,12 +1990,42 @@ pub fn renderCsharpDevProject(
     , .{ .rel = plugin_src_rel });
 }
 
+/// The `error.NativeScriptsNestedCheckout` diagnostic (#717): names each
+/// nested checkout, says why it matters (the whole dir is live-linked into
+/// the build) and the fix (move it outside `<dir>/`). Split out so the
+/// wording is testable; caller frees.
+fn nestedCheckoutDiagnostic(
+    allocator: std.mem.Allocator,
+    splice: ScriptingSplice,
+    nested_rels: []const []const u8,
+) ![]u8 {
+    var aw: std.Io.Writer.Allocating = .init(allocator);
+    errdefer aw.deinit();
+    const w = &aw.writer;
+    try w.print(
+        "labelle-assembler: {s}/ contains a nested checkout (a directory holding its own .git — " ++
+            "a git worktree, submodule or clone):\n",
+        .{splice.dir},
+    );
+    for (nested_rels) |rel| try w.print("  {s}/{s}\n", .{ splice.dir, rel });
+    try w.print(
+        "  the {s} scripting build LIVE-LINKS all of {s}/ into the plugin's crate, so the compiler " ++
+            "would see that checkout's sources too — anything that reaches it (e.g. a `mod` declaration) " ++
+            "silently builds another revision's code.\n" ++
+            "  move the checkout outside {s}/ (e.g. `git worktree move`) and regenerate.\n",
+        .{ splice.language, splice.dir, splice.dir },
+    );
+    return aw.toOwnedSlice();
+}
+
 /// Recursive `<ext>`-filtered collection of `dir`'s files as rel paths
 /// (subdirs joined with the platform separator) — VALIDATION input only
 /// (`NativeScriptDirEmpty` / module-root); placement links the whole dir.
 /// Dot-entries skipped — `.gitkeep`/`.DS_Store` are not sources, so a dir
 /// holding only those is "empty" for the `NativeScriptDirEmpty` rule
-/// (matching the language-policy scan's dot rule).
+/// (matching the language-policy scan's dot rule). Nested checkouts are
+/// pruned from `out` (#692) and their rel paths recorded in `nested`, so
+/// staging can refuse to link them in (#717) with the SAME probe.
 fn collectNativeSources(
     allocator: std.mem.Allocator,
     io: std.Io,
@@ -1978,6 +2033,7 @@ fn collectNativeSources(
     rel_prefix: []const u8,
     extension: []const u8,
     out: *std.ArrayList([]const u8),
+    nested: *std.ArrayList([]const u8),
 ) !void {
     var iter = dir.iterate();
     while (try iter.next(io)) |entry| {
@@ -1985,8 +2041,17 @@ fn collectNativeSources(
         switch (entry.kind) {
             .directory => {
                 // #692: another branch's `.rs`/`.cs` sources must not
-                // join the native module's source set.
-                if (scanner.isRepoRootIo(io, dir, entry.name)) continue;
+                // join the native module's source set. #717: recorded,
+                // because the live link would expose them anyway.
+                if (scanner.isRepoRootIo(io, dir, entry.name)) {
+                    const rel = if (rel_prefix.len == 0)
+                        try allocator.dupe(u8, entry.name)
+                    else
+                        try std.fs.path.join(allocator, &.{ rel_prefix, entry.name });
+                    errdefer allocator.free(rel);
+                    try nested.append(allocator, rel);
+                    continue;
+                }
                 var sub = dir.openDir(io, entry.name, .{ .iterate = true }) catch continue;
                 defer sub.close(io);
                 const sub_prefix = if (rel_prefix.len == 0)
@@ -1994,7 +2059,7 @@ fn collectNativeSources(
                 else
                     try std.fs.path.join(allocator, &.{ rel_prefix, entry.name });
                 defer allocator.free(sub_prefix);
-                try collectNativeSources(allocator, io, sub, sub_prefix, extension, out);
+                try collectNativeSources(allocator, io, sub, sub_prefix, extension, out, nested);
             },
             else => {
                 if (!std.mem.endsWith(u8, entry.name, extension)) continue;
@@ -3174,6 +3239,78 @@ test "stageNativeSources: .rs sources without the scripts/mod.rs module root fai
         error.NativeScriptsMissingModuleRoot,
         stageNativeSources(allocator, fx.game_abs, fx.out_abs, rust_splice_fixture),
     );
+}
+
+test "stageNativeSources: a nested checkout under scripts/ is REFUSED, nothing linked — Codex's #717 repro" {
+    // `scripts/mod.rs` declares `mod player;` and `scripts/player/` is a
+    // `git worktree add` target (its `.git` is a FILE) with its own mod.rs.
+    // Validation prunes it (#692), but the live link would hand it to rustc
+    // — so staging refuses instead of building the parked revision's code.
+    const allocator = testing.allocator;
+    var fx = try NativeStagingFixture.init(allocator, .{});
+    defer fx.deinit(allocator);
+
+    try writeTestFile(fx.tmp.dir, "game/scripts/mod.rs", "mod player;\npub fn register() {}\n");
+    try writeTestFile(fx.tmp.dir, "game/scripts/player/.git", "gitdir: /elsewhere/.git/worktrees/player\n");
+    try writeTestFile(fx.tmp.dir, "game/scripts/player/mod.rs", "pub struct OtherRevision;\n");
+
+    try testing.expectError(
+        error.NativeScriptsNestedCheckout,
+        stageNativeSources(allocator, fx.game_abs, fx.out_abs, rust_splice_fixture),
+    );
+    // Refused BEFORE placement: the shipped placeholder is still there.
+    const game_mod = try fx.tmp.dir.readFileAlloc(testing.io, "out/deps/labelle-scripting/native/src/game/mod.rs", allocator, .limited(4096));
+    defer allocator.free(game_mod);
+    try testing.expect(std.mem.indexOf(u8, game_mod, "REPLACED AT GENERATE") != null);
+    try testing.expectError(
+        error.FileNotFound,
+        fx.tmp.dir.access(testing.io, "out/deps/labelle-scripting/native/src/game/player/mod.rs", .{}),
+    );
+}
+
+test "stageNativeSources: a nested checkout DEEP in a legacy module subtree (.git dir) is refused too" {
+    // "Anywhere under the staged dir": the probe recurses through ordinary
+    // module dirs, and a plain clone (`.git` a DIRECTORY) counts the same.
+    const allocator = testing.allocator;
+    var fx = try NativeStagingFixture.init(allocator, .{});
+    defer fx.deinit(allocator);
+
+    try writeTestFile(fx.tmp.dir, "game/rust/mod.rs", "mod ai;\npub fn register() {}\n");
+    try writeTestFile(fx.tmp.dir, "game/rust/ai/mod.rs", "mod brain;\n");
+    try writeTestFile(fx.tmp.dir, "game/rust/ai/brain/.git/HEAD", "ref: refs/heads/main\n");
+    try writeTestFile(fx.tmp.dir, "game/rust/ai/brain/mod.rs", "pub fn think() {}\n");
+
+    try testing.expectError(
+        error.NativeScriptsNestedCheckout,
+        stageNativeSources(allocator, fx.game_abs, fx.out_abs, rust_legacy_splice_fixture),
+    );
+}
+
+test "stageNativeSources: an ordinary subdir (no .git) still LINKS — the refusal is checkout-only" {
+    // Negative control for #717: the legacy layout's plain module subtree
+    // keeps the live link (#713), edits flowing through.
+    const allocator = testing.allocator;
+    var fx = try NativeStagingFixture.init(allocator, .{});
+    defer fx.deinit(allocator);
+
+    try writeTestFile(fx.tmp.dir, "game/rust/mod.rs", "mod ai;\npub fn register() {}\n");
+    try writeTestFile(fx.tmp.dir, "game/rust/ai/mod.rs", "pub fn think() {}\n");
+
+    try stageNativeSources(allocator, fx.game_abs, fx.out_abs, rust_legacy_splice_fixture);
+    try writeTestFile(fx.tmp.dir, "game/rust/ai/mod.rs", "pub fn think_harder() {}\n");
+    const staged = try fx.tmp.dir.readFileAlloc(testing.io, "out/deps/labelle-scripting/native/src/game/ai/mod.rs", allocator, .limited(4096));
+    defer allocator.free(staged);
+    try testing.expect(std.mem.indexOf(u8, staged, "think_harder") != null);
+}
+
+test "nestedCheckoutDiagnostic: names the directory, says it would be live-linked, says to move it outside scripts/" {
+    const allocator = testing.allocator;
+    const nested = [_][]const u8{"player"};
+    const msg = try nestedCheckoutDiagnostic(allocator, rust_splice_fixture, &nested);
+    defer allocator.free(msg);
+    try testing.expect(std.mem.indexOf(u8, msg, "scripts/player") != null);
+    try testing.expect(std.mem.indexOf(u8, msg, "LIVE-LINKS all of scripts/") != null);
+    try testing.expect(std.mem.indexOf(u8, msg, "move the checkout outside scripts/") != null);
 }
 
 test "stageNativeSources: deps staging fell back to the shared cache → HARD error, nothing placed" {
