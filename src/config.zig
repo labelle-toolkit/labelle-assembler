@@ -1342,6 +1342,12 @@ pub const ProjectConfig = struct {
     /// to the platform launcher (Android `ic_launcher` mipmaps, desktop
     /// window icon) is a follow-up.
     app_icon: ?[]const u8 = null,
+    /// `CFBundleVersion` that `labelle bundle` writes, overriding the CLI's
+    /// derived `<major+1>.<minor>.<patch>` rule (labelle-cli#363). `""` means
+    /// unset. Read by the CLI only (packaging is a CLI job); accepted here so
+    /// the strict manifest parse does not reject a project that sets it.
+    /// Deliberately UNREAD by the assembler, like `.prebuild`.
+    build_number: ?[]const u8 = null,
     /// When true, the window is created hidden (no visible window). Useful for headless testing in CI.
     hidden: bool = false,
     /// When true, embed scene files into the binary via @embedFile (for release builds).

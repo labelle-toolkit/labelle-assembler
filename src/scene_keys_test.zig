@@ -396,3 +396,38 @@ test "version gate: pack prefabs are gated AFTER the rewrite wraps them (codex o
     // The pre-staging pack SOURCE scan is `@`-only, so it lets `src` through.
     try std.testing.expect(!gate.sourceUsesTargetKeys(src));
 }
+
+test "version gate: keys beside a legacy root wrapper are dead data (#805)" {
+    const gate = @import("scene_target_gate.zig");
+    // The loader reads only the FIRST `root` object; siblings are ignored
+    // by every engine, so they must not trip the v2.11 gate.
+    try std.testing.expect(!gate.sourceNeedsV211Keys(
+        \\{ "root": { "Position": {} }, "rooms__Room": {} }
+    ));
+    try std.testing.expect(!gate.sourceNeedsV211Keys(
+        \\{ "rooms__Room": {}, "@door": { "Locked": {} }, "root": { "Position": {} } }
+    ));
+    // A duplicate later `root` is dead data too (first match wins).
+    try std.testing.expect(!gate.sourceNeedsV211Keys(
+        \\{ "root": { "Position": {} }, "root": { "rooms__Room": {} } }
+    ));
+    // Inside the live root value the keys still count.
+    try std.testing.expect(gate.sourceNeedsV211Keys(
+        \\{ "name": "x", "root": { "rooms__Room": {} } }
+    ));
+    try std.testing.expect(gate.sourceNeedsV211Keys(
+        \\{ "root": { "@door": { "Locked": {} } } }
+    ));
+    // `children`/`entities` beside the wrapper stay live entity lists.
+    try std.testing.expect(gate.sourceNeedsV211Keys(
+        \\{ "root": {}, "children": [ { "rooms__Room": {} } ] }
+    ));
+    // A non-object first `root` means the document object is the entity.
+    try std.testing.expect(gate.sourceNeedsV211Keys(
+        \\{ "root": 1, "rooms__Room": {} }
+    ));
+    // Plain (unwrapped) files are unchanged.
+    try std.testing.expect(gate.sourceNeedsV211Keys(
+        \\{ "rooms__Room": {} }
+    ));
+}

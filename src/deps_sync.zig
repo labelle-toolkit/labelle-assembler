@@ -8,7 +8,8 @@
 //!
 //!   * a dest file that is still the SAME file as the source (a hardlink —
 //!     same inode, size and mtime) or holds the same bytes (the copy fallback)
-//!     is left alone;
+//!     is left alone — but only when the stage was last synced from this same
+//!     source root (`source_marker`, #806);
 //!   * a missing or different dest file is (re)linked from the source;
 //!   * a dest entry with no source counterpart is removed (orphan sweep);
 //!   * build/VCS/output dirs (`skip_dirs`) are never staged from the source —
@@ -23,6 +24,14 @@
 //! location), so an EXISTING dest zon is left for that step to reconcile —
 //! syncing it back to the source bytes would make the rewrite churn it on
 //! every run. A missing one is linked like any file.
+//!
+//! Source root (#806): inode numbers are unique only within one filesystem,
+//! and `std.Io.File.Stat` carries no device id, so "same inode, size and
+//! mtime" can match an unrelated file when a pin moves to a checkout on
+//! another filesystem. The resolved source root of each sync is recorded in
+//! `source_marker` at the top of the stage; when it differs from the current
+//! one (or is missing), no dest file is trusted and every file is relinked
+//! once. That also covers a pin switch in general.
 //!
 //! A dest LINK (symlink / junction) where the source has a DIRECTORY — the
 //! overlay `scripting_splice.stageNativeSources` places over the plugin's
@@ -43,6 +52,11 @@ const write_if_changed = @import("write_if_changed.zig");
 ///     inside itself (labelle-bgfx/examples/…): staging it while generating
 ///     that example would copy the example's own output back into the stage.
 pub const skip_dirs = [_][]const u8{ ".zig-cache", "zig-out", "zig-pkg", ".labelle", ".git" };
+
+/// Top-level dest file holding the source root the stage was last synced
+/// from (see module doc). Like `skip_dirs`, a top-level source entry of this
+/// name is never staged, and the dest one is never swept.
+pub const source_marker = ".labelle-source";
 
 pub const Options = struct {
     /// Leave an existing top-level `build.zig.zon` alone (see module doc).
@@ -67,10 +81,23 @@ fn isSkipDir(name: []const u8) bool {
 /// Mirror `src_path` into `dest_path` (see module doc). Errors when the source
 /// dir cannot be opened (a missing source is `error.FileNotFound`).
 pub fn syncTree(allocator: std.mem.Allocator, src_path: []const u8, dest_path: []const u8, opts: Options, stats: *Stats) !void {
+    const io = config.globalIo();
+    const cwd = std.Io.Dir.cwd();
+    const marker = try std.fs.path.join(allocator, &.{ dest_path, source_marker });
+    defer allocator.free(marker);
+    // Trust an existing dest file only if it was staged from this same root.
+    const trusted = write_if_changed.sameContent(io, cwd, marker, src_path);
+    // Untrusted: drop the old marker first. A sync that fails part-way then
+    // leaves no marker, so the next one is untrusted too. And the marker is
+    // always written as a NEW file: a legacy entry of that name (a package
+    // file hardlinked in before the name was reserved) is unlinked, never
+    // written through to the source.
+    if (!trusted and destKind(marker) != null) try removeEntry(marker);
     const tmp = try tempLinkPath(allocator, dest_path);
     defer allocator.free(tmp);
     defer std.Io.Dir.cwd().deleteFile(config.globalIo(), tmp) catch {};
-    try syncDir(allocator, src_path, dest_path, opts, true, tmp, stats);
+    try syncDir(allocator, src_path, dest_path, opts, true, trusted, tmp, stats);
+    _ = try write_if_changed.writeIfChanged(io, cwd, marker, src_path);
 }
 
 /// The scratch path `stageFile` hardlinks to before renaming over the dest
@@ -87,7 +114,7 @@ fn tempLinkPath(allocator: std.mem.Allocator, dest_path: []const u8) ![]u8 {
     return std.fs.path.join(allocator, &.{ parent, name });
 }
 
-fn syncDir(allocator: std.mem.Allocator, src_path: []const u8, dest_path: []const u8, opts: Options, top: bool, tmp: []const u8, stats: *Stats) !void {
+fn syncDir(allocator: std.mem.Allocator, src_path: []const u8, dest_path: []const u8, opts: Options, top: bool, trusted: bool, tmp: []const u8, stats: *Stats) !void {
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
 
@@ -111,6 +138,7 @@ fn syncDir(allocator: std.mem.Allocator, src_path: []const u8, dest_path: []cons
             else => continue,
         }
         if (entry.kind == .directory and isSkipDir(entry.name)) continue;
+        if (top and std.mem.eql(u8, entry.name, source_marker)) continue;
         try seen.put(allocator, try allocator.dupe(u8, entry.name), {});
 
         const src_sub = try std.fs.path.join(allocator, &.{ src_path, entry.name });
@@ -127,18 +155,18 @@ fn syncDir(allocator: std.mem.Allocator, src_path: []const u8, dest_path: []cons
                 } else if (destKind(dest_sub)) |k| {
                     if (k != .directory) try removeEntry(dest_sub);
                 }
-                try syncDir(allocator, src_sub, dest_sub, opts, false, tmp, stats);
+                try syncDir(allocator, src_sub, dest_sub, opts, false, trusted, tmp, stats);
             },
             .file => {
                 if (top and opts.preserve_top_zon and std.mem.eql(u8, entry.name, "build.zig.zon") and destKind(dest_sub) != null) {
                     stats.kept += 1;
                     continue;
                 }
-                if (isSameFile(src_sub, dest_sub)) {
+                if (trusted and isSameFile(src_sub, dest_sub)) {
                     stats.kept += 1;
                     continue;
                 }
-                if (try stageFile(allocator, src_sub, dest_sub, tmp)) stats.linked += 1 else stats.kept += 1;
+                if (try stageFile(allocator, src_sub, dest_sub, trusted, tmp)) stats.linked += 1 else stats.kept += 1;
             },
             .sym_link => {
                 var src_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
@@ -172,6 +200,7 @@ fn syncDir(allocator: std.mem.Allocator, src_path: []const u8, dest_path: []cons
         while (try dit.next(io)) |entry| {
             if (seen.contains(entry.name)) continue;
             if (entry.kind == .directory and isSkipDir(entry.name)) continue;
+            if (top and std.mem.eql(u8, entry.name, source_marker)) continue;
             try orphans.append(allocator, try allocator.dupe(u8, entry.name));
         }
     }
@@ -217,8 +246,8 @@ fn destKind(path: []const u8) ?std.Io.File.Kind {
 }
 
 /// True when `dest` IS the source file — a hardlink to it: same inode, size
-/// and mtime (size/mtime guard a coincidental inode match across two
-/// filesystems; see #806). Byte equality is deliberately NOT enough: a stage
+/// and mtime. Inodes are only unique per filesystem, so callers trust this
+/// only while the source root is unchanged (`source_marker`, #806). Byte equality is deliberately NOT enough: a stage
 /// hardlinked to another tree, or detached from a source that was replaced,
 /// would stop tracking the current source.
 fn isSameFile(src: []const u8, dest: []const u8) bool {
@@ -236,19 +265,25 @@ fn isSameFile(src: []const u8, dest: []const u8) bool {
 /// `dest` (the old file is never written through). Only when hardlinking is impossible (cross-device, no
 /// hardlink support) does it fall back to a copy — and then an existing
 /// `dest` with the same bytes and permissions is kept (returns false), so the
-/// copy fallback is byte-stable too.
-fn stageFile(allocator: std.mem.Allocator, src: []const u8, dest: []const u8, tmp: []const u8) !bool {
+/// copy fallback is byte-stable too. Not when `!trusted` (the source root
+/// changed): that `dest` may still be a hardlink into the old tree.
+fn stageFile(allocator: std.mem.Allocator, src: []const u8, dest: []const u8, trusted: bool, tmp: []const u8) !bool {
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
     cwd.deleteFile(io, tmp) catch {};
 
     if (hardLink(allocator, src, tmp)) {
         if (destKind(dest)) |k| if (k != .file) try removeEntry(dest);
-        try cwd.rename(tmp, cwd, dest, io);
+        // `dest` may already be a link to the same file (an untrusted,
+        // unchanged file). `tmp` sits beside `dest`, so the inode check is
+        // valid here; skip the rename rather than rely on POSIX's no-op
+        // rename of two links to one file (Windows may refuse it).
+        if (!isSameFile(tmp, dest)) try cwd.rename(tmp, cwd, dest, io);
+        cwd.deleteFile(io, tmp) catch {};
         return true;
     } else |_| {}
 
-    if (write_if_changed.sameFiles(io, cwd, src, cwd, dest)) return false;
+    if (trusted and write_if_changed.sameFiles(io, cwd, src, cwd, dest)) return false;
     if (destKind(dest) != null) try removeEntry(dest);
     try cwd.copyFile(src, cwd, dest, io, .{});
     return true;
@@ -431,6 +466,95 @@ test "syncTree: a stage detached from an atomically replaced source (same bytes)
     try testing.expectEqual(@as(usize, 1), s.linked);
     const src_now = try fx.tmp.dir.statFile(testing.io, "pkg/src/root.zig", .{});
     try testing.expectEqual(src_now.inode, (try fx.stat("src/root.zig")).inode);
+}
+
+test "syncTree: a stage synced from another root is relinked even when inode, size and mtime match (#806)" {
+    // A fork whose files are hardlinks of the staged source: every file
+    // passes the inode/size/mtime check, as an unrelated file on another
+    // filesystem could. The changed root alone must force a relink.
+    var fx = try Fixture.init();
+    defer fx.deinit();
+    _ = try fx.sync(.{});
+
+    try fx.tmp.dir.createDirPath(testing.io, "fork/src");
+    for ([_][]const u8{ "build.zig", "build.zig.zon", "src/root.zig" }) |rel| {
+        const a = try std.fs.path.join(testing.allocator, &.{ fx.src, rel });
+        defer testing.allocator.free(a);
+        const b = try std.fs.path.join(testing.allocator, &.{ fx.src, "..", "fork", rel });
+        defer testing.allocator.free(b);
+        hardLink(testing.allocator, a, b) catch return error.SkipZigTest;
+    }
+    const fork = try fx.tmp.dir.realPathFileAlloc(testing.io, "fork", testing.allocator);
+    defer testing.allocator.free(fork);
+
+    var stats: Stats = .{};
+    try syncTree(testing.allocator, fork, fx.dest, .{}, &stats);
+    try testing.expectEqual(@as(usize, 3), stats.linked);
+    try testing.expectEqual(@as(usize, 0), stats.kept);
+    try testing.expectEqual(@as(usize, 0), stats.removed);
+    // The no-op rename left no temp link behind.
+    try testing.expectError(error.FileNotFound, fx.stat("src/root.zig.labelle-link"));
+
+    var buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const marker = try std.fs.path.join(testing.allocator, &.{ fx.dest, source_marker });
+    defer testing.allocator.free(marker);
+    try testing.expectEqualStrings(fork, try std.Io.Dir.cwd().readFile(testing.io, marker, &buf));
+
+    // Same root again: everything is trusted and kept.
+    stats = .{};
+    try syncTree(testing.allocator, fork, fx.dest, .{}, &stats);
+    try testing.expectEqual(@as(usize, 0), stats.linked);
+    try testing.expectEqual(@as(usize, 3), stats.kept);
+}
+
+test "syncTree: an untrusted sync that fails leaves no marker naming the old root" {
+    var fx = try Fixture.init();
+    defer fx.deinit();
+    _ = try fx.sync(.{});
+    const missing = try std.fs.path.join(testing.allocator, &.{ fx.src, "nope" });
+    defer testing.allocator.free(missing);
+    var stats: Stats = .{};
+    try testing.expectError(error.FileNotFound, syncTree(testing.allocator, missing, fx.dest, .{}, &stats));
+    try testing.expectError(error.FileNotFound, fx.stat(source_marker));
+}
+
+test "syncTree: a legacy marker entry is replaced, never written through to the source" {
+    var fx = try Fixture.init();
+    defer fx.deinit();
+    try fx.tmp.dir.writeFile(testing.io, .{ .sub_path = "pkg/" ++ source_marker, .data = "package file" });
+    try fx.tmp.dir.createDirPath(testing.io, "deps/labelle-pkg");
+    const a = try std.fs.path.join(testing.allocator, &.{ fx.src, source_marker });
+    defer testing.allocator.free(a);
+    const marker = try std.fs.path.join(testing.allocator, &.{ fx.dest, source_marker });
+    defer testing.allocator.free(marker);
+    // A stage staged before the name was reserved: the marker IS the package file.
+    hardLink(testing.allocator, a, marker) catch return error.SkipZigTest;
+
+    _ = try fx.sync(.{});
+    var buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    try testing.expectEqualStrings("package file", try fx.tmp.dir.readFile(testing.io, "pkg/" ++ source_marker, &buf));
+    try testing.expectEqualStrings(fx.src, try std.Io.Dir.cwd().readFile(testing.io, marker, &buf));
+
+    // A legacy DIRECTORY of that name is replaced too.
+    try std.Io.Dir.cwd().deleteFile(testing.io, marker);
+    try std.Io.Dir.cwd().createDirPath(testing.io, marker);
+    _ = try fx.sync(.{});
+    try testing.expectEqualStrings(fx.src, try std.Io.Dir.cwd().readFile(testing.io, marker, &buf));
+}
+
+test "syncTree: the source-root marker is never staged from the source, never swept" {
+    var fx = try Fixture.init();
+    defer fx.deinit();
+    try fx.tmp.dir.writeFile(testing.io, .{ .sub_path = "pkg/" ++ source_marker, .data = "not a root" });
+    _ = try fx.sync(.{});
+    const s = try fx.sync(.{});
+    try testing.expectEqual(@as(usize, 0), s.removed);
+    try testing.expectEqual(@as(usize, 3), s.kept);
+
+    var buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const marker = try std.fs.path.join(testing.allocator, &.{ fx.dest, source_marker });
+    defer testing.allocator.free(marker);
+    try testing.expectEqualStrings(fx.src, try std.Io.Dir.cwd().readFile(testing.io, marker, &buf));
 }
 
 test "syncTree: a package file named '<x>.labelle-link' survives staging '<x>' (#809)" {
