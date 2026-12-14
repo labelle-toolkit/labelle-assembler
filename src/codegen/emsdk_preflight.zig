@@ -25,10 +25,11 @@
 //!
 //! EMSDK-aware (labelle-studio#25 / #535 Option A): the backend hooks now honour a
 //! managed `EMSDK` env (cli#283 layout `<EMSDK>/upstream/emscripten/emcc`) — when
-//! set they link via that emcc instead of the zig-pkg dep. So the preflight would
-//! WRONGLY fail if `EMSDK` selects a working managed toolchain while the zig-pkg
-//! emsdk happens to be un-activated. The emitted helper therefore short-circuits:
-//! if `EMSDK` is set AND its `upstream/emscripten/emcc` exists, it passes. Only
+//! it is usable they link via that emcc instead of the zig-pkg dep. So the
+//! preflight would WRONGLY fail if `EMSDK` selects a working managed toolchain
+//! while the zig-pkg emsdk happens to be un-activated. The emitted helper therefore
+//! short-circuits: if `EMSDK` names a usable toolchain (the #787 rule below), it
+//! passes. Only
 //! when there is no usable managed toolchain does it fall through to the zig-pkg
 //! activation check + the #492 message — so the EMSDK-unset behaviour (and that
 //! message) is unchanged. `managedToolchainReady` below is a pure mirror of the
