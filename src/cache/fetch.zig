@@ -31,8 +31,9 @@ pub const R2_BASE_URL = "https://releases.labelle.games/cli";
 
 /// Filename of the per-checkout ref marker written into a `.url` cache slot;
 /// records the ref/SHA the archive was fetched at so `.hash` can be
-/// re-verified on cache hits without git.
-const MARKER_FILE = ".labelle-ref";
+/// re-verified on cache hits without git. Version slots record their ref in
+/// the same file (#792, `disk.purgePreTagBranchSlot`).
+const MARKER_FILE = disk.REF_MARKER_FILE;
 
 /// Fetch a framework package from its source archive at a given version.
 pub fn fetchFrameworkPackage(allocator: std.mem.Allocator, package: []const u8, version: []const u8) !void {
@@ -62,6 +63,7 @@ pub fn fetchFrameworkPackage(allocator: std.mem.Allocator, package: []const u8, 
     defer allocator.free(ref);
 
     try archiveFetch(allocator, repo.?, ref, target);
+    disk.writeSlotRef(allocator, target, ref);
 }
 
 /// Fetch a plugin from its source archive at a given version.
@@ -80,6 +82,7 @@ pub fn fetchPlugin(allocator: std.mem.Allocator, plugin: config.PluginDep) !void
     defer allocator.free(ref);
 
     try archiveFetch(allocator, plugin.repo, ref, target);
+    disk.writeSlotRef(allocator, target, ref);
 
     const root = try plugin_subdir.pluginRoot(allocator, target, plugin);
     defer allocator.free(root);
@@ -119,6 +122,7 @@ pub fn fetchGuiPackage(allocator: std.mem.Allocator, package: []const u8, versio
     defer allocator.free(ref);
 
     try archiveFetch(allocator, package, ref, target);
+    disk.writeSlotRef(allocator, target, ref);
 }
 
 /// Fetch a GUI `.url` repo into its deterministic cache slot.
@@ -305,6 +309,7 @@ pub fn fetchAssemblerPackages(allocator: std.mem.Allocator, assembler_version: [
         };
     }
 
+    disk.writeSlotRef(allocator, target, ref);
     std.Io.Dir.cwd().deleteTree(io, tmp_dir) catch {};
 }
 
