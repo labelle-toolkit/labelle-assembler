@@ -309,31 +309,14 @@ fn hasFlatEntityShapeKey(obj: std.json.ObjectMap) bool {
 /// data for users mid-migration (RFC #596 axis 2; engine #597 mirrors
 /// the same gate at every entity site).
 ///
-/// The check is a single pass over `obj.keys()`, tracking whether a
-/// wrapper and any PascalCase key coexist. `overrides` takes precedence
+/// Thin wrapper over `findHybridConflict` (one pass over the keys;
+/// it also reports the clashing keys, #649). `overrides` takes precedence
 /// when both wrappers are present, preserving the diagnostic the call
 /// sites emitted before this consolidation (#236).
 ///
 /// pub for the extracted test file (scene_manifest_test.zig).
 pub fn checkHybridForm(obj: std.json.ObjectMap) ?[]const u8 {
-    var has_pascal = false;
-    var has_overrides = false;
-    var has_components = false;
-    var iter = obj.iterator();
-    while (iter.next()) |entry| {
-        const key = entry.key_ptr.*;
-        if (isFlatComponentKey(key)) {
-            has_pascal = true;
-        } else if (std.mem.eql(u8, key, "overrides")) {
-            has_overrides = true;
-        } else if (std.mem.eql(u8, key, "components")) {
-            has_components = true;
-        }
-    }
-    if (!has_pascal) return null;
-    if (has_overrides) return "overrides";
-    if (has_components) return "components";
-    return null;
+    return if (findHybridConflict(obj)) |c| c.wrapper else null;
 }
 
 /// Pure helper that classifies a parsed file's top-level object into
@@ -448,7 +431,8 @@ fn validateBundle(arr: std.json.Array, display_path: []const u8) ParseError!void
         // `{meta}`-only object IS treated as an entity — file-header
         // status is positional (index 0 only), matching engine #597.
         if (idx == 0 and isBundleHeader(obj)) continue;
-        try validateRootBlock(.{ .object = obj }, display_path, "bundle entry");
+        const entry_path: EntityPath = .{ .key = "", .index = idx };
+        try validateRootBlock(.{ .object = obj }, display_path, "bundle entry", &entry_path);
     }
 }
 
@@ -472,10 +456,15 @@ fn validateBundle(arr: std.json.Array, display_path: []const u8) ParseError!void
 /// need the full accessor surface — it only needs to descend the tree
 /// far enough to catch §B2 violations early, with a clear scene-path
 /// in the error message.
+///
+/// `path` is where the block itself sits in the file (`root`, or a
+/// bundle entry's index), or null for a flat-form file whose top level
+/// IS the entity; child-entry diagnostics extend it (#649).
 fn validateRootBlock(
     value: std.json.Value,
     display_path: []const u8,
     site_label: []const u8,
+    path: ?*const EntityPath,
 ) ParseError!void {
     const obj = switch (value) {
         .object => |o| o,
@@ -539,18 +528,26 @@ fn validateRootBlock(
     }
 
     if (maybe_children) |children_val| {
-        try validateChildrenArrayDepth(children_val, display_path, 0);
+        try validateChildrenArrayDepth(children_val, display_path, 0, path, "children");
     }
 }
 
 /// Validate a `children` (or legacy `entities`) array. Every entry
 /// must be a JSON object, and §B2 forbids the simultaneous presence
 /// of `prefab` and `children`. Recurses into nested `children`.
-fn validateChildrenArray(value: std.json.Value, display_path: []const u8) ParseError!void {
-    return validateChildrenArrayDepth(value, display_path, 0);
+fn validateChildrenArray(value: std.json.Value, display_path: []const u8, key: []const u8) ParseError!void {
+    return validateChildrenArrayDepth(value, display_path, 0, null, key);
 }
 
-fn validateChildrenArrayDepth(value: std.json.Value, display_path: []const u8, depth: u32) ParseError!void {
+/// `parent` / `key` locate the array (`parent.key`) so each entry's
+/// diagnostics can name it as `parent.key[i]` (#649).
+fn validateChildrenArrayDepth(
+    value: std.json.Value,
+    display_path: []const u8,
+    depth: u32,
+    parent: ?*const EntityPath,
+    key: []const u8,
+) ParseError!void {
     if (depth > MAX_CHILDREN_DEPTH) {
         stderrPrint(
             "labelle-assembler: scene '{s}' has children nested more than {} levels deep.\n" ++
@@ -563,29 +560,23 @@ fn validateChildrenArrayDepth(value: std.json.Value, display_path: []const u8, d
         .array => |a| a,
         else => return, // Non-array `entities`/`children` is not this pass's concern.
     };
-    for (arr.items) |item| {
+    for (arr.items, 0..) |item, i| {
         const obj = switch (item) {
             .object => |o| o,
             else => continue,
         };
+        const entry_path: EntityPath = .{ .parent = parent, .key = key, .index = i };
         // RFC #596 hybrid-form rejection at child-entry scope — same
-        // gate as `validateRootBlock`. We don't have a `site_label`
-        // parameter here (the scene's child-entry message is fixed),
-        // so the message names "a child entry" directly.
-        if (checkHybridForm(obj)) |conflict| {
-            if (std.mem.eql(u8, conflict, "overrides")) {
-                stderrPrint(
-                    "labelle-assembler: scene '{s}' has a child entry that mixes 'overrides:' with flat-form PascalCase component keys.\n" ++
-                        "  RFC #596 axis 2: lift the keys out of 'overrides' or wrap them back in — not both at once.\n",
-                    .{display_path},
-                );
-            } else {
-                stderrPrint(
-                    "labelle-assembler: scene '{s}' has a child entry that mixes 'components:' with flat-form PascalCase component keys.\n" ++
-                        "  RFC #596 axis 2: lift the keys out of 'components' or wrap them back in — not both at once.\n",
-                    .{display_path},
-                );
-            }
+        // gate as `validateRootBlock`. The message names the entry by
+        // its path and prefab, the clashing keys, and both valid
+        // shapes, since child entries are where this mix is authored
+        // (#649).
+        if (findHybridConflict(obj)) |conflict| {
+            var buf: [2048]u8 = undefined;
+            var w: std.Io.Writer = .fixed(&buf);
+            // On overflow, print what fit: the head names the entry.
+            writeChildHybridDiagnostic(&w, display_path, entry_path, obj, conflict) catch {};
+            stderrPrint("{s}", .{w.buffered()});
             return error.HybridForm;
         }
         // Hoist into locals so the second use (`children_val`) is a
@@ -603,7 +594,7 @@ fn validateChildrenArrayDepth(value: std.json.Value, display_path: []const u8, d
             return error.InvalidEntityShape;
         }
         if (maybe_children) |children_val| {
-            try validateChildrenArrayDepth(children_val, display_path, depth + 1);
+            try validateChildrenArrayDepth(children_val, display_path, depth + 1, &entry_path, "children");
         }
     }
 }
@@ -861,20 +852,19 @@ pub fn parseSceneSource(
         }
         return err;
     };
+    const root_path: EntityPath = .{ .key = "root" };
     if (maybe_site_label) |label| {
         // For the root-wrapped form we descend into the `root` value;
         // for the flat form the file's top-level object IS the root
         // entity. The same validator handles both, with the site label
         // threaded through so §B2 error messages name the actual site
         // (no nonexistent `root:` key for flat-form users).
-        const block: std.json.Value = if (std.mem.eql(u8, label, "root"))
-            root.get("root").?
-        else
-            .{ .object = root };
-        try validateRootBlock(block, display_path, label);
+        const is_root = std.mem.eql(u8, label, "root");
+        const block: std.json.Value = if (is_root) root.get("root").? else .{ .object = root };
+        try validateRootBlock(block, display_path, label, if (is_root) &root_path else null);
     }
     if (root.get("entities")) |entities_val| {
-        try validateChildrenArray(entities_val, display_path);
+        try validateChildrenArray(entities_val, display_path, "entities");
     }
 
     // Read assets — optional, default empty.
@@ -944,6 +934,16 @@ pub fn freeManifests(allocator: std.mem.Allocator, manifests: []const SceneManif
     for (manifests) |m| freeManifest(allocator, m);
     allocator.free(manifests);
 }
+
+// ── HybridForm child-entry diagnostic (#649) ────────────────────────────
+// Lives in `scene_hybrid_diag.zig` (split out to keep this file under the
+// repo's 1000-line limit); re-exported so callers keep their paths.
+
+const hybrid_diag = @import("scene_hybrid_diag.zig");
+pub const HybridConflict = hybrid_diag.HybridConflict;
+pub const findHybridConflict = hybrid_diag.findHybridConflict;
+pub const EntityPath = hybrid_diag.EntityPath;
+pub const writeChildHybridDiagnostic = hybrid_diag.writeChildHybridDiagnostic;
 
 // ── `@` target-override version gate (labelle-engine#801) ───────────────
 // Lives in `scene_target_gate.zig` (split out to keep this file under the
