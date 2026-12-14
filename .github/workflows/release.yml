@@ -20,7 +20,41 @@ permissions:
   contents: write
 
 jobs:
+  # The CLI version `init` stamps into `.labelle_version` is the latest
+  # PUBLISHED labelle-cli release (#770). Resolve it ONCE, here, so every
+  # matrix leg below stamps the same value: a CLI release landing mid-run,
+  # or a later "Re-run failed jobs" (which reuses this job's output), can't
+  # give one tag's binaries different defaults.
+  cli-version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+    steps:
+      - name: Resolve latest labelle-cli release
+        id: resolve
+        run: |
+          # Read the pointer the CLI's own release workflow writes LAST, after
+          # every binary has uploaded, so it never names a tag whose release
+          # failed. A bare labelle-cli git tag gives no such guarantee.
+          #
+          # Never fall back to build.zig's default on a fetch error: that is
+          # the stale pin this step exists to replace, so fail the release
+          # instead. (A workflow_dispatch rebuild of an OLD tag stamps the CLI
+          # that is latest NOW, not the one that was latest at tag time.)
+          CLI_LATEST="$(curl -fsSL --connect-timeout 10 --max-time 30 \
+            --retry 3 --retry-all-errors \
+            https://releases.labelle.games/cli/latest.txt | tr -d '[:space:]')"
+          CLI_VERSION="${CLI_LATEST#v}"
+          if ! printf '%s\n' "$CLI_VERSION" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::cli/latest.txt is not a vX.Y.Z release: '$CLI_LATEST'"
+            exit 1
+          fi
+          echo "Stamping labelle-cli $CLI_VERSION as the scaffold's labelle_version"
+          echo "version=$CLI_VERSION" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: cli-version
     strategy:
       matrix:
         include:
@@ -80,31 +114,14 @@ jobs:
           # On `push: tags:` GITHUB_REF_NAME is the tag; on workflow_dispatch
           # it's the workflow's branch, so fall back to the dispatch input.
           RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+          CLI_VERSION: ${{ needs.cli-version.outputs.version }}
         run: |
           VERSION="${RELEASE_TAG#v}"
-          # The CLI version `init` stamps into `.labelle_version` is the latest
-          # PUBLISHED labelle-cli release (#770). Read it from the pointer the
-          # CLI's own release workflow writes LAST, after every binary has
-          # uploaded, so it never names a tag whose release failed. A bare
-          # labelle-cli git tag gives no such guarantee.
-          #
-          # Never fall back to build.zig's default on a fetch error: that is
-          # the stale pin this step exists to replace, so fail the release
-          # instead. (A workflow_dispatch rebuild of an OLD tag stamps the CLI
-          # that is latest NOW, not the one that was latest at tag time.)
-          CLI_LATEST="$(curl -fsSL --retry 3 --retry-all-errors \
-            https://releases.labelle.games/cli/latest.txt | tr -d '[:space:]')"
-          CLI_VERSION="${CLI_LATEST#v}"
-          if ! printf '%s\n' "$CLI_VERSION" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "::error::cli/latest.txt is not a vX.Y.Z release: '$CLI_LATEST'"
-            exit 1
-          fi
-          echo "Stamping labelle-cli $CLI_VERSION as the scaffold's labelle_version"
           # Stamp the assembler's own version (the tag) and the CLI version
-          # above. The core/engine/gfx scaffold defaults come from build.zig's
-          # curated set — stamping the assembler tag into them scaffolded
-          # projects pinned to nonsense versions like `core_version = "0.91.0"`
-          # (labelle-cli#322).
+          # resolved once by the `cli-version` job. The core/engine/gfx
+          # scaffold defaults come from build.zig's curated set — stamping the
+          # assembler tag into them scaffolded projects pinned to nonsense
+          # versions like `core_version = "0.91.0"` (labelle-cli#322).
           zig build \
             -Dtarget=${{ matrix.target }} \
             -Doptimize=ReleaseSafe \
