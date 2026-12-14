@@ -11,11 +11,12 @@
 //!     resource codegen (`resource_loader`, `asset_wiring`, `scene_manifests`)
 //!     consumes them **unchanged**.
 //!   - **#574 namespacing.** `processPackAssets` copies a pack's `assets/`
-//!     into the target, rewrites its atlas JSON frame keys to `<pack>/<frame>`
-//!     (path-like, matches the existing `cloud_day/…` idiom) AND the
-//!     `sprite_name` references in the pack's own prefabs to match — one pass,
-//!     the same copy stage that rewrites `pack__` prefab refs. Global
-//!     `findSprite` then cannot collide across packs, with zero engine changes.
+//!     into the target with its atlas JSON frame keys namespaced to
+//!     `<pack>/<frame>` (path-like, matches the existing `cloud_day/…` idiom).
+//!     The `sprite_name` references in the pack's own `.jsonc` prefabs are
+//!     namespaced to match by `scanPack` when it stages them (#800); any other
+//!     prefab is rewritten here. Global `findSprite` then cannot collide across
+//!     packs, with zero engine changes.
 //!   - **#575 validation.** After the rewrite, every `sprite_name` in a pack's
 //!     prefabs must resolve to a frame in (its own shipped atlases) ∪ (atlases
 //!     named in `depends_on_resources`) — a miss is a generate-time error with
@@ -185,9 +186,10 @@ pub fn preferCompressedPackTextures(
 ///   - `error.UnknownResourceDependency` — a `depends_on_resources` entry
 ///     names a resource absent from the merged resource list (#575).
 ///
-/// Copy each pack's `assets/` into the target, namespace its atlas frame keys
-/// + own prefab `sprite_name` refs (#574), then validate every sprite ref
-/// resolves (#575). No-op for a pack with no `.resources`.
+/// Copy each pack's `assets/` into the target with its atlas frame keys
+/// namespaced (#574), namespace the `sprite_name` refs of any own prefab
+/// `scanPack` did not stage, then validate every sprite ref resolves (#575).
+/// No-op for a pack with no `.resources`.
 ///
 /// Runs at the same copy stage `scanPack` used (after the pack's convention
 /// dirs are copied), so the pack prefabs it rewrites already live under
@@ -293,7 +295,8 @@ pub fn processOnePack(
     // the original path: collect the frames from the target copy, if one
     // exists, and namespace it in place. The prefabs `scanPack` staged were
     // already namespaced with every atlas readable at the source, this one
-    // included when it is (`collectSourceFrames`).
+    // included when it is (`collectSourceFrames`). This in-place rewrite of
+    // the target copy is not idempotent across generates (#863).
     for (entry.manifest.resources) |res| {
         if (res.kind() != .atlas) continue;
         if (isStaged(staged.items, res.json)) continue;
@@ -347,9 +350,10 @@ pub fn processOnePack(
     //    them with the sprite refs namespaced (from `collectSourceFrames`), so
     //    a staged prefab is NOT namespaced again with those frames — a pack
     //    shipping both `a.png` and `terrain/a.png` would turn the staged
-    //    `terrain/a.png` into `terrain/terrain/a.png`. Only the frames that
-    //    pass could not see (an atlas outside `assets/`) are applied to it;
-    //    any other prefab (a `.json`, one with no source) gets every frame.
+    //    `terrain/a.png` into `terrain/terrain/a.png`. A staged ref to a frame
+    //    the scan could not see (an atlas missing at the source) fails
+    //    validation; any other prefab (a `.json`, one with no source) is
+    //    rewritten with every frame.
     try processPackPrefabs(allocator, dst_base, pack_src_dir, pack_name, .{
         .own = own_frames.items,
         .dep = dep_frames.items,
