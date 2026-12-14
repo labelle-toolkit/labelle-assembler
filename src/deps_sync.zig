@@ -87,6 +87,12 @@ pub fn syncTree(allocator: std.mem.Allocator, src_path: []const u8, dest_path: [
     defer allocator.free(marker);
     // Trust an existing dest file only if it was staged from this same root.
     const trusted = write_if_changed.sameContent(io, cwd, marker, src_path);
+    // Untrusted: drop the old marker first. A sync that fails part-way then
+    // leaves no marker, so the next one is untrusted too. And the marker is
+    // always written as a NEW file: a legacy entry of that name (a package
+    // file hardlinked in before the name was reserved) is unlinked, never
+    // written through to the source.
+    if (!trusted and destKind(marker) != null) try removeEntry(marker);
     try syncDir(allocator, src_path, dest_path, opts, true, trusted, stats);
     _ = try write_if_changed.writeIfChanged(io, cwd, marker, src_path);
 }
@@ -482,6 +488,41 @@ test "syncTree: a stage synced from another root is relinked even when inode, si
     try syncTree(testing.allocator, fork, fx.dest, .{}, &stats);
     try testing.expectEqual(@as(usize, 0), stats.linked);
     try testing.expectEqual(@as(usize, 3), stats.kept);
+}
+
+test "syncTree: an untrusted sync that fails leaves no marker naming the old root" {
+    var fx = try Fixture.init();
+    defer fx.deinit();
+    _ = try fx.sync(.{});
+    const missing = try std.fs.path.join(testing.allocator, &.{ fx.src, "nope" });
+    defer testing.allocator.free(missing);
+    var stats: Stats = .{};
+    try testing.expectError(error.FileNotFound, syncTree(testing.allocator, missing, fx.dest, .{}, &stats));
+    try testing.expectError(error.FileNotFound, fx.stat(source_marker));
+}
+
+test "syncTree: a legacy marker entry is replaced, never written through to the source" {
+    var fx = try Fixture.init();
+    defer fx.deinit();
+    try fx.tmp.dir.writeFile(testing.io, .{ .sub_path = "pkg/" ++ source_marker, .data = "package file" });
+    try fx.tmp.dir.createDirPath(testing.io, "deps/labelle-pkg");
+    const a = try std.fs.path.join(testing.allocator, &.{ fx.src, source_marker });
+    defer testing.allocator.free(a);
+    const marker = try std.fs.path.join(testing.allocator, &.{ fx.dest, source_marker });
+    defer testing.allocator.free(marker);
+    // A stage staged before the name was reserved: the marker IS the package file.
+    hardLink(testing.allocator, a, marker) catch return error.SkipZigTest;
+
+    _ = try fx.sync(.{});
+    var buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    try testing.expectEqualStrings("package file", try fx.tmp.dir.readFile(testing.io, "pkg/" ++ source_marker, &buf));
+    try testing.expectEqualStrings(fx.src, try std.Io.Dir.cwd().readFile(testing.io, marker, &buf));
+
+    // A legacy DIRECTORY of that name is replaced too.
+    try std.Io.Dir.cwd().deleteFile(testing.io, marker);
+    try std.Io.Dir.cwd().createDirPath(testing.io, marker);
+    _ = try fx.sync(.{});
+    try testing.expectEqualStrings(fx.src, try std.Io.Dir.cwd().readFile(testing.io, marker, &buf));
 }
 
 test "syncTree: the source-root marker is never staged from the source, never swept" {
