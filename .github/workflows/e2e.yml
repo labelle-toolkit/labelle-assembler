@@ -34,7 +34,7 @@ jobs:
     # in teardown at 10m18s after every real step had already passed. A
     # cap that fires on ordinary runner variance is a flaky gate, not a
     # safety net. 20 still catches the ~28m hang by a wide margin.
-    timeout-minutes: 20
+    timeout-minutes: 15
 
     # All steps run from inside the labelle-assembler checkout so the
     # `../labelle-gui/flow-codegen` path-dep in build.zig.zon resolves
@@ -996,7 +996,7 @@ jobs:
     # One cold toolkit fetch + one engine compile against the null
     # backend. 30 bounds a wedged runner far under GitHub's 6h default,
     # matching the sibling released-path jobs.
-    timeout-minutes: 30
+    timeout-minutes: 15
 
     # `build.zig` carries a curated trio (core / engine / gfx) that a
     # fresh `labelle-assembler init` stamps into every new project, and
@@ -1123,7 +1123,7 @@ jobs:
     runs-on: ubuntu-latest
     # Cold toolkit fetch + a cold bgfx C++ compile + one engine compile.
     # Same bound as `bgfx-examples-pinned`, which pays the same compile.
-    timeout-minutes: 45
+    timeout-minutes: 15
 
     steps:
       - name: Checkout labelle-assembler
@@ -1231,7 +1231,7 @@ jobs:
     runs-on: ubuntu-latest
     # Cold toolkit fetch + one engine compile + one dotnet publish; 30
     # bounds a wedged runner far under GitHub's 6h default.
-    timeout-minutes: 30
+    timeout-minutes: 15
 
     steps:
       - name: Checkout labelle-assembler
@@ -1468,7 +1468,7 @@ jobs:
     # The first example pays a cold bgfx C++ compile; the second reuses it.
     # 45 bounds a wedged runner far under GitHub's 6h default while leaving
     # room for a cold package fetch on top.
-    timeout-minutes: 45
+    timeout-minutes: 15
 
     env:
       # Scratch package home. NOT the default `~/.labelle` — a pinned lane
@@ -1632,7 +1632,7 @@ jobs:
     # Cold shaderc build (glslang + spirv-tools) dominates; ~2.5 min of it on
     # a warm local machine, and it is cached below. 40 leaves room for a cold
     # miss plus the fixture's 12 shader compiles.
-    timeout-minutes: 40
+    timeout-minutes: 15
 
     steps:
       - name: Checkout labelle-assembler

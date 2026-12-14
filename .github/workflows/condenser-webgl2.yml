@@ -32,7 +32,7 @@ jobs:
     # Move up when Playwright supports the newer image.
     runs-on: ubuntu-24.04
     # Cold emsdk install + shaderc + wasm build dominate (~15 min cold).
-    timeout-minutes: 45
+    timeout-minutes: 15
     env:
       LABELLE_CLI_VERSION: 3.0.0
     steps:
