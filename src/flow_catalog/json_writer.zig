@@ -8,9 +8,9 @@
 //! schema.
 
 const std = @import("std");
-const builtin = @import("builtin");
 const config = @import("../config.zig");
 const types = @import("types.zig");
+const write_if_changed = @import("../write_if_changed.zig");
 
 const FlowNodeEntry = types.FlowNodeEntry;
 const PinStyleEntry = types.PinStyleEntry;
@@ -24,14 +24,9 @@ const SIDECAR_FILENAME = types.SIDECAR_FILENAME;
 /// we want stable, pretty-printed output the user can diff and the
 /// editor can hand-parse without a schema.
 pub fn writeCatalogJson(w: *std.Io.Writer, groups: []const ModuleGroup) !void {
-    // ISO-8601 timestamp at minute resolution. The editor uses
-    // mtime-keyed caching (not this string) so the exact format isn't
-    // critical, but a human-readable one helps debugging.
-    var ts_buf: [32]u8 = undefined;
-    const ts = formatTimestamp(&ts_buf);
-
+    // No timestamp (#859): identical inputs give identical bytes, so
+    // `writeSidecar` can leave an unchanged catalog (and its mtime) alone.
     try w.writeAll("{\n");
-    try w.print("  \"generated_at\": \"{s}\",\n", .{ts});
     try w.writeAll("  \"plugins\": [");
     if (groups.len == 0) {
         try w.writeAll("]\n}\n");
@@ -237,86 +232,13 @@ pub fn writeJsonString(w: *std.Io.Writer, s: []const u8) !void {
     try w.writeByte('"');
 }
 
-/// Format the current UTC timestamp as `"YYYY-MM-DDTHH:MM:SSZ"`. Pure
-/// epoch arithmetic so we don't depend on system locale settings or a
-/// `strftime`-style call.
-pub fn formatTimestamp(buf: *[32]u8) []const u8 {
-    const epoch_secs: u64 = blk: {
-        // `std.time.timestamp` was removed in 0.16; route per-platform:
-        //   - Windows: GetSystemTimeAsFileTime → 100-ns intervals since
-        //     1601-01-01 UTC, convert to Unix epoch seconds.
-        //   - POSIX: clock_gettime through libc.
-        if (builtin.target.os.tag == .windows) {
-            // Zig 0.16's std.os.windows doesn't expose GetSystemTimeAsFileTime
-            // as a helper — declare the extern locally. FILETIME is a 64-bit
-            // count of 100-ns intervals since 1601-01-01 UTC; Unix epoch
-            // (1970-01-01) is 11644473600 seconds after that.
-            const GetSystemTimeAsFileTime = struct {
-                extern "kernel32" fn GetSystemTimeAsFileTime(*std.os.windows.FILETIME) callconv(.winapi) void;
-            }.GetSystemTimeAsFileTime;
-            var ft: std.os.windows.FILETIME = undefined;
-            GetSystemTimeAsFileTime(&ft);
-            const ticks: u64 = (@as(u64, ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
-            const secs_1601: u64 = ticks / 10_000_000;
-            break :blk if (secs_1601 > 11644473600) secs_1601 - 11644473600 else 0;
-        } else {
-            var ts: std.posix.timespec = undefined;
-            _ = std.posix.system.clock_gettime(.REALTIME, &ts);
-            break :blk @intCast(ts.sec);
-        }
-    };
-
-    // Days since 1970-01-01 + seconds-of-day.
-    const secs_per_day: u64 = 86400;
-    const day = epoch_secs / secs_per_day;
-    const sod = epoch_secs % secs_per_day;
-    const hour: u32 = @intCast(sod / 3600);
-    const minute: u32 = @intCast((sod % 3600) / 60);
-    const second: u32 = @intCast(sod % 60);
-
-    // Howard Hinnant's days-from-civil algorithm in reverse — Zig
-    // stdlib has the same calculation behind `std.time.epoch` but the
-    // shape moved between 0.15 and 0.16 enough that doing it inline
-    // is the smallest dependency.
-    var y: i64 = 1970;
-    var d_remain: i64 = @intCast(day);
-    while (true) {
-        const days_in_year: i64 = if (isLeapYear(y)) 366 else 365;
-        if (d_remain < days_in_year) break;
-        d_remain -= days_in_year;
-        y += 1;
-    }
-    var month: u32 = 1;
-    const months = [_]u32{ 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
-    while (month <= 12) {
-        const days_in_month: i64 = blk: {
-            var dim: i64 = months[month - 1];
-            if (month == 2 and isLeapYear(y)) dim += 1;
-            break :blk dim;
-        };
-        if (d_remain < days_in_month) break;
-        d_remain -= days_in_month;
-        month += 1;
-    }
-    const day_of_month: u32 = @intCast(d_remain + 1);
-
-    return std.mem.print(buf, "{d}-{d:0>2}-{d:0>2}T{d:0>2}:{d:0>2}:{d:0>2}Z", .{ y, month, day_of_month, hour, minute, second }) catch "1970-01-01T00:00:00Z";
-}
-
-fn isLeapYear(y: i64) bool {
-    if (@mod(y, 4) != 0) return false;
-    if (@mod(y, 100) != 0) return true;
-    return @mod(y, 400) == 0;
-}
-
-/// Write `<target_dir>/flow_catalog.json`. Mirrors the pattern other
-/// generated artifacts (`main.zig`, `build.zig`) use.
+/// Write `<target_dir>/flow_catalog.json`, unless the file on disk already
+/// holds these bytes: then it is left alone, so its mtime changes only when
+/// the catalog does (#801).
 pub fn writeSidecar(target_dir: []const u8, bytes: []const u8) !void {
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
     var dir = try cwd.openDir(io, target_dir, .{});
     defer dir.close(io);
-    const file = try dir.createFile(io, SIDECAR_FILENAME, .{});
-    defer file.close(io);
-    try file.writeStreamingAll(io, bytes);
+    _ = try write_if_changed.writeIfChanged(io, dir, SIDECAR_FILENAME, bytes);
 }
