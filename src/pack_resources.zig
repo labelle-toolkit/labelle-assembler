@@ -503,21 +503,22 @@ fn walkPrefabDir(
                 // `scanPack` stages exactly the source `.jsonc` prefabs.
                 const staged = std.mem.endsWith(u8, e.name, ".jsonc") and
                     if (std.Io.Dir.cwd().access(io, src_path, .{})) |_| true else |_| false;
-                const rewrite_frames = if (staged) frames.fallback else frames.own;
-                try rewriteAndValidatePrefab(allocator, path, pack_name, rewrite_frames, frames.own, frames.dep);
+                try rewriteAndValidatePrefab(allocator, path, if (staged) src_path else null, pack_name, frames);
             },
             else => {},
         }
     }
 }
 
+/// `staged_src`: the source of a prefab `scanPack` staged, else null. A
+/// staged prefab only gets `frames.fallback` applied, and only to the refs
+/// the scan left untouched (`namespaceStagedSpriteRefs`).
 fn rewriteAndValidatePrefab(
     allocator: std.mem.Allocator,
     path: []const u8,
+    staged_src: ?[]const u8,
     pack_name: []const u8,
-    rewrite_frames: []const []const u8,
-    own_frames: []const []const u8,
-    dep_frames: []const []const u8,
+    frames: PrefabFrames,
 ) !void {
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
@@ -528,12 +529,20 @@ fn rewriteAndValidatePrefab(
     };
     defer allocator.free(src);
 
-    const rewritten = try namespaceSpriteRefs(allocator, src, pack_name, rewrite_frames);
+    const rewritten = if (staged_src) |sp| blk: {
+        // Unreadable source (raced away): every ref counts as untouched.
+        const orig = cwd.readFileAlloc(io, sp, allocator, .limited(4 * 1024 * 1024)) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => break :blk try namespaceSpriteRefs(allocator, src, pack_name, frames.fallback),
+        };
+        defer allocator.free(orig);
+        break :blk try namespaceStagedSpriteRefs(allocator, src, orig, pack_name, frames.fallback);
+    } else try namespaceSpriteRefs(allocator, src, pack_name, frames.own);
     defer allocator.free(rewritten);
 
     // Validate BEFORE persisting so a bad ref fails generate rather than
     // leaving a rewritten-but-invalid copy behind.
-    try validateSpriteRefs(rewritten, path, pack_name, own_frames, dep_frames);
+    try validateSpriteRefs(rewritten, path, pack_name, frames.own, frames.dep);
 
     if (std.mem.eql(u8, rewritten, src)) return;
     var f = try cwd.createFile(io, path, .{});
@@ -640,6 +649,65 @@ pub fn namespaceSpriteRefs(
     pack_name: []const u8,
     frames: []const []const u8,
 ) ![]u8 {
+    const InFrames = struct {
+        frames: []const []const u8,
+        fn prefix(self: @This(), _: usize, val: []const u8) !bool {
+            return containsStr(self.frames, val);
+        }
+    };
+    return rewriteSpriteValues(allocator, bytes, pack_name, InFrames{ .frames = frames });
+}
+
+/// `namespaceSpriteRefs` with `fallback` frames for a prefab `scanPack`
+/// already staged (`staged`) from `source`. The scan namespaced the refs to
+/// the `assets/` frames, so a staged `terrain/a.png` may be a rewritten
+/// `a.png`, or a source `terrain/a.png` naming a fallback frame. Only the
+/// second is prefixed: the N-th staged ref is rewritten when it is still the
+/// N-th source ref and that names a fallback frame (#800). The scan never
+/// adds or drops a `sprite_name`; if the counts differ anyway, every ref is
+/// treated as untouched.
+pub fn namespaceStagedSpriteRefs(
+    allocator: std.mem.Allocator,
+    staged: []const u8,
+    source: []const u8,
+    pack_name: []const u8,
+    fallback: []const []const u8,
+) ![]u8 {
+    const Collect = struct {
+        list: *std.ArrayList([]const u8),
+        a: std.mem.Allocator,
+        fn prefix(self: @This(), _: usize, val: []const u8) !bool {
+            try self.list.append(self.a, val);
+            return false;
+        }
+    };
+    var src_vals: std.ArrayList([]const u8) = .empty;
+    defer src_vals.deinit(allocator);
+    var stg_vals: std.ArrayList([]const u8) = .empty;
+    defer stg_vals.deinit(allocator);
+    allocator.free(try rewriteSpriteValues(allocator, source, pack_name, Collect{ .list = &src_vals, .a = allocator }));
+    allocator.free(try rewriteSpriteValues(allocator, staged, pack_name, Collect{ .list = &stg_vals, .a = allocator }));
+    if (src_vals.items.len != stg_vals.items.len) return namespaceSpriteRefs(allocator, staged, pack_name, fallback);
+
+    const Untouched = struct {
+        src: []const []const u8,
+        fallback: []const []const u8,
+        fn prefix(self: @This(), idx: usize, val: []const u8) !bool {
+            return std.mem.eql(u8, self.src[idx], val) and containsStr(self.fallback, val);
+        }
+    };
+    return rewriteSpriteValues(allocator, staged, pack_name, Untouched{ .src = src_vals.items, .fallback = fallback });
+}
+
+/// Walk every `sprite_name` string value in `bytes`; `ctx.prefix(index,
+/// value)` decides whether it becomes `<pack>/<value>`.
+fn rewriteSpriteValues(
+    allocator: std.mem.Allocator,
+    bytes: []const u8,
+    pack_name: []const u8,
+    ctx: anytype,
+) ![]u8 {
+    var idx: usize = 0;
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(allocator);
 
@@ -664,11 +732,12 @@ pub fn namespaceSpriteRefs(
                     while (k < bytes.len and bytes[k] != '"') : (k += 1) {}
                     if (k < bytes.len) {
                         const val = bytes[val_start..k];
-                        if (containsStr(frames, val)) {
+                        if (try ctx.prefix(idx, val)) {
                             try out.print(allocator, "\"{s}/{s}\"", .{ pack_name, val });
                         } else {
                             try out.appendSlice(allocator, bytes[j .. k + 1]);
                         }
+                        idx += 1;
                         i = k + 1;
                         continue;
                     }
@@ -1440,6 +1509,80 @@ test "pack .resources: a staged sprite ref is namespaced once, not again by the 
             \\{ "Sprite": { "sprite_name": "terrain/terrain/a.png" } }
         , nested);
     }
+}
+
+test "pack .resources: a fallback frame named like a staged ref only rewrites the untouched ref (#800)" {
+    const allocator = testing.allocator;
+    const tio = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    // `a.png` comes from the source atlas (applied by the scan), while
+    // `terrain/a.png` comes from a fallback atlas outside `assets/` (applied
+    // by the asset pass). The staged `terrain/a.png` from `a.png` must not be
+    // namespaced again; the source `terrain/a.png` must.
+    try writeTestFile(tmp.dir, "src/terrain/assets/tiles.json",
+        \\{ "frames": { "a.png": { "frame": {} } }, "meta": { "image": "tiles.png" } }
+    );
+    try writeTestFile(tmp.dir, "src/terrain/assets/tiles.png", "PNGDATA");
+    try writeTestFile(tmp.dir, "src/terrain/prefabs/bare.jsonc",
+        \\{ "Sprite": { "sprite_name": "a.png" } }
+    );
+    try writeTestFile(tmp.dir, "src/terrain/prefabs/nested.jsonc",
+        \\{ "Sprite": { "sprite_name": "terrain/a.png" } }
+    );
+    try writeTestFile(tmp.dir, "target/packs/terrain/extra/fb.json",
+        \\{ "frames": { "terrain/a.png": { "frame": {} } }, "meta": { "image": "fb.png" } }
+    );
+
+    const src_path = try tmp.dir.realPathFileAlloc(tio, "src/terrain", allocator);
+    defer allocator.free(src_path);
+    const target_path = try tmp.dir.realPathFileAlloc(tio, "target", allocator);
+    defer allocator.free(target_path);
+
+    const manifest = plugin_manifest.PackManifest{
+        .name = "terrain",
+        .manifest_version = 1,
+        .convention_dirs = .copy_and_scan,
+        .resources = &.{
+            .{ .name = "tiles", .json = "assets/tiles.json", .texture = "assets/tiles.png" },
+            .{ .name = "fb", .json = "extra/fb.json", .texture = "extra/fb.png" },
+        },
+        .allocator = allocator,
+    };
+    const entry = PackEntry{ .plugin = .{ .name = "terrain" }, .manifest = manifest };
+
+    const frames = try collectSourceFrames(allocator, entry.manifest.resources, src_path);
+    defer freeFrames(allocator, frames);
+    var scanned = try pack_scan.scanPackWithFrames(allocator, src_path, target_path, "terrain", frames);
+    scanned.deinit(allocator);
+    try processOnePack(allocator, entry, &.{}, src_path, target_path);
+
+    const bare = try tmp.dir.readFileAlloc(tio, "target/packs/terrain/prefabs/bare.jsonc", allocator, .limited(1 << 20));
+    defer allocator.free(bare);
+    try testing.expectEqualStrings(
+        \\{ "Sprite": { "sprite_name": "terrain/a.png" } }
+    , bare);
+    const nested = try tmp.dir.readFileAlloc(tio, "target/packs/terrain/prefabs/nested.jsonc", allocator, .limited(1 << 20));
+    defer allocator.free(nested);
+    try testing.expectEqualStrings(
+        \\{ "Sprite": { "sprite_name": "terrain/terrain/a.png" } }
+    , nested);
+}
+
+test "namespaceStagedSpriteRefs: only refs the scan left untouched get a fallback frame" {
+    const allocator = testing.allocator;
+    const source =
+        \\[{ "sprite_name": "a.png" }, { "sprite_name" : "terrain/a.png" }, { "sprite_name": "b.png" }]
+    ;
+    const staged =
+        \\[{ "sprite_name": "terrain/a.png" }, { "sprite_name" : "terrain/a.png" }, { "sprite_name": "b.png" }]
+    ;
+    const out = try namespaceStagedSpriteRefs(allocator, staged, source, "terrain", &.{ "terrain/a.png", "b.png" });
+    defer allocator.free(out);
+    try testing.expectEqualStrings(
+        \\[{ "sprite_name": "terrain/a.png" }, { "sprite_name" : "terrain/terrain/a.png" }, { "sprite_name": "terrain/b.png" }]
+    , out);
 }
 
 test "generated resource loader for a merged pack atlas compiles under AstGen" {
