@@ -17,7 +17,7 @@
 //!
 //! ```jsonc
 //! {
-//!   "generated_at": "2026-05-23T...",
+//!   "generated_at": "2026-05-23T...",   // when the content last changed (#801)
 //!   "plugins": [
 //!     {
 //!       "name": "box2d",
@@ -613,6 +613,37 @@ test "emitFlowCatalogSidecar: writes a sidecar that round-trips to a parseable f
     const root = parsed.value.object;
     try std.testing.expect(root.contains("generated_at"));
     try std.testing.expectEqual(@as(usize, 0), root.get("plugins").?.array.items.len);
+}
+
+test "emitFlowCatalogSidecar: unchanged content keeps the old file and timestamp (#801)" {
+    const aa = std.testing.allocator;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = config.globalIo();
+    const target_dir = try tmp.dir.realPathFileAlloc(io, ".", aa);
+    defer aa.free(target_dir);
+
+    const cfg = ProjectConfig{ .name = "tmp", .engine_version = NO_ENGINE };
+    _ = try emitFlowCatalogSidecar(aa, cfg, target_dir, target_dir, target_dir, &.{});
+
+    // Backdate the timestamp, as if the previous generate ran long ago.
+    const first = try tmp.dir.readFileAlloc(io, SIDECAR_FILENAME, aa, .limited(1 << 20));
+    defer aa.free(first);
+    const key = "\"generated_at\": \"";
+    const at = (std.mem.indexOf(u8, first, key) orelse return error.TestUnexpectedResult) + key.len;
+    const old_ts = "2000-01-01T00:00:00Z";
+    @memcpy(first[at..][0..old_ts.len], old_ts);
+    try tmp.dir.writeFile(io, .{ .sub_path = SIDECAR_FILENAME, .data = first });
+    const before = try tmp.dir.statFile(io, SIDECAR_FILENAME, .{});
+
+    _ = try emitFlowCatalogSidecar(aa, cfg, target_dir, target_dir, target_dir, &.{});
+
+    const after = try tmp.dir.statFile(io, SIDECAR_FILENAME, .{});
+    try std.testing.expectEqual(before.inode, after.inode);
+    try std.testing.expectEqual(before.mtime.nanoseconds, after.mtime.nanoseconds);
+    const second = try tmp.dir.readFileAlloc(io, SIDECAR_FILENAME, aa, .limited(1 << 20));
+    defer aa.free(second);
+    try std.testing.expectEqualStrings(first, second);
 }
 
 // ─── Allocator-failure leak regression ─────────────────────────────────

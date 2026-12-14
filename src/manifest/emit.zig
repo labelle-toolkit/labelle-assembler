@@ -15,6 +15,7 @@ const scripting_declare = @import("../scripting_declare.zig");
 const idents = @import("../codegen/idents.zig");
 const parse = @import("parse.zig");
 const json = @import("json.zig");
+const write_if_changed = @import("../write_if_changed.zig");
 
 const ProjectConfig = config.ProjectConfig;
 const ScriptEntry = script_scanner.ScriptScanner.ScriptEntry;
@@ -199,15 +200,15 @@ pub fn emitManifestSidecar(
     try writeSidecar(labelle_dir, json_bytes);
 }
 
+/// Leaves a manifest that differs only in `generated_at` alone (#801), so
+/// its mtime and timestamp change only when the content does.
 fn writeSidecar(labelle_dir: []const u8, bytes: []const u8) !void {
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
     try cwd.createDirPath(io, labelle_dir);
     var dir = try cwd.openDir(io, labelle_dir, .{});
     defer dir.close(io);
-    const file = try dir.createFile(io, MANIFEST_FILENAME, .{});
-    defer file.close(io);
-    try file.writeStreamingAll(io, bytes);
+    _ = try write_if_changed.writeIfChangedIgnoringTimestamp(io, dir, MANIFEST_FILENAME, bytes);
 }
 
 // ─── Tests ──────────────────────────────────────────────────────────────
@@ -234,6 +235,37 @@ test "emitManifestSidecar: writes a parseable sidecar for an empty project" {
     try std.testing.expect(root.contains("index"));
     try std.testing.expect(root.contains("realms"));
     try std.testing.expectEqual(@as(usize, 1), root.get("realms").?.array.items.len); // game only
+}
+
+test "emitManifestSidecar: unchanged content keeps the old file and timestamp (#801)" {
+    const aa = std.testing.allocator;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = config.globalIo();
+    const dir = try tmp.dir.realPathFileAlloc(io, ".", aa);
+    defer aa.free(dir);
+
+    const cfg = ProjectConfig{ .name = "tmp" };
+    try emitManifestSidecar(aa, cfg, dir, dir, dir, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{});
+
+    // Backdate the timestamp, as if the previous generate ran long ago.
+    const first = try tmp.dir.readFileAlloc(io, MANIFEST_FILENAME, aa, .limited(1 << 20));
+    defer aa.free(first);
+    const key = "\"generated_at\": \"";
+    const at = (std.mem.indexOf(u8, first, key) orelse return error.TestUnexpectedResult) + key.len;
+    const old_ts = "2000-01-01T00:00:00Z";
+    @memcpy(first[at..][0..old_ts.len], old_ts);
+    try tmp.dir.writeFile(io, .{ .sub_path = MANIFEST_FILENAME, .data = first });
+    const before = try tmp.dir.statFile(io, MANIFEST_FILENAME, .{});
+
+    try emitManifestSidecar(aa, cfg, dir, dir, dir, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{});
+
+    const after = try tmp.dir.statFile(io, MANIFEST_FILENAME, .{});
+    try std.testing.expectEqual(before.inode, after.inode);
+    try std.testing.expectEqual(before.mtime.nanoseconds, after.mtime.nanoseconds);
+    const second = try tmp.dir.readFileAlloc(io, MANIFEST_FILENAME, aa, .limited(1 << 20));
+    defer aa.free(second);
+    try std.testing.expectEqualStrings(first, second);
 }
 
 test "emitManifestSidecar: AST-parses a staged pack's components" {
