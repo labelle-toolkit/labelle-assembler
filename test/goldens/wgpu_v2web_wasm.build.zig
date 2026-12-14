@@ -158,13 +158,23 @@ fn ensureEmsdkActivated(b: *std.Build) void {
     // 0.17 caches the configure phase and neither is part of the cache
     // key, so the result must not be cached.
     b.graph.poisonCache();
-    // Managed toolchain (labelle cli#283): when `EMSDK` is set and its
-    // `upstream/emscripten/emcc` exists, the backend hook links via that
-    // managed emcc, so the zig-pkg emsdk need not be activated. Pass.
+    // Managed toolchain (labelle cli#283): a valid `EMSDK` is used by the
+    // backend instead of the zig-pkg emsdk, so that one need not be
+    // activated. Valid is labelle-bgfx's rule (`emsdk_source.resolve`,
+    // labelle-assembler#787): installed (`upstream/emscripten/emcc`,
+    // `emcc.bat` on a Windows host) AND activated (`.emscripten`, the
+    // EM_CONFIG `emsdk activate` writes). The sysroot is not part of it: it
+    // may live under `EM_CACHE` or still be cold, and the backend fills it
+    // at configure time. Anything less falls through to the zig-pkg check,
+    // as the backend falls back to the package then.
     if (b.graph.environ_map.get("EMSDK")) |emsdk_root| {
         if (emsdk_root.len != 0) {
-            const managed_emcc = b.pathJoin(&.{ emsdk_root, "upstream", "emscripten", "emcc" });
-            if (std.Io.Dir.cwd().access(io, managed_emcc, .{})) |_| return else |_| {}
+            const emcc_name = if (@import("builtin").os.tag == .windows) "emcc.bat" else "emcc";
+            const managed_emcc = b.pathJoin(&.{ emsdk_root, "upstream", "emscripten", emcc_name });
+            const em_config = b.pathJoin(&.{ emsdk_root, ".emscripten" });
+            if (std.Io.Dir.cwd().access(io, managed_emcc, .{})) |_| {
+                if (std.Io.Dir.cwd().access(io, em_config, .{})) |_| return else |_| {}
+            } else |_| {}
         }
     }
     // `lazyDependency`, not `dependency`: the root zon may declare emsdk

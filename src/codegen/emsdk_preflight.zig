@@ -36,6 +36,17 @@
 //! with (or after) the backend hook change — an EMSDK-set + un-activated-zig-pkg
 //! project would otherwise fail with the opaque FileNotFound the check exists to
 //! prevent.
+//!
+//! Which `EMSDK` counts as usable (labelle-assembler#787): labelle-bgfx's rule
+//! (`emsdk_source.resolve`, shared by labelle-imgui and labelle-audio). The
+//! backends take emscripten from `EMSDK` only when it is installed
+//! (`upstream/emscripten/emcc`, `emcc.bat` on a Windows host) AND activated
+//! (`.emscripten`, the EM_CONFIG `emsdk activate` writes); otherwise they fall
+//! back to the emsdk package. Accepting `emcc` alone reported a half-installed
+//! emsdk as activated, so the build went on to the un-activated package and
+//! hit the opaque FileNotFound anyway. The sysroot is NOT part of the rule:
+//! since labelle-bgfx v0.38.1 (assembler#823) it may live under `EM_CACHE` or
+//! still be cold, and the backend fills it at configure time.
 
 const std = @import("std");
 
@@ -44,27 +55,29 @@ const std = @import("std");
 /// unit-testable without a real build, a real emsdk install, or the env.
 ///
 /// Returns `true` (⇒ preflight passes, skip the zig-pkg activation check) iff
-/// `EMSDK` is set, non-empty, and `<EMSDK>/upstream/emscripten/emcc` exists per
-/// `probe`. Otherwise `false` ⇒ the caller falls through to the zig-pkg check
-/// (which emits the #492 message when that too is un-activated). A bogus/empty
-/// `EMSDK`, or one whose managed emcc is missing, never silently passes.
+/// `EMSDK` is set, non-empty, and both `<EMSDK>/upstream/emscripten/<emcc_name>`
+/// and `<EMSDK>/.emscripten` exist per `probe` (#787, labelle-bgfx's rule; the
+/// sysroot is not probed). Otherwise `false` ⇒ the caller falls through to the
+/// zig-pkg check (which emits the #492 message when that too is un-activated).
+/// A bogus/empty `EMSDK`, or one that is not installed or not activated, never
+/// silently passes.
 ///
-/// `probe` is injected so tests can supply a fake filesystem; the emitted helper
-/// uses `std.Io.Dir.cwd().access` for the real probe.
+/// `emcc_name` is the host's wrapper (`emcc`, or `emcc.bat` on Windows). `probe`
+/// is injected so tests can supply a fake filesystem; the emitted helper uses
+/// `std.Io.Dir.cwd().access` for the real probe.
 pub fn managedToolchainReady(
     emsdk_env: ?[]const u8,
+    emcc_name: []const u8,
     context: anytype,
     probe: *const fn (@TypeOf(context), []const u8) bool,
 ) bool {
     const root = emsdk_env orelse return false;
     if (root.len == 0) return false;
     var buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
-    const managed_emcc = std.mem.print(
-        &buf,
-        "{s}/upstream/emscripten/emcc",
-        .{root},
-    ) catch return false;
-    return probe(context, managed_emcc);
+    const managed_emcc = std.mem.print(&buf, "{s}/upstream/emscripten/{s}", .{ root, emcc_name }) catch return false;
+    if (!probe(context, managed_emcc)) return false;
+    const em_config = std.mem.print(&buf, "{s}/.emscripten", .{root}) catch return false;
+    return probe(context, em_config);
 }
 
 /// Call site emitted inside the generated `build(b)` fn, just before the emcc
@@ -90,13 +103,23 @@ pub const helper_fn =
     \\    // 0.17 caches the configure phase and neither is part of the cache
     \\    // key, so the result must not be cached.
     \\    b.graph.poisonCache();
-    \\    // Managed toolchain (labelle cli#283): when `EMSDK` is set and its
-    \\    // `upstream/emscripten/emcc` exists, the backend hook links via that
-    \\    // managed emcc, so the zig-pkg emsdk need not be activated. Pass.
+    \\    // Managed toolchain (labelle cli#283): a valid `EMSDK` is used by the
+    \\    // backend instead of the zig-pkg emsdk, so that one need not be
+    \\    // activated. Valid is labelle-bgfx's rule (`emsdk_source.resolve`,
+    \\    // labelle-assembler#787): installed (`upstream/emscripten/emcc`,
+    \\    // `emcc.bat` on a Windows host) AND activated (`.emscripten`, the
+    \\    // EM_CONFIG `emsdk activate` writes). The sysroot is not part of it: it
+    \\    // may live under `EM_CACHE` or still be cold, and the backend fills it
+    \\    // at configure time. Anything less falls through to the zig-pkg check,
+    \\    // as the backend falls back to the package then.
     \\    if (b.graph.environ_map.get("EMSDK")) |emsdk_root| {
     \\        if (emsdk_root.len != 0) {
-    \\            const managed_emcc = b.pathJoin(&.{ emsdk_root, "upstream", "emscripten", "emcc" });
-    \\            if (std.Io.Dir.cwd().access(io, managed_emcc, .{})) |_| return else |_| {}
+    \\            const emcc_name = if (@import("builtin").os.tag == .windows) "emcc.bat" else "emcc";
+    \\            const managed_emcc = b.pathJoin(&.{ emsdk_root, "upstream", "emscripten", emcc_name });
+    \\            const em_config = b.pathJoin(&.{ emsdk_root, ".emscripten" });
+    \\            if (std.Io.Dir.cwd().access(io, managed_emcc, .{})) |_| {
+    \\                if (std.Io.Dir.cwd().access(io, em_config, .{})) |_| return else |_| {}
+    \\            } else |_| {}
     \\        }
     \\    }
     \\    // `lazyDependency`, not `dependency`: the root zon may declare emsdk
@@ -174,37 +197,67 @@ test "emitCheckCall / emitHelperFn write their constants" {
 // ── EMSDK-aware branch (labelle-studio#25 / #535 Option A) ───────────────────
 
 const ProbeCtx = struct {
-    /// The single path this fake filesystem reports as existing (null ⇒ nothing
-    /// exists). Set by each test to the managed emcc it expects to be probed.
-    present: ?[]const u8 = null,
+    /// The paths this fake filesystem reports as existing.
+    present: []const []const u8 = &.{},
 
     fn exists(self: ProbeCtx, path: []const u8) bool {
-        const p = self.present orelse return false;
-        return std.mem.eql(u8, p, path);
+        for (self.present) |p| if (std.mem.eql(u8, p, path)) return true;
+        return false;
     }
 };
 
+const valid_layout = [_][]const u8{
+    "/opt/emsdk/upstream/emscripten/emcc",
+    "/opt/emsdk/.emscripten",
+};
+
 test "managedToolchainReady: unset EMSDK never passes (⇒ zig-pkg check + #492)" {
-    const ctx = ProbeCtx{ .present = "irrelevant" };
-    try std.testing.expect(!managedToolchainReady(null, ctx, ProbeCtx.exists));
+    const ctx = ProbeCtx{ .present = &valid_layout };
+    try std.testing.expect(!managedToolchainReady(null, "emcc", ctx, ProbeCtx.exists));
 }
 
 test "managedToolchainReady: empty EMSDK never passes" {
-    const ctx = ProbeCtx{ .present = "/upstream/emscripten/emcc" };
-    try std.testing.expect(!managedToolchainReady("", ctx, ProbeCtx.exists));
+    const ctx = ProbeCtx{ .present = &.{ "/upstream/emscripten/emcc", "/.emscripten" } };
+    try std.testing.expect(!managedToolchainReady("", "emcc", ctx, ProbeCtx.exists));
 }
 
-test "managedToolchainReady: EMSDK set + managed emcc exists ⇒ passes" {
-    // Probes exactly the cli#283 managed layout `<EMSDK>/upstream/emscripten/emcc`.
-    const ctx = ProbeCtx{ .present = "/opt/emsdk/upstream/emscripten/emcc" };
-    try std.testing.expect(managedToolchainReady("/opt/emsdk", ctx, ProbeCtx.exists));
+test "managedToolchainReady: installed + activated EMSDK passes, with no sysroot (#787)" {
+    // labelle-bgfx's rule: emcc + .emscripten. No sysroot is present here (a
+    // cold cache, or one under EM_CACHE): the backend fills it, so it must not
+    // be required.
+    const ctx = ProbeCtx{ .present = &valid_layout };
+    try std.testing.expect(managedToolchainReady("/opt/emsdk", "emcc", ctx, ProbeCtx.exists));
 }
 
 test "managedToolchainReady: EMSDK set but managed emcc missing ⇒ falls through" {
     // A bogus EMSDK (no emcc under it) must NOT silently pass — the caller then
     // runs the zig-pkg activation check rather than assuming a managed toolchain.
-    const ctx = ProbeCtx{ .present = null };
-    try std.testing.expect(!managedToolchainReady("/opt/emsdk", ctx, ProbeCtx.exists));
+    const ctx = ProbeCtx{ .present = &.{"/opt/emsdk/.emscripten"} };
+    try std.testing.expect(!managedToolchainReady("/opt/emsdk", "emcc", ctx, ProbeCtx.exists));
+}
+
+test "managedToolchainReady: installed but not activated (no .emscripten) ⇒ falls through (#787)" {
+    // The backend falls back to the package for this EMSDK, so the preflight
+    // must not report it as activated.
+    const ctx = ProbeCtx{ .present = &.{"/opt/emsdk/upstream/emscripten/emcc"} };
+    try std.testing.expect(!managedToolchainReady("/opt/emsdk", "emcc", ctx, ProbeCtx.exists));
+}
+
+test "managedToolchainReady: probes the host's emcc wrapper (emcc.bat on Windows)" {
+    const win = ProbeCtx{ .present = &.{ "C:/emsdk/upstream/emscripten/emcc.bat", "C:/emsdk/.emscripten" } };
+    try std.testing.expect(managedToolchainReady("C:/emsdk", "emcc.bat", win, ProbeCtx.exists));
+    try std.testing.expect(!managedToolchainReady("C:/emsdk", "emcc", win, ProbeCtx.exists));
+}
+
+test "emitted helper applies the bgfx EMSDK rule: emcc (host wrapper) + .emscripten, no sysroot (#787)" {
+    try std.testing.expect(std.mem.indexOf(u8, helper_fn, "if (@import(\"builtin\").os.tag == .windows) \"emcc.bat\" else \"emcc\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, helper_fn, "b.pathJoin(&.{ emsdk_root, \"upstream\", \"emscripten\", emcc_name })") != null);
+    try std.testing.expect(std.mem.indexOf(u8, helper_fn, "b.pathJoin(&.{ emsdk_root, \".emscripten\" })") != null);
+    try std.testing.expect(std.mem.indexOf(u8, helper_fn, "std.Io.Dir.cwd().access(io, em_config, .{})) |_| return") != null);
+    // Neither the sysroot nor EM_CACHE gates the managed branch.
+    try std.testing.expect(std.mem.indexOf(u8, helper_fn, "sysroot/include") == null);
+    try std.testing.expect(std.mem.indexOf(u8, helper_fn, "\"sysroot\"") == null);
+    try std.testing.expect(std.mem.indexOf(u8, helper_fn, "environ_map.get(\"EM_CACHE\")") == null);
 }
 
 test "emitted helper honours a managed EMSDK before the zig-pkg check" {
