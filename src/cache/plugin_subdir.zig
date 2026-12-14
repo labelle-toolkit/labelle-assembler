@@ -106,6 +106,11 @@ test "plugin_subdir: traversal, absolute paths and local repos are rejected" {
         try std.testing.expect(problem(p) != null);
         try std.testing.expectError(error.InvalidPluginSubdir, pluginRoot(alloc, "archive", p));
     }
+    // COM0/LPT0 are not device names (only 1-9 are), so they stay usable.
+    for ([_][]const u8{ "plugins/LPT0", "com0.d/x" }) |sub| {
+        const p: config.PluginDep = .{ .name = "d", .repo = "github.com/acme/mono", .version = "1.0.0", .subdir = sub };
+        try std.testing.expect(problem(p) == null);
+    }
     const local_pin: config.PluginDep = .{ .name = "d", .repo = "local:../mono", .subdir = "plugins/debug" };
     try std.testing.expect(problem(local_pin) != null);
     const at_pin: config.PluginDep = .{ .name = "d", .repo = "@libs/mono", .subdir = "plugins/debug" };
