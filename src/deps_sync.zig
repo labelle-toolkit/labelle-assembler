@@ -259,9 +259,11 @@ fn stageFile(allocator: std.mem.Allocator, src: []const u8, dest: []const u8, tr
 
     if (hardLink(allocator, src, tmp)) {
         if (destKind(dest)) |k| if (k != .file) try removeEntry(dest);
-        try cwd.rename(tmp, cwd, dest, io);
-        // POSIX rename is a no-op that leaves `tmp` behind when `dest` is
-        // already a link to the same file (an untrusted, unchanged file).
+        // `dest` may already be a link to the same file (an untrusted,
+        // unchanged file). `tmp` sits beside `dest`, so the inode check is
+        // valid here; skip the rename rather than rely on POSIX's no-op
+        // rename of two links to one file (Windows may refuse it).
+        if (!isSameFile(tmp, dest)) try cwd.rename(tmp, cwd, dest, io);
         cwd.deleteFile(io, tmp) catch {};
         return true;
     } else |_| {}
