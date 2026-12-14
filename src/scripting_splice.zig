@@ -1812,7 +1812,17 @@ pub fn stageNativeSources(
         for (nested_checkouts.items) |p| allocator.free(p);
         nested_checkouts.deinit(allocator);
     }
-    try collectNativeSources(allocator, io, src_dir, "", splice.extension, &rel_paths, &nested_checkouts, false);
+    var seen: std.ArrayList([:0]u8) = .empty;
+    defer {
+        for (seen.items) |p| allocator.free(p);
+        seen.deinit(allocator);
+    }
+    {
+        const root_real = try cwd.realPathFileAlloc(io, src_dir_path, allocator);
+        errdefer allocator.free(root_real);
+        try seen.append(allocator, root_real);
+    }
+    try collectNativeSources(allocator, io, src_dir, "", splice.extension, &rel_paths, &nested_checkouts, false, &seen);
 
     if (rel_paths.items.len == 0) {
         // The shared scripts/ dir with zero native sources is a normal
@@ -2035,9 +2045,11 @@ fn nestedCheckoutDiagnostic(
 /// pruned from `out` (#692) and their rel paths recorded in `nested`, so
 /// staging can refuse to link them in (#717) with the SAME probe. The
 /// checkout probe also covers what the source walk skips, because the link
-/// exposes it too (a `#[path]` reaches it): dot-dirs are descended
-/// (`in_hidden`: probed, their files never collected; `.git` itself is not
-/// walked) and a symlinked dir is probed (never followed further).
+/// exposes it too (a `#[path]` reaches it): dot dirs and symlinked dirs
+/// are descended with `probe_only` set (probed, their files never
+/// collected; `.git` itself is not walked). `seen` holds the real paths of
+/// the walked root and of every symlinked dir already followed: each is
+/// walked once, so a link cycle (`scripts/self -> .`) ends.
 fn collectNativeSources(
     allocator: std.mem.Allocator,
     io: std.Io,
@@ -2046,12 +2058,13 @@ fn collectNativeSources(
     extension: []const u8,
     out: *std.ArrayList([]const u8),
     nested: *std.ArrayList([]const u8),
-    in_hidden: bool,
+    probe_only: bool,
+    seen: *std.ArrayList([:0]u8),
 ) !void {
     var iter = dir.iterate();
     while (try iter.next(io)) |entry| {
         if (entry.name.len == 0 or std.mem.eql(u8, entry.name, ".git")) continue;
-        const hidden = in_hidden or entry.name[0] == '.';
+        const hidden = probe_only or entry.name[0] == '.';
         // #692: another branch's `.rs`/`.cs` sources must not join the
         // native module's source set. #717: recorded, because the live link
         // would expose them anyway (a symlinked dir too: `openDir` follows).
@@ -2066,6 +2079,29 @@ fn collectNativeSources(
             try nested.append(allocator, rel);
             continue;
         }
+        if (entry.kind == .sym_link) linked: {
+            // A symlinked DIR: the link exposes what is below it too.
+            var sub = dir.openDir(io, entry.name, .{ .iterate = true }) catch break :linked;
+            defer sub.close(io);
+            const real = dir.realPathFileAlloc(io, entry.name, allocator) catch continue;
+            var walked = false;
+            for (seen.items) |p| walked = walked or std.mem.eql(u8, p, real);
+            if (walked) {
+                allocator.free(real);
+                continue;
+            }
+            {
+                errdefer allocator.free(real);
+                try seen.append(allocator, real);
+            }
+            const sub_prefix = if (rel_prefix.len == 0)
+                try allocator.dupe(u8, entry.name)
+            else
+                try std.fs.path.join(allocator, &.{ rel_prefix, entry.name });
+            defer allocator.free(sub_prefix);
+            try collectNativeSources(allocator, io, sub, sub_prefix, extension, out, nested, true, seen);
+            continue;
+        }
         if (entry.kind == .directory) {
             var sub = dir.openDir(io, entry.name, .{ .iterate = true }) catch continue;
             defer sub.close(io);
@@ -2074,7 +2110,7 @@ fn collectNativeSources(
             else
                 try std.fs.path.join(allocator, &.{ rel_prefix, entry.name });
             defer allocator.free(sub_prefix);
-            try collectNativeSources(allocator, io, sub, sub_prefix, extension, out, nested, hidden);
+            try collectNativeSources(allocator, io, sub, sub_prefix, extension, out, nested, hidden, seen);
             continue;
         }
         if (hidden or !std.mem.endsWith(u8, entry.name, extension)) continue;
@@ -3369,6 +3405,43 @@ test "stageNativeSources: a LEGACY rust/ holding only a checkout names the check
         error.NativeScriptsNestedCheckout,
         stageNativeSources(allocator, fx.game_abs, fx.out_abs, rust_legacy_splice_fixture),
     );
+}
+
+test "stageNativeSources: a checkout BELOW a symlinked ordinary dir is refused too (#717)" {
+    // `scripts/linked -> ../../shared` is no checkout, but `shared/player`
+    // is: `#[path = "linked/player/mod.rs"]` reaches it through the link.
+    if (@import("builtin").target.os.tag == .windows) return error.SkipZigTest;
+    const allocator = testing.allocator;
+    var fx = try NativeStagingFixture.init(allocator, .{});
+    defer fx.deinit(allocator);
+
+    try writeTestFile(fx.tmp.dir, "game/scripts/mod.rs", "#[path = \"linked/player/mod.rs\"]\nmod player;\npub fn register() {}\n");
+    try writeTestFile(fx.tmp.dir, "shared/player/.git", "gitdir: /elsewhere/.git/worktrees/player\n");
+    try writeTestFile(fx.tmp.dir, "shared/player/mod.rs", "pub struct OtherRevision;\n");
+    try fx.tmp.dir.symLink(testing.io, "../../shared", "game/scripts/linked", .{ .is_directory = true });
+
+    try testing.expectError(
+        error.NativeScriptsNestedCheckout,
+        stageNativeSources(allocator, fx.game_abs, fx.out_abs, rust_splice_fixture),
+    );
+}
+
+test "stageNativeSources: symlink cycles under scripts/ end — each linked dir is walked once (#717)" {
+    // Following symlinked dirs for the checkout probe must terminate on a
+    // link back to the root and on a link back to a parent subdir.
+    if (@import("builtin").target.os.tag == .windows) return error.SkipZigTest;
+    const allocator = testing.allocator;
+    var fx = try NativeStagingFixture.init(allocator, .{});
+    defer fx.deinit(allocator);
+
+    try writeTestFile(fx.tmp.dir, "game/scripts/mod.rs", "mod ai;\npub fn register() {}\n");
+    try writeTestFile(fx.tmp.dir, "game/scripts/ai/mod.rs", "pub fn think() {}\n");
+    try fx.tmp.dir.symLink(testing.io, ".", "game/scripts/self", .{ .is_directory = true });
+    try fx.tmp.dir.symLink(testing.io, "..", "game/scripts/ai/up", .{ .is_directory = true });
+    try fx.tmp.dir.symLink(testing.io, "../ai", "game/scripts/ai/again", .{ .is_directory = true });
+
+    try stageNativeSources(allocator, fx.game_abs, fx.out_abs, rust_splice_fixture);
+    try fx.tmp.dir.access(testing.io, "out/deps/labelle-scripting/native/src/game/ai/mod.rs", .{});
 }
 
 test "stageNativeSources: an ordinary subdir (no .git) still LINKS — the refusal is checkout-only" {
