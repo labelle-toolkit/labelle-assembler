@@ -67,8 +67,9 @@ A key the game registers from code (the leading string literal of an
 `assets.register("<key>", ...)` or `register...FromMemory("<key>", ...)` call
 in `scripts/` or `components/`) counts as registered. A `catalog_keys` entry
 that names no field of the component fails `generate` too. A key computed at
-runtime (`.catalog = w.mask`) is not checked here; it still reports
-`AssetNotRegistered` at runtime.
+runtime (`.catalog = w.mask`, `"fog" ++ suffix`) is not checked here; it still
+reports `AssetNotRegistered` at runtime. String escapes are decoded, and a
+chain of literals (`"fog" ++ "_mask"`) is checked as its concatenation.
 
 A pack component's `catalog_keys` fields are checked wherever the component is
 used: in the game's prefabs and scenes under its namespaced key

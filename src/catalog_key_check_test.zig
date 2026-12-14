@@ -379,3 +379,84 @@ test "check: a pack outside the game dir; its registrations and misspelled opt-i
     try testing.expectEqualStrings("fx__WaterShader", findings[0].site.unknown_field.component);
     try testing.expectEqualStrings("maks", findings[0].key);
 }
+
+test "scanZigKeys: escapes decoded, ++ literal chains joined, larger expressions left to runtime (#807)" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const src =
+        \\const a = .{ .catalog = "fog" ++ "_mask" };
+        \\const b = .{ .catalog = "fog_ma\x78k", .x = 1 };
+        \\const c = .{ .catalog = "fog" ++ suffix };
+        \\const d = .{ .catalog = "fog_mask"[0..3] };
+        \\const e = .{ .catalog = "bad\q" };
+        \\try g.assets.register("run\x5ftime" ++ "_mask", .image, bytes);
+        \\try g.assets.register("partial" ++ name, .image, bytes);
+    ;
+    const keys = try ck.scanZigKeys(arena.allocator(), src);
+    try testing.expectEqual(@as(usize, 2), keys.catalog.len);
+    try testing.expectEqualStrings("fog_mask", keys.catalog[0].key);
+    try testing.expectEqual(@as(usize, 1), keys.catalog[0].line);
+    try testing.expectEqualStrings("fog_maxk", keys.catalog[1].key);
+    try testing.expectEqual(@as(usize, 2), keys.catalog[1].line);
+    try testing.expectEqual(@as(usize, 1), keys.registered.len);
+    try testing.expectEqualStrings("run_time_mask", keys.registered[0]);
+}
+
+test "parseKeyDecls: quoted field identifiers and escaped entries/defaults are decoded (#807)" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const src =
+        \\pub const Tex = struct {
+        \\    pub const catalog_keys = .{ "type", "ma\x73k" };
+        \\    @"type": []const u8 = "fog_ma\x73k",
+        \\    mask: []const u8 = "reservoir_mask",
+        \\};
+    ;
+    const decl = (try ck.parseKeyDecls(arena.allocator(), src, "Tex")).?;
+    try testing.expectEqual(@as(usize, 0), decl.unknown.len);
+    try testing.expectEqual(@as(usize, 2), decl.fields.len);
+    try testing.expectEqualStrings("type", decl.fields[0]);
+    try testing.expectEqualStrings("mask", decl.fields[1]);
+    try testing.expectEqual(@as(usize, 2), decl.defaults.len);
+    try testing.expectEqualStrings("type", decl.defaults[0].field);
+    try testing.expectEqualStrings("fog_mask", decl.defaults[0].key);
+}
+
+test "check: .bridge.zig and symlinks are not scanned; sidecar skip only under scripts/flows/ (#807)" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try writeTree(tmp.dir, &.{
+        .{ "components/.bridge.zig", "const t = .{ .catalog = \"bridge_MISSING\" };\n" },
+        .{ "outside/linked.zig", "const t = .{ .catalog = \"linked_MISSING\" };\n" },
+        // Not a flow sidecar: outside `scripts/flows/`, so checked.
+        .{ "scripts/playing/fx.zig", "const t = .{ .catalog = \"fx_MISSING\" };\n" },
+        .{ "scripts/playing/fx.flow.jsonc", "{}\n" },
+    });
+    const io = config.globalIo();
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const game_dir = try tmp.dir.realPathFileAlloc(io, ".", a);
+    const target = try std.fs.path.join(a, &.{ game_dir, "outside", "linked.zig" });
+    tmp.dir.symLink(io, target, "scripts/playing/linked.zig", .{}) catch return error.SkipZigTest;
+
+    const findings = try ck.check(a, game_dir, &test_resources, &.{});
+    try testing.expectEqual(@as(usize, 1), findings.len);
+    try testing.expectEqualStrings("scripts/playing/fx.zig", findings[0].file);
+    try testing.expectEqualStrings("fx_MISSING", findings[0].key);
+}
+
+test "check: a source over the read limit fails the check instead of passing (#807)" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = config.globalIo();
+    try tmp.dir.createDirPath(io, "scripts");
+    const big = try testing.allocator.alloc(u8, 16 * 1024 * 1024 + 1);
+    defer testing.allocator.free(big);
+    @memset(big, ' ');
+    try tmp.dir.writeFile(io, .{ .sub_path = "scripts/huge.zig", .data = big });
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const game_dir = try tmp.dir.realPathFileAlloc(io, ".", arena.allocator());
+    try testing.expectError(error.SourceTooLarge, ck.check(arena.allocator(), game_dir, &test_resources, &.{}));
+}
