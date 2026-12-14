@@ -1347,7 +1347,11 @@ pub fn loadPackScans(
         // ensureTotalCapacity above reserved pack_entries.len slots, so this
         // append cannot fail — no window where a scanned pack is owned but
         // outside the cleanup list's reach.
-        const scanned = try pack_scan.scanPack(allocator, pack_src_dir, target_dir, e.plugin.name);
+        // The pack's own atlas frames, so its prefabs are staged with their
+        // sprite refs already namespaced (#800). Empty without `.resources`.
+        const own_frames = try pack_resources.collectSourceFrames(allocator, e.manifest.resources, pack_src_dir);
+        defer pack_resources.freeFrames(allocator, own_frames);
+        const scanned = try pack_scan.scanPackWithFrames(allocator, pack_src_dir, target_dir, e.plugin.name, own_frames);
         pack_scans.appendAssumeCapacity(scanned);
     }
     return pack_scans;

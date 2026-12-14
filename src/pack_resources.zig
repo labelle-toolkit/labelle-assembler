@@ -30,6 +30,7 @@
 const std = @import("std");
 const config = @import("config.zig");
 const scanner = @import("scanner.zig");
+const write_if_changed = @import("write_if_changed.zig");
 const cache = @import("cache.zig");
 const scene_manifest = @import("scene_manifest.zig");
 const scene_name_lint = @import("scene_name_lint.zig");
@@ -232,22 +233,68 @@ pub fn processOnePack(
     const dst_base = try std.fs.path.join(allocator, &.{ target_dir, "packs", pack_name });
     defer allocator.free(dst_base);
 
-    // 1. Copy the pack's shipped `assets/` into the target (frame-key rewrite
-    //    below mutates the COPY, never the source pack tree).
-    if (entry.manifest.resources.len > 0) {
-        try scanner.copyDirRecursive(allocator, pack_src_dir, dst_base, "assets");
-    }
-
-    // 2. Collect the pack's OWN frame names (bare, e.g. "grass.png") from every
-    //    atlas it ships, and rewrite each copied atlas JSON's frame keys to the
-    //    namespaced `<pack>/grass.png` form.
+    // 1. Build each own atlas JSON shipped under `assets/` in its FINAL form,
+    //    straight from the SOURCE: frame keys namespaced to `<pack>/<frame>`.
+    //    The asset copy below leaves these files out and they are written
+    //    once, only when the staged bytes differ — copying the source and
+    //    rewriting the copy after would move their mtime on every generate
+    //    (#800). The source pack tree is never mutated.
     var own_frames: std.ArrayList([]const u8) = .empty;
     defer {
         for (own_frames.items) |f| allocator.free(f);
         own_frames.deinit(allocator);
     }
+    var staged: std.ArrayList(StagedAtlas) = .empty;
+    defer {
+        for (staged.items) |st| allocator.free(st.bytes);
+        staged.deinit(allocator);
+    }
+    var skip: std.ArrayList([]const u8) = .empty;
+    defer skip.deinit(allocator);
+    for (entry.manifest.resources) |res| {
+        const rel = sourceAtlasRel(res) orelse continue;
+        const src_bytes = (try readSourceAtlas(allocator, pack_src_dir, res.json)) orelse continue;
+        defer allocator.free(src_bytes);
+        const frames = try collectAtlasFramesFromBytes(allocator, src_bytes);
+        defer {
+            for (frames) |f| allocator.free(f);
+            allocator.free(frames);
+        }
+        for (frames) |f| {
+            const dup = try allocator.dupe(u8, f);
+            errdefer allocator.free(dup);
+            try own_frames.append(allocator, dup);
+        }
+        const final = try namespaceAtlasFrameKeys(allocator, src_bytes, pack_name, frames);
+        errdefer allocator.free(final);
+        // `skip` borrows; append it first so `final` is owned by exactly one
+        // of `errdefer` / `staged` at any failure point.
+        try skip.append(allocator, rel);
+        try staged.append(allocator, .{ .json = res.json, .bytes = final });
+    }
+
+    // 2. Copy the rest of the pack's shipped `assets/` into the target, then
+    //    write the staged atlases over it.
+    if (entry.manifest.resources.len > 0) {
+        try scanner.copyDirRecursiveSkip(allocator, pack_src_dir, dst_base, "assets", skip.items);
+    }
+    {
+        const io = config.globalIo();
+        const cwd = std.Io.Dir.cwd();
+        for (staged.items) |st| {
+            const json_path = try std.fs.path.join(allocator, &.{ dst_base, st.json });
+            defer allocator.free(json_path);
+            if (std.fs.path.dirname(json_path)) |parent| try cwd.createDirPath(io, parent);
+            _ = try write_if_changed.writeIfChanged(io, cwd, json_path, st.bytes);
+        }
+    }
+
+    // Any other atlas (outside `assets/`, or unreadable at the source) keeps
+    // the original path: collect the frames from the target copy, if one
+    // exists, and namespace it in place.
     for (entry.manifest.resources) |res| {
         if (res.kind() != .atlas) continue;
+        if (isStaged(staged.items, res.json)) continue;
         const json_path = try std.fs.path.join(allocator, &.{ dst_base, res.json });
         defer allocator.free(json_path);
         const frames = collectAtlasFrames(allocator, json_path) catch continue;
@@ -294,8 +341,85 @@ pub fn processOnePack(
         }
     }
 
-    // 4. Rewrite + validate each of the pack's OWN prefabs.
+    // 4. Validate each of the pack's OWN prefabs. `scanPack` already staged
+    //    them with the sprite refs namespaced (from `collectSourceFrames`), so
+    //    the rewrite here normally finds nothing left to change and writes
+    //    nothing; it still catches what that pass could not see (a `.json`
+    //    prefab, an atlas outside `assets/`).
     try processPackPrefabs(allocator, dst_base, pack_name, own_frames.items, dep_frames.items);
+}
+
+/// An own atlas JSON built in its final form from the pack source (#800).
+/// `json` borrows the resource's pack-relative path; `bytes` is owned.
+const StagedAtlas = struct {
+    json: []const u8,
+    bytes: []u8,
+};
+
+fn isStaged(staged: []const StagedAtlas, json: []const u8) bool {
+    for (staged) |st| if (std.mem.eql(u8, st.json, json)) return true;
+    return false;
+}
+
+/// The path of an atlas resource's JSON below the pack's `assets/` dir (what
+/// the asset copy walks), or null for a non-atlas resource or a JSON shipped
+/// elsewhere. Those keep the copy-then-namespace path.
+fn sourceAtlasRel(res: ResourceDef) ?[]const u8 {
+    if (res.kind() != .atlas) return null;
+    const prefix = "assets/";
+    if (!std.mem.startsWith(u8, res.json, prefix)) return null;
+    const rel = res.json[prefix.len..];
+    if (rel.len == 0) return null;
+    return rel;
+}
+
+/// Read a pack atlas JSON from the pack SOURCE. Null when it can't be read
+/// (missing, too large, …): the caller then falls back to the target copy,
+/// as before #800. Only allocation failure is an error.
+fn readSourceAtlas(allocator: std.mem.Allocator, pack_src_dir: []const u8, json: []const u8) !?[]u8 {
+    const io = config.globalIo();
+    const path = try std.fs.path.join(allocator, &.{ pack_src_dir, json });
+    defer allocator.free(path);
+    return std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(16 * 1024 * 1024)) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return null,
+    };
+}
+
+/// The pack's OWN bare frame names, read from the SOURCE of each atlas JSON it
+/// ships under `assets/` — exactly the frames `processOnePack` namespaces.
+/// `scanPack` uses them to stage the pack's prefabs with their `sprite_name`
+/// refs already namespaced, so the prefab is written once in its final form
+/// (#800). Caller owns the slice and each string.
+pub fn collectSourceFrames(
+    allocator: std.mem.Allocator,
+    resources: []const ResourceDef,
+    pack_src_dir: []const u8,
+) ![][]u8 {
+    var out: std.ArrayList([]u8) = .empty;
+    errdefer {
+        for (out.items) |f| allocator.free(f);
+        out.deinit(allocator);
+    }
+    for (resources) |res| {
+        if (sourceAtlasRel(res) == null) continue;
+        const bytes = (try readSourceAtlas(allocator, pack_src_dir, res.json)) orelse continue;
+        defer allocator.free(bytes);
+        const frames = try collectAtlasFramesFromBytes(allocator, bytes);
+        defer allocator.free(frames);
+        var moved: usize = 0;
+        errdefer for (frames[moved..]) |f| allocator.free(f);
+        for (frames) |f| {
+            try out.append(allocator, f);
+            moved += 1;
+        }
+    }
+    return out.toOwnedSlice(allocator);
+}
+
+pub fn freeFrames(allocator: std.mem.Allocator, frames: []const []u8) void {
+    for (frames) |f| allocator.free(f);
+    allocator.free(frames);
 }
 
 /// Rewrite (in place) every pack prefab's `sprite_name` refs that name one of
@@ -1155,6 +1279,76 @@ test "processOnePack: a met depends_on_resources validates the overlay (#300)" {
     try processOnePack(allocator, entry, &merged, src_path, target_path);
 }
 
+test "pack .resources: a second generate leaves the staged atlas + prefab untouched (#800)" {
+    const allocator = testing.allocator;
+    const tio = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    try writeTestFile(tmp.dir, "src/terrain/assets/tiles.json",
+        \\{ "frames": { "grass.png": { "frame": {} } }, "meta": { "image": "tiles.png" } }
+    );
+    try writeTestFile(tmp.dir, "src/terrain/assets/tiles.png", "PNGDATA");
+    try writeTestFile(tmp.dir, "src/terrain/prefabs/tile.jsonc",
+        \\{ "Sprite": { "sprite_name": "grass.png" } }
+    );
+    try tmp.dir.createDirPath(tio, "target");
+
+    const src_path = try tmp.dir.realPathFileAlloc(tio, "src/terrain", allocator);
+    defer allocator.free(src_path);
+    const target_path = try tmp.dir.realPathFileAlloc(tio, "target", allocator);
+    defer allocator.free(target_path);
+
+    const manifest = plugin_manifest.PackManifest{
+        .name = "terrain",
+        .manifest_version = 1,
+        .convention_dirs = .copy_and_scan,
+        .resources = &.{.{ .name = "tiles", .json = "assets/tiles.json", .texture = "assets/tiles.png" }},
+        .allocator = allocator,
+    };
+    const entry = PackEntry{ .plugin = .{ .name = "terrain" }, .manifest = manifest };
+
+    // The generate order: pack scan (stages the prefabs), then the asset pass.
+    const Run = struct {
+        fn go(e: PackEntry, src: []const u8, target: []const u8) !void {
+            const a = testing.allocator;
+            const frames = try collectSourceFrames(a, e.manifest.resources, src);
+            defer freeFrames(a, frames);
+            var scanned = try pack_scan.scanPackWithFrames(a, src, target, e.plugin.name, frames);
+            scanned.deinit(a);
+            try processOnePack(a, e, &.{}, src, target);
+        }
+    };
+    try Run.go(entry, src_path, target_path);
+
+    const staged = [_][]const u8{
+        "target/packs/terrain/assets/tiles.json",
+        "target/packs/terrain/assets/tiles.png",
+        "target/packs/terrain/prefabs/tile.jsonc",
+    };
+    const atlas = try tmp.dir.readFileAlloc(tio, staged[0], allocator, .limited(1 << 20));
+    defer allocator.free(atlas);
+    try testing.expect(std.mem.indexOf(u8, atlas, "\"terrain/grass.png\":") != null);
+    const prefab = try tmp.dir.readFileAlloc(tio, staged[2], allocator, .limited(1 << 20));
+    defer allocator.free(prefab);
+    try testing.expect(std.mem.indexOf(u8, prefab, "\"terrain/grass.png\"") != null);
+
+    // Pin every staged mtime to a known past value: a rewrite on the second
+    // run moves it to "now", even within the filesystem's mtime granularity.
+    const pinned: std.Io.Timestamp = .{ .nanoseconds = 1_600_000_000 * std.time.ns_per_s };
+    for (staged) |rel| try tmp.dir.setTimestamps(tio, rel, .{ .modify_timestamp = .{ .new = pinned } });
+
+    try Run.go(entry, src_path, target_path);
+
+    for (staged) |rel| {
+        const st = try tmp.dir.statFile(tio, rel, .{});
+        testing.expectEqual(pinned.nanoseconds, st.mtime.nanoseconds) catch |err| {
+            std.debug.print("rewritten on an unchanged generate: {s}\n", .{rel});
+            return err;
+        };
+    }
+}
+
 test "generated resource loader for a merged pack atlas compiles under AstGen" {
     const allocator = testing.allocator;
     const game = [_]ResourceDef{};
@@ -1231,6 +1425,7 @@ test "autoWireScenes: a scene using a pack prefab preloads its non-lazy atlas" {
 // ── test helpers ────────────────────────────────────────────────────
 
 const plugin_manifest = @import("plugin_manifest.zig");
+const pack_scan = @import("root/pack_scan.zig");
 const resource_loader = @import("codegen/blocks/resource_loader.zig");
 
 fn writeTestFile(dir: std.Io.Dir, rel: []const u8, body: []const u8) !void {
