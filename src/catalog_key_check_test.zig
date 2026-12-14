@@ -379,3 +379,24 @@ test "check: a pack outside the game dir; its registrations and misspelled opt-i
     try testing.expectEqualStrings("fx__WaterShader", findings[0].site.unknown_field.component);
     try testing.expectEqualStrings("maks", findings[0].key);
 }
+
+test "check: a pack component without opt-ins shadows the game's same-named one (#803)" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try writeTree(tmp.dir, &.{
+        // Only the GAME's WaterShader opts `mask` in.
+        .{ "components/water_shader.zig", fixture_component },
+        .{ "packs/water-fx/components/water_shader.zig", "pub const WaterShader = struct {\n    mask: []const u8 = \"\",\n};\n" },
+        // The pack prefab's bare name is the pack's own component, whose
+        // `mask` is a plain string.
+        .{ "packs/water-fx/prefabs/pool.jsonc", "{ \"WaterShader\": { \"mask\": \"not_a_catalog_key\" } }\n" },
+    });
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const game_dir = try tmp.dir.realPathFileAlloc(config.globalIo(), ".", a);
+    const pack_dir = try std.fs.path.join(a, &.{ game_dir, "packs", "water-fx" });
+    const packs = [_]ck.Pack{.{ .name = "water-fx", .dir = pack_dir }};
+
+    try testing.expectEqual(@as(usize, 0), (try ck.check(a, game_dir, &test_resources, &packs)).len);
+}
