@@ -424,12 +424,18 @@ pub const NATIVE_SPLICE_E2E = struct {
 
         var game_root = try staged.tmp.dir.openDir(io, "game", .{});
         defer game_root.close(io);
+        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        defer allocator.free(backend_repo);
+
+        // A first generate places the live link; the checkout appears AFTER,
+        // so the re-generate must also take that link away (deps staging
+        // restores the placeholder before the refusal).
+        try generate.generate(allocator, staged.config(backend_repo), staged.out_abs, staged.game_abs, .{ .is_tests_target = false });
+
         // A `git worktree add` target: `.git` is a FILE with a gitdir pointer.
         try writeFileIn(game_root, "scripts/parked/.git", "gitdir: /elsewhere/.git/worktrees/parked\n");
         try writeFileIn(game_root, "scripts/parked/mod.rs", "pub struct OtherRevision;\n");
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
-        defer allocator.free(backend_repo);
         try std.testing.expectError(
             error.NativeScriptsNestedCheckout,
             generate.generate(allocator, staged.config(backend_repo), staged.out_abs, staged.game_abs, .{ .is_tests_target = false }),
