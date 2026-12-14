@@ -102,8 +102,11 @@ pub fn writeChildHybridDiagnostic(
     );
 
     // Both valid shapes, led by the entry's own prefab when it has one.
+    // A prefab reference wraps in `overrides`: `components` there is a
+    // warned legacy synonym (RFC #560), so don't suggest it.
+    const wrap_key = if (prefab != null) "overrides" else conflict.wrapper;
     try writeShapeLead(w, prefab);
-    try w.print("\"{s}\": {{ \"{s}\": ..., ... }} }}   // wrapped\n", .{ conflict.wrapper, conflict.first_key });
+    try w.print("\"{s}\": {{ \"{s}\": ..., ... }} }}   // wrapped\n", .{ wrap_key, conflict.first_key });
     try writeShapeLead(w, prefab);
     try w.print("\"{s}\": ..., ... }}   // flat\n", .{conflict.first_key});
 }
@@ -180,6 +183,21 @@ test "writeChildHybridDiagnostic: overrides entry names path, prefab, key, and b
             "  Pick one shape:\n" ++
             "    { \"prefab\": \"hydroponics\", \"overrides\": { \"Position\": ..., ... } }   // wrapped\n" ++
             "    { \"prefab\": \"hydroponics\", \"Position\": ..., ... }   // flat\n",
+        got,
+    );
+}
+
+test "writeChildHybridDiagnostic: components on a prefab ref suggests overrides, not the legacy synonym" {
+    var out: [1024]u8 = undefined;
+    const got = try render(
+        \\{ "prefab": "enemy", "Sprite": {}, "components": { "Health": {} } }
+    , .{ .key = "children", .index = 0 }, &out);
+    try testing.expectEqualStrings(
+        "labelle-assembler: scene 'scenes/qa.jsonc', child entry children[0] (prefab 'enemy'):\n" ++
+            "  flat component keys [Sprite] conflict with the 'components:' wrapper on the same entry (RFC #596 axis 2).\n" ++
+            "  Pick one shape:\n" ++
+            "    { \"prefab\": \"enemy\", \"overrides\": { \"Sprite\": ..., ... } }   // wrapped\n" ++
+            "    { \"prefab\": \"enemy\", \"Sprite\": ..., ... }   // flat\n",
         got,
     );
 }
