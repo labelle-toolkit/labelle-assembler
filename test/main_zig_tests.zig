@@ -889,8 +889,8 @@ pub const PLUGIN_CONTROLLERS = struct {
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "pub fn deinit(game: anytype) void") != null);
 
         // deinit is arity-dispatched (labelle-assembler#593): module-singleton
-        // controllers declare `deinit()` (e.g. labelle-scripting's process-wide
-        // VM), stateful ones keep `deinit(game)` — both must compile.
+        // controllers declare `deinit()` (e.g. a process-wide runtime),
+        // stateful ones keep `deinit(game)` — both must compile.
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "if (comptime @typeInfo(@TypeOf(C.deinit)).@\"fn\".param_types.len == 0) C.deinit() else C.deinit(game);") != null);
     }
 

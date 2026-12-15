@@ -13,7 +13,6 @@ const zon_owned = @import("../zon_owned.zig");
 const config = @import("../config.zig");
 const cache = @import("../cache.zig");
 const common = @import("common.zig");
-const language_policy = @import("../language_policy.zig");
 const plugin_params = @import("../plugin_params.zig");
 const plugin_build_options = @import("../plugin_build_options.zig");
 
@@ -57,131 +56,6 @@ pub const ConventionDir = struct {
     mode: ConventionDirMode,
 };
 
-/// How a language's game sources reach the built binary
-/// (RFC-LANGUAGE-PLUGINS rev 17 §7). `.embedded` = an in-process VM
-/// (`@embedFile` + registerScript: lua, ruby, typescript); `.native` =
-/// compiled and linked (rust, crystal). The declare phase reads it only
-/// for messaging — the declare MECHANISM is the same for both (see
-/// `DeclareCapability`).
-pub const LanguageKind = enum { embedded, native };
-
-/// A language's declare-tool capability (RFC-LANGUAGE-PLUGINS rev 17 §7).
-/// IDENTICAL shape for embedded and native languages — no per-mechanism
-/// discriminant: the assembler builds `tool` via `zig build <tool>` in the
-/// plugin package, runs it passing the declaration files + a persistent
-/// per-project cache dir, and reads schema JSON from stdout. What the tool
-/// does with the cache dir is opaque (an embedded VM ignores it; a native
-/// probe uses it as a cargo target-dir). `dir` is the tool's source
-/// directory — its presence in the resolved pin gates the capability
-/// (older pins without it skip gracefully). `events` is the self-describing
-/// capability that replaces the assembler's `events_min_pin` table: present
-/// and true ⇒ the tool records `events/*` declarations.
-pub const DeclareCapability = struct {
-    tool: []const u8,
-    dir: []const u8,
-    events: bool = false,
-};
-
-/// One `(os, arch)` platform pin inside a `.transpile` capability
-/// (RFC-LANGUAGE-PLUGINS rev 18 §7). `os`/`arch` are the host tuple the
-/// assembler matches against (spellings: os ∈ {macos, linux, windows};
-/// arch ∈ {aarch64, x86_64} — the zig `@tagName` forms). `platform` is the
-/// registry package suffix filled into the `.fetch_url` `{platform}`
-/// placeholder (e.g. `darwin-arm64`). `binary` is the in-tarball path to
-/// the tool executable (`lib/tsc`, `lib/tsc.exe`), package-wrapper stripped.
-/// `sha512` is the tarball's digest as RAW base64 (npm `dist.integrity`
-/// with its `sha512-` SRI prefix stripped). It is `?` in the SCHEMA only so
-/// a hash-less pin PARSES and the assembler can refuse it with a pointed
-/// generate error ("agnosticism with integrity", rev 18) rather than an
-/// opaque ZON "missing field" — a real pin MUST carry it.
-pub const TranspilePlatform = struct {
-    os: []const u8,
-    arch: []const u8,
-    platform: []const u8,
-    binary: []const u8,
-    sha512: ?[]const u8 = null,
-};
-
-/// A language's transpile-toolchain FETCH PIN (RFC-LANGUAGE-PLUGINS rev 18
-/// §7 "Transpile fetch-pin contract"). The one non-agnostic table the
-/// assembler used to hardcode (`scripting_transpile.zig`'s `TSC_VERSION` /
-/// `TSC_PLATFORMS`), relocated to the manifest of the package that owns the
-/// toolchain. `emits` is the transpiled extension (`js`); `toolchain` names
-/// the tool identity (the assembler's shared-cache segment); `version` is
-/// the exact published pin; `fetch_url` is a template with `{platform}` /
-/// `{version}` placeholders; `platforms` is one pin per host `(os, arch)`.
-/// The assembler consumes this GENERICALLY: select the host row, REFUSE a
-/// hash-less pin, fetch → verify-sha512 → safe-extract → run. It never
-/// learns anything tsc-specific beyond "a toolchain fetched-and-verified
-/// per its rows". The tsconfig codegen, the `.ts`↔`.js` collision gate and
-/// the `<binary> -p` invocation are NOT described here — they stay
-/// assembler-owned codegen (the RFC's "honest boundary" residue).
-pub const TranspileCapability = struct {
-    emits: []const u8,
-    toolchain: []const u8,
-    version: []const u8,
-    fetch_url: []const u8,
-    platforms: []const TranspilePlatform = &.{},
-};
-
-/// One row of the manifest `.languages` capability table
-/// (RFC-LANGUAGE-PLUGINS rev 17 §7). Everything the assembler knows per
-/// language: name, source extensions, embed `kind`, the native crate's
-/// module root (native only), a `declare` capability (when the language
-/// supports declared components/events), and a `transpile` capability (rev
-/// 18 — when the language's sources are transpiled at generate). The
-/// assembler reads these GENERICALLY (it never learns "rust"/"cargo"/"tsc");
-/// a language that omits a capability simply has no such phase. Unknown row
-/// keys are tolerated by the manifest-wide `ignore_unknown_fields` parse, so
-/// a new capability never breaks a bystander assembler.
-pub const LanguageRow = struct {
-    name: []const u8,
-    extensions: []const []const u8 = &.{},
-    kind: LanguageKind,
-    /// The filename the author places at the script dir root that becomes
-    /// the native crate's module root (`mod.rs`, `game.cr`). NATIVE rows
-    /// only — its absence at generate is a pointed error naming the
-    /// convention. Null for embedded languages (`.embedded` never stages a
-    /// crate).
-    module_root: ?[]const u8 = null,
-    /// The PLUGIN-crate-relative directory the assembler links the game's
-    /// script sources OVER, replacing the plugin's shipped placeholder
-    /// module (rust `native/src/game`, crystal `native-crystal/src/game`) —
-    /// RFC-LANGUAGE-PLUGINS rev 19 §7 "Native wiring contract" (B1). NATIVE
-    /// rows only; it is genuinely the *plugin's* crate layout (differs per
-    /// language/plugin), so the assembler must be told it rather than
-    /// hardcode a convention. A `.native` row DECLARING `.stage_subdir` is
-    /// the pinned manifest's claim to ship that crate — a missing crate is
-    /// then a packaging error naming the pin (B2), no version compare. Null
-    /// for embedded languages.
-    stage_subdir: ?[]const u8 = null,
-    declare: ?DeclareCapability = null,
-    transpile: ?TranspileCapability = null,
-    /// RUNTIME-OUTPUT capability (labelle-assembler#619, migrated from
-    /// #644's `language == "csharp"` decision): true when this language's
-    /// link-less `.language_builds` outputs ARE the runtime payload — a
-    /// host LOADS them at runtime (the CoreCLR/hostfxr contract), nothing is
-    /// linked. When set (and the plugin is the scripting plugin, and every
-    /// step is link-less), the generated build.zig stages the publish
-    /// `{cache}` beside the installed exe and points the run step's
-    /// assembly-dir env at it (`scripting_csharp.stagesRuntimeOutputs` +
-    /// `build_zig.zig`). A future runtime-loaded language declares this in
-    /// its row — zero assembler changes. Frozen fallback: csharp
-    /// (`scripting_csharp.frozenRuntimeOutput`), for the shipped csharp
-    /// manifest that predates this capability. Default false → byte-identical.
-    runtime_output: bool = false,
-    /// TOOLCHAIN-PROBE opt-in (labelle-assembler#619, migrated from #644's
-    /// csharp-scoped `ensureStepToolsOnPath` call): true when the assembler
-    /// should PATH-probe this language's selected `.language_builds` argv[0]s
-    /// at generate and fail pointedly on a missing tool (a `dotnet`/SDK
-    /// absence surfaces here, not as an opaque child-spawn error mid-`zig
-    /// build`). Opt-IN because rust/crystal steps predate the probe and the
-    /// cross-generate `.os` seam can legitimately select a host-absent tool.
-    /// Frozen fallback: csharp (`scripting_csharp.frozenProbeTools`). Default
-    /// false → byte-identical (no probe).
-    probe_tools: bool = false,
-};
-
 /// Parsed and validated `plugin.labelle` manifest.
 ///
 /// Ownership: every string field (`name`, each `ConventionDir.name`
@@ -219,16 +93,6 @@ pub const PluginManifest = struct {
     /// resource list. Empty/absent = self-contained.
     depends_on_resources: []const []const u8 = &.{},
 
-    /// Script language this plugin's shipped scripts are written in
-    /// (RFC-LANGUAGE-PLUGINS revs 8–9, assembler#584) — symmetric with
-    /// `depends_on_resources`. Validated at load against
-    /// `language_policy.SUPPORTED_LANGUAGES`, and at attach against the
-    /// project's declared `.params.language` (a Lua-scripted plugin fails
-    /// loudly in a Rust project, naming both sides). Absent = the plugin
-    /// ships no language scripts (every plugin before this ticket) →
-    /// byte-identical.
-    requires_language: ?[]const u8 = null,
-
     /// Schema of the params this plugin accepts on its project.labelle
     /// `.plugins` entry (`.params = .{ … }`) — labelle-assembler#591.
     /// Declared under the `.params_schema` manifest key (NOT `.params`: on
@@ -239,8 +103,7 @@ pub const PluginManifest = struct {
     /// a schema entry hard-fail even though the manifest-wide parse ignores
     /// unknown fields, so a typo'd `.requird` can't silently relax a
     /// contract. Empty = the plugin takes no schema-declared params (every
-    /// plugin before #591; the native `language` fast path still applies) →
-    /// byte-identical output.
+    /// plugin before #591) → byte-identical output.
     params_schema: []const plugin_params.ParamSchema = &.{},
 
     /// SPDX-style license identifier for a shipped/sold plugin (Asset-Plugins
@@ -250,15 +113,6 @@ pub const PluginManifest = struct {
     /// Author/vendor of the plugin (Asset-Plugins RFC Phase 2). Surfaced by
     /// `labelle plugins`. Optional.
     author: ?[]const u8 = null,
-
-    /// Per-language capability rows (RFC-LANGUAGE-PLUGINS rev 17 §7,
-    /// labelle-engine#619/#774). The assembler reads these generically for
-    /// the declare phase: a row with a `.declare` capability names the tool
-    /// to build + run over the language's declaration files. Empty/absent =
-    /// the plugin declares no `.languages` (every plugin before rev 17, and
-    /// languages still on the assembler's hardcoded runner table) →
-    /// byte-identical output.
-    languages: []const LanguageRow = &.{},
 
     /// Foreign plugin/engine events this plugin CONSUMES from inside its own
     /// module source (labelle-assembler#633) — e.g.
@@ -293,15 +147,6 @@ pub const PluginManifest = struct {
     /// the right allocator to deinit.
     allocator: std.mem.Allocator,
 
-    /// The `.languages` row for `language`, or null. The declare phase reads
-    /// `row.declare` to drive the generic invocation contract.
-    pub fn languageRow(self: *const PluginManifest, language: []const u8) ?LanguageRow {
-        for (self.languages) |row| {
-            if (std.mem.eql(u8, row.name, language)) return row;
-        }
-        return null;
-    }
-
     pub fn deinit(self: *PluginManifest) void {
         // Free every heap-allocated field individually.
         // zon_owned.free walks slices and structs recursively,
@@ -313,10 +158,8 @@ pub const PluginManifest = struct {
         zon_owned.free(self.allocator, self.resources);
         zon_owned.free(self.allocator, self.packs);
         zon_owned.free(self.allocator, self.depends_on_resources);
-        zon_owned.free(self.allocator, self.requires_language);
         zon_owned.free(self.allocator, self.license);
         zon_owned.free(self.allocator, self.author);
-        zon_owned.free(self.allocator, self.languages);
         zon_owned.free(self.allocator, self.consumes_events);
         zon_owned.free(self.allocator, self.build_options);
         // Not parser-allocated (the strict schema walk owns its copies) but
@@ -337,8 +180,9 @@ pub const PluginManifest = struct {
 //   error.PluginManifestUnsafeDirName      — convention_dir name is not a safe relative segment
 //   error.PluginManifestMissingExtension   — copy_and_scan entry omitted its required extension
 //   error.PluginManifestUnknownVersion     — manifest_version is < 1 or > what we support
-//   error.PluginManifestUnknownLanguage    — requires_language names a language outside
-//                                             language_policy.SUPPORTED_LANGUAGES (#584)
+//   error.ScriptingRemoved                 — the manifest declares `requires_language` or
+//                                             `.languages` rows: script-language support
+//                                             (labelle-scripting) was removed (#915)
 //   error.PluginManifestUnknownBuildOption — a `.build_options` entry names an
 //                                             option the assembler does not supply (#776)
 //   error.PluginManifestInvalidParamsSchema — a `.params_schema` entry breaks the shape
@@ -518,55 +362,18 @@ pub fn loadFromDir(
         }
     }
 
-    // ── Validate `requires_language` shape (#584, opened by #619) ──
-    // Load-time validation is SHAPE-only now (a plain lowercase
-    // identifier): the vocabulary is no longer closed — a language may be
-    // declared by a `.languages` capability row in the scripting plugin's
-    // manifest (RFC-LANGUAGE-PLUGINS §7), which THIS manifest cannot see.
-    // The real vocabulary + MATCH checks run in the generate-time policy
-    // gate (`language_policy.checkRequiresLanguage`, against frozen ∪ rows).
-    if (parsed.requires_language) |req| {
-        if (!language_policy.isLanguageIdentifier(req)) {
-            std.debug.print(
-                "labelle: plugin '{s}' declares requires_language \"{s}\"\n  which is not a plain lowercase language identifier ([a-z][a-z0-9_]*)\n  at {s}\n",
-                .{ expected_name, req, manifest_path },
-            );
-            return error.PluginManifestUnknownLanguage;
-        }
-    }
-
-    // ── Validate `.languages` capability rows (#619) ──
-    // Structural floor every row must meet, checked at LOAD with the plugin
-    // named (not a downstream compile/silent-elision failure — codex #643
-    // P2). This is NOT the forward-compat "only the selected row validates
-    // strictly" rule: that governs unknown capability KEYS (handled by the
-    // manifest-wide `ignore_unknown_fields`); `.name` safety and a non-empty
-    // `.extensions` are REQUIRED fields of the row shape itself.
-    //   1. `.name` — a valid enum-literal language identifier: the generated
-    //      build.zig emits `.language = .<name>`, so a Zig keyword (`error`)
-    //      or a non-`[a-z][a-z0-9_]*` name would render invalid code.
-    //   2. `.extensions` — non-empty: the shared-dir + plugin-event
-    //      consumption scans find a language's sources BY EXTENSION, so an
-    //      extensionless row would silently elide every source it declares.
-    for (parsed.languages) |row| {
-        if (!language_policy.isLanguageIdentifier(row.name)) {
-            std.debug.print(
-                "labelle: plugin '{s}' declares a `.languages` row named \"{s}\"\n" ++
-                    "  which is not a valid language identifier ([a-z][a-z0-9_]*, and not a Zig keyword)\n" ++
-                    "  — it would emit an invalid `.language = .{s}` in the generated build.\n  at {s}\n",
-                .{ expected_name, row.name, row.name, manifest_path },
-            );
-            return error.PluginManifestInvalidLanguageRow;
-        }
-        if (row.extensions.len == 0) {
-            std.debug.print(
-                "labelle: plugin '{s}' declares a `.languages` row for \"{s}\" with no `.extensions`\n" ++
-                    "  — the assembler finds a language's sources by extension, so an extensionless\n" ++
-                    "  row would silently ignore every file it declares. Add at least one, e.g. .extensions = .{{ \".{s}\" }}.\n  at {s}\n",
-                .{ expected_name, row.name, row.name, manifest_path },
-            );
-            return error.PluginManifestInvalidLanguageRow;
-        }
+    // ── Script-language declarations (labelle-assembler#915) ──
+    // `requires_language` and `.languages` rows belonged to the removed
+    // labelle-scripting support. The manifest-wide `ignore_unknown_fields`
+    // would otherwise drop them without a word and load a plugin whose
+    // scripts nothing runs, so name the removal instead.
+    if (parsed.requires_language != null or parsed.languages.len != 0) {
+        std.debug.print(
+            "labelle: plugin '{s}' declares {s}, but script-language support (labelle-scripting) was removed from labelle (labelle-assembler#915)\n" ++
+                "  use a release of the plugin without script-language scripts, or remove the plugin\n  at {s}\n",
+            .{ expected_name, if (parsed.requires_language != null) "`requires_language`" else "`.languages` rows", manifest_path },
+        );
+        return error.ScriptingRemoved;
     }
 
     // ── Validate `.build_options` (#776) ──
@@ -603,11 +410,9 @@ pub fn loadFromDir(
         .resources = parsed.resources,
         .packs = parsed.packs,
         .depends_on_resources = parsed.depends_on_resources,
-        .requires_language = parsed.requires_language,
         .params_schema = params_schema,
         .license = parsed.license,
         .author = parsed.author,
-        .languages = parsed.languages,
         .consumes_events = parsed.consumes_events,
         .build_options = parsed.build_options,
         .allocator = allocator,
@@ -629,13 +434,12 @@ const ZonManifest = struct {
     depends_on_resources: []const []const u8 = &.{},
     license: ?[]const u8 = null,
     author: ?[]const u8 = null,
-    // Language plugins P1 (#584). Optional/additive — absent parses to the
-    // byte-identical null default.
+    // Removed script-language declarations (labelle-assembler#915): parsed
+    // only so the load can reject them by name. `.languages` rows parse into
+    // empty structs (their keys ride `ignore_unknown_fields`); only their
+    // presence matters.
     requires_language: ?[]const u8 = null,
-    // Language plugins rev 17 (#619/#774). Optional/additive — absent parses
-    // to the byte-identical empty default. Unknown row keys (a future
-    // `.transpile`) ride the manifest-wide `ignore_unknown_fields`.
-    languages: []const LanguageRow = &.{},
+    languages: []const struct {} = &.{},
     // Declared plugin-to-plugin event consumption (#633). Optional/additive —
     // absent parses to the byte-identical empty default.
     consumes_events: []const []const u8 = &.{},
@@ -716,178 +520,6 @@ test "ZonManifest: parses manifest with no convention_dirs" {
 
     try testing.expectEqualStrings("marker_only", parsed.name);
     try testing.expectEqual(@as(usize, 0), parsed.convention_dirs.len);
-}
-
-test "ZonManifest: parses a .languages row with runtime_output + probe_tools capabilities (#619, migrated from #644 csharp)" {
-    // A native row that DECLARES the runtime-output-staging + toolchain-probe
-    // capabilities — the row-driven replacement for #644's `language ==
-    // "csharp"` decisions. A future runtime-loaded language ships exactly
-    // this shape and stages with zero assembler changes.
-    const src =
-        \\.{
-        \\    .name = "scripting",
-        \\    .manifest_version = 1,
-        \\    .languages = .{
-        \\        .{ .name = "csharp", .extensions = .{".cs"}, .kind = .native,
-        \\           .module_root = "Game.cs", .stage_subdir = "native-csharp/src/game",
-        \\           .runtime_output = true, .probe_tools = true },
-        \\    },
-        \\}
-    ;
-    const src_z = try testing.allocator.dupeSentinel(u8, src, 0);
-    defer testing.allocator.free(src_z);
-
-    const parsed = try zon_owned.fromSliceAlloc(ZonManifest, testing.allocator, src_z, null, .{});
-    defer zon_owned.free(testing.allocator, parsed);
-
-    const row = parsed.languages[0];
-    try testing.expect(row.runtime_output);
-    try testing.expect(row.probe_tools);
-    // Absence defaults to false (byte-identical for every row-less language).
-    try testing.expectEqual(LanguageKind.native, row.kind);
-}
-
-test "ZonManifest: a .languages row omitting runtime_output/probe_tools defaults them false (#619)" {
-    const src =
-        \\.{
-        \\    .name = "scripting",
-        \\    .manifest_version = 1,
-        \\    .languages = .{
-        \\        .{ .name = "lua", .extensions = .{".lua"}, .kind = .embedded },
-        \\    },
-        \\}
-    ;
-    const src_z = try testing.allocator.dupeSentinel(u8, src, 0);
-    defer testing.allocator.free(src_z);
-
-    const parsed = try zon_owned.fromSliceAlloc(ZonManifest, testing.allocator, src_z, null, .{});
-    defer zon_owned.free(testing.allocator, parsed);
-
-    try testing.expect(!parsed.languages[0].runtime_output);
-    try testing.expect(!parsed.languages[0].probe_tools);
-}
-
-test "ZonManifest: parses a .languages row with a declare capability (rev 17)" {
-    const src =
-        \\.{
-        \\    .name = "scripting",
-        \\    .manifest_version = 1,
-        \\    .languages = .{
-        \\        .{ .name = "rust", .extensions = .{".rs"}, .kind = .native,
-        \\           .module_root = "mod.rs", .stage_subdir = "native/src/game",
-        \\           .declare = .{ .tool = "labelle-declare-rs", .dir = "tools/declare-rs", .events = true } },
-        \\    },
-        \\}
-    ;
-    const src_z = try testing.allocator.dupeSentinel(u8, src, 0);
-    defer testing.allocator.free(src_z);
-
-    const parsed = try zon_owned.fromSliceAlloc(ZonManifest, testing.allocator, src_z, null, .{});
-    defer zon_owned.free(testing.allocator, parsed);
-
-    try testing.expectEqual(@as(usize, 1), parsed.languages.len);
-    const row = parsed.languages[0];
-    try testing.expectEqualStrings("rust", row.name);
-    try testing.expectEqual(LanguageKind.native, row.kind);
-    try testing.expectEqual(@as(usize, 1), row.extensions.len);
-    // A1 (rev 19): `.extensions` is authored dot-spelled.
-    try testing.expectEqualStrings(".rs", row.extensions[0]);
-    try testing.expectEqualStrings("mod.rs", row.module_root.?);
-    // B1 (rev 19): the native staging subdir rides the row.
-    try testing.expectEqualStrings("native/src/game", row.stage_subdir.?);
-    try testing.expect(row.declare != null);
-    try testing.expectEqualStrings("labelle-declare-rs", row.declare.?.tool);
-    try testing.expectEqualStrings("tools/declare-rs", row.declare.?.dir);
-    try testing.expect(row.declare.?.events);
-}
-
-test "ZonManifest: a .languages row tolerates unknown keys under ignore_unknown_fields (forward-compat)" {
-    // A future row key must not break a bystander assembler: the
-    // manifest-wide `ignore_unknown_fields` (loadFromDir's parse mode) must
-    // reach nested rows too. Uses a genuinely-unknown capability key (a
-    // stand-in for the NEXT one after `.transpile`) so the test keeps
-    // proving forward-compat even now that `.transpile` is a KNOWN field. A
-    // `.declare`-less row (an embedded language not yet on this table)
-    // parses to a null capability.
-    const src =
-        \\.{
-        \\    .name = "scripting",
-        \\    .manifest_version = 1,
-        \\    .languages = .{
-        \\        .{ .name = "typescript", .extensions = .{"ts"}, .kind = .embedded,
-        \\           .some_future_capability = .{ .foo = "bar" },
-        \\           .declare = .{ .tool = "labelle-declare-ts", .dir = "tools/declare-ts", .events = true } },
-        \\        .{ .name = "lua", .extensions = .{"lua"}, .kind = .embedded },
-        \\    },
-        \\}
-    ;
-    const src_z = try testing.allocator.dupeSentinel(u8, src, 0);
-    defer testing.allocator.free(src_z);
-
-    const parsed = try zon_owned.fromSliceAlloc(
-        ZonManifest,
-        testing.allocator,
-        src_z,
-        null,
-        .{ .ignore_unknown_fields = true },
-    );
-    defer zon_owned.free(testing.allocator, parsed);
-
-    try testing.expectEqual(@as(usize, 2), parsed.languages.len);
-    try testing.expectEqualStrings("labelle-declare-ts", parsed.languages[0].declare.?.tool);
-    // The `.declare`-less lua row → null capability, no events.
-    try testing.expect(parsed.languages[1].declare == null);
-    try testing.expect(parsed.languages[1].module_root == null);
-}
-
-test "ZonManifest: parses a typescript .transpile capability with per-platform pins (rev 18)" {
-    // The rev-18 transpile fetch-pin: a `.transpile` capability carrying the
-    // exact version, the fetch-url template, and one `.platforms` pin per
-    // host tuple (each with a mandatory `.sha512`). A `.declare`-less row —
-    // typescript declares nothing today — parses to a null declare
-    // capability beside a present transpile capability.
-    const src =
-        \\.{
-        \\    .name = "scripting",
-        \\    .manifest_version = 1,
-        \\    .languages = .{
-        \\        .{ .name = "typescript", .extensions = .{"ts"}, .kind = .embedded,
-        \\           .transpile = .{
-        \\               .emits = "js", .toolchain = "tsc", .version = "7.0.2",
-        \\               .fetch_url = "https://registry.npmjs.org/@typescript/typescript-{platform}/-/typescript-{platform}-{version}.tgz",
-        \\               .platforms = .{
-        \\                   .{ .os = "linux", .arch = "x86_64", .platform = "linux-x64", .binary = "lib/tsc", .sha512 = "AAAA==" },
-        \\                   .{ .os = "windows", .arch = "x86_64", .platform = "win32-x64", .binary = "lib/tsc.exe", .sha512 = "BBBB==" },
-        \\               },
-        \\           } },
-        \\    },
-        \\}
-    ;
-    const src_z = try testing.allocator.dupeSentinel(u8, src, 0);
-    defer testing.allocator.free(src_z);
-
-    const parsed = try zon_owned.fromSliceAlloc(
-        ZonManifest,
-        testing.allocator,
-        src_z,
-        null,
-        .{ .ignore_unknown_fields = true },
-    );
-    defer zon_owned.free(testing.allocator, parsed);
-
-    try testing.expectEqual(@as(usize, 1), parsed.languages.len);
-    const row = parsed.languages[0];
-    try testing.expectEqualStrings("typescript", row.name);
-    try testing.expect(row.declare == null);
-    const t = row.transpile orelse return error.TestExpectedTranspile;
-    try testing.expectEqualStrings("js", t.emits);
-    try testing.expectEqualStrings("tsc", t.toolchain);
-    try testing.expectEqualStrings("7.0.2", t.version);
-    try testing.expectEqual(@as(usize, 2), t.platforms.len);
-    try testing.expectEqualStrings("linux-x64", t.platforms[0].platform);
-    try testing.expectEqualStrings("lib/tsc", t.platforms[0].binary);
-    try testing.expectEqualStrings("AAAA==", t.platforms[0].sha512.?);
-    try testing.expectEqualStrings("lib/tsc.exe", t.platforms[1].binary);
 }
 
 test "ZonManifest: parses ship_from_plugin mode with extension" {
@@ -1383,7 +1015,6 @@ test "loadFromDir: Phase-2 fields absent → empty/null (byte-identity default)"
     try testing.expectEqual(@as(usize, 0), manifest.depends_on_resources.len);
     try testing.expect(manifest.license == null);
     try testing.expect(manifest.author == null);
-    try testing.expect(manifest.requires_language == null); // #584
     try testing.expectEqual(@as(usize, 0), manifest.consumes_events.len); // #633
 }
 
@@ -1417,139 +1048,30 @@ test "loadFromDir: parses .consumes_events (#633)" {
     try testing.expectEqualStrings("box2d__collision_begin", manifest.consumes_events[1]);
 }
 
-test "loadFromDir: a .languages row named after a Zig keyword is rejected at load (#619/#643 P2)" {
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-
-    // `error` is a valid `[a-z]+` shape but a Zig keyword — the generated
-    // `.language = .error` would be a syntax error, so reject at load with
-    // the plugin named, not as a downstream compile failure.
-    try writeManifestFile(tmp.dir,
-        \\.{
-        \\    .name = "scripting",
-        \\    .manifest_version = 1,
-        \\    .languages = .{
-        \\        .{ .name = "error", .extensions = .{".err"}, .kind = .embedded },
-        \\    },
-        \\}
-    );
-
-    const tmp_path = try tmp.dir.realPathFileAlloc(testing.io, ".", testing.allocator);
-    defer testing.allocator.free(tmp_path);
-
-    try testing.expectError(
-        error.PluginManifestInvalidLanguageRow,
-        loadFromDir(testing.allocator, tmp_path, "scripting"),
-    );
-}
-
-test "loadFromDir: a .languages row with no .extensions is rejected at load (#619/#643 P2)" {
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-
-    // An extensionless row would silently elide every source it declares
-    // (the scans find sources by extension) — reject at load with a pointed
-    // diagnostic.
-    try writeManifestFile(tmp.dir,
-        \\.{
-        \\    .name = "scripting",
-        \\    .manifest_version = 1,
-        \\    .languages = .{
-        \\        .{ .name = "ruby", .kind = .embedded },
-        \\    },
-        \\}
-    );
-
-    const tmp_path = try tmp.dir.realPathFileAlloc(testing.io, ".", testing.allocator);
-    defer testing.allocator.free(tmp_path);
-
-    try testing.expectError(
-        error.PluginManifestInvalidLanguageRow,
-        loadFromDir(testing.allocator, tmp_path, "scripting"),
-    );
-}
-
-test "loadFromDir: a well-formed .languages row (safe name + extensions) loads (#619)" {
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-
-    try writeManifestFile(tmp.dir,
-        \\.{
-        \\    .name = "scripting",
-        \\    .manifest_version = 1,
-        \\    .languages = .{
-        \\        .{ .name = "zephyr", .extensions = .{".zy"}, .kind = .embedded },
-        \\    },
-        \\}
-    );
-
-    const tmp_path = try tmp.dir.realPathFileAlloc(testing.io, ".", testing.allocator);
-    defer testing.allocator.free(tmp_path);
-
-    var manifest = (try loadFromDir(testing.allocator, tmp_path, "scripting")).?;
-    defer manifest.deinit();
-    try testing.expectEqual(@as(usize, 1), manifest.languages.len);
-    try testing.expectEqualStrings("zephyr", manifest.languages[0].name);
-    try testing.expectEqualStrings(".zy", manifest.languages[0].extensions[0]);
-}
-
-test "loadFromDir: parses requires_language (#584)" {
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-
-    // A plugin whose shipped scripts are Lua declares the requirement
-    // (symmetric with depends_on_resources); the attach-time match against
-    // the project's `.params.language` runs in the generate gate.
-    try writeManifestFile(tmp.dir,
+test "loadFromDir: `requires_language` or `.languages` rows fail with ScriptingRemoved (#915)" {
+    const manifests = [_][]const u8{
+        \\.{ .name = "lua_toolkit", .manifest_version = 1, .requires_language = "lua" }
+        ,
         \\.{
         \\    .name = "lua_toolkit",
         \\    .manifest_version = 1,
-        \\    .requires_language = "lua",
+        \\    .languages = .{
+        \\        .{ .name = "lua", .extensions = .{".lua"}, .kind = .embedded },
+        \\    },
         \\}
-    );
-
-    const tmp_path = try tmp.dir.realPathFileAlloc(testing.io, ".", testing.allocator);
-    defer testing.allocator.free(tmp_path);
-
-    var manifest = (try loadFromDir(testing.allocator, tmp_path, "lua_toolkit")).?;
-    defer manifest.deinit();
-
-    try testing.expectEqualStrings("lua", manifest.requires_language.?);
-}
-
-test "loadFromDir: rejects a shape-invalid requires_language; identifier-shaped unknowns load (#584, opened by #619)" {
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-
-    // Not a lowercase identifier → rejected at load with the manifest named.
-    try writeManifestFile(tmp.dir,
-        \\.{
-        \\    .name = "lua_toolkit",
-        \\    .manifest_version = 1,
-        \\    .requires_language = "Not-A-Language",
-        \\}
-    );
-
-    const tmp_path = try tmp.dir.realPathFileAlloc(testing.io, ".", testing.allocator);
-    defer testing.allocator.free(tmp_path);
-
-    const result = loadFromDir(testing.allocator, tmp_path, "lua_toolkit");
-    try testing.expectError(error.PluginManifestUnknownLanguage, result);
-
-    // "cobol" is identifier-shaped: the vocabulary is OPEN now (#619 — a
-    // language may be declared by a scripting-plugin `.languages` row this
-    // manifest cannot see), so it LOADS; the generate-time policy gate
-    // (`checkRequiresLanguage` against frozen ∪ rows) owns the rejection.
-    try writeManifestFile(tmp.dir,
-        \\.{
-        \\    .name = "lua_toolkit",
-        \\    .manifest_version = 1,
-        \\    .requires_language = "cobol",
-        \\}
-    );
-    var manifest = (try loadFromDir(testing.allocator, tmp_path, "lua_toolkit")).?;
-    defer manifest.deinit();
-    try testing.expectEqualStrings("cobol", manifest.requires_language.?);
+        ,
+    };
+    for (manifests) |src| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try writeManifestFile(tmp.dir, src);
+        const tmp_path = try tmp.dir.realPathFileAlloc(testing.io, ".", testing.allocator);
+        defer testing.allocator.free(tmp_path);
+        try testing.expectError(
+            error.ScriptingRemoved,
+            loadFromDir(testing.allocator, tmp_path, "lua_toolkit"),
+        );
+    }
 }
 
 test "loadFromDir: rejects a nested pack name that escapes the plugin dir (#576)" {

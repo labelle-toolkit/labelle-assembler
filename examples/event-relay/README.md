@@ -1,7 +1,7 @@
 # event-relay — the game event bus + hooks, in pure Zig
 
 Showcase game for [labelle-toolkit#607](https://github.com/labelle-toolkit/labelle-assembler/issues/607).
-The pure-Zig **event bus** cell: no scripting language, no plugin — just
+The pure-Zig **event bus** cell: no plugin — just
 the engine's game event bus and the assembler's game-root convention
 scans, wired end to end.
 
@@ -19,9 +19,7 @@ automatically:
   generated `GameHooks = MergeHooks(...)` tuple; its `pulse` method
   (named after the `GameEvents` variant) fires at `dispatchEvents`.
 
-It's the Zig twin of the cross-layer interop the scripting examples show
-from a script language (cf. labelle-scripting's `feed_watcher.zig`): the
-emit and the receive round-trip through `GameEvents`, not a mock.
+The emit and the receive round-trip through `GameEvents`, not a mock.
 
 ## Backend-selectable
 

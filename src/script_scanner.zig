@@ -674,15 +674,7 @@ pub fn extractSortOrder(filename: []const u8) ?u32 {
 
 /// Strip numeric prefix and .zig extension: "01_foo.zig" -> "foo", "bar.zig" -> "bar".
 pub fn stripPrefixAndExtension(filename: []const u8) []const u8 {
-    return stripPrefixAndExt(filename, ".zig");
-}
-
-/// `stripPrefixAndExtension` generalized over the extension — the ordering
-/// convention is shared with script-LANGUAGE files in `scripts/`
-/// (labelle-engine#237: `10_spawner.rb` registers as "spawner"), so the
-/// scripting splice strips through THIS function and the two scanners can
-/// never disagree on what a prefix is.
-pub fn stripPrefixAndExt(filename: []const u8, ext: []const u8) []const u8 {
+    const ext = ".zig";
     var start: usize = 0;
 
     // Strip numeric prefix + underscore

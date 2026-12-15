@@ -2,8 +2,7 @@
 const std = @import("std");
 const idents = @import("codegen/idents.zig");
 const scan = @import("codegen/scan.zig");
-const declare = @import("scripting_declare.zig");
-pub fn check(a: std.mem.Allocator, game: []const []const u8, packs: []const scan.PackScan, scripts: []const declare.DeclaredComponent) !void {
+pub fn check(a: std.mem.Allocator, game: []const []const u8, packs: []const scan.PackScan) !void {
     var seen: std.StringHashMap([]const u8) = .init(a);
     defer {
         var it = seen.iterator();
@@ -24,7 +23,6 @@ pub fn check(a: std.mem.Allocator, game: []const []const u8, packs: []const scan
         defer a.free(owner);
         try insert(a, &seen, key, owner);
     };
-    for (scripts) |c| try insert(a, &seen, c.name, "script declaration");
 }
 fn insert(a: std.mem.Allocator, map: *std.StringHashMap([]const u8), key: []const u8, owner: []const u8) !void {
     if (map.get(key)) |prior| {
@@ -60,11 +58,10 @@ pub const plugin_guard =
 ;
 test "component registration rejects folded names and built-in collision" {
     // Disable error logs for negative cases through the test runner's log hook.
-    try std.testing.expectError(error.DuplicateComponentRegistration, check(std.testing.allocator, &.{ "water_flow", "water/flow" }, &.{}, &.{}));
-    try std.testing.expectError(error.DuplicateComponentRegistration, check(std.testing.allocator, &.{"video_component"}, &.{}, &.{}));
-    try check(std.testing.allocator, &.{ "water", "fog", "lamp" }, &.{}, &.{});
+    try std.testing.expectError(error.DuplicateComponentRegistration, check(std.testing.allocator, &.{ "water_flow", "water/flow" }, &.{}));
+    try std.testing.expectError(error.DuplicateComponentRegistration, check(std.testing.allocator, &.{"video_component"}, &.{}));
+    try check(std.testing.allocator, &.{ "water", "fog", "lamp" }, &.{});
     const pack = scan.PackScan{ .name = "effects", .import_prefix = "packs/effects", .component_names = &.{"water"}, .event_names = &.{}, .prefab_names = &.{} };
-    try check(std.testing.allocator, &.{"water"}, &.{pack}, &.{});
-    try std.testing.expectError(error.DuplicateComponentRegistration, check(std.testing.allocator, &.{}, &.{ pack, pack }, &.{}));
-    try std.testing.expectError(error.DuplicateComponentRegistration, check(std.testing.allocator, &.{"water"}, &.{}, &.{.{ .name = "Water", .persist = .persistent, .fields = &.{} }}));
+    try check(std.testing.allocator, &.{"water"}, &.{pack});
+    try std.testing.expectError(error.DuplicateComponentRegistration, check(std.testing.allocator, &.{}, &.{ pack, pack }));
 }

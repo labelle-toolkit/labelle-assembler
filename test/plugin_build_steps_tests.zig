@@ -1,5 +1,5 @@
 //! Plugin build-integration hooks (labelle-assembler#586) — staged-project
-//! e2e over the REAL `generate`, extending the #585/#584 staging shape.
+//! e2e over the REAL `generate`.
 //!
 //! The unit halves (strict `.build` parse, path/placeholder/link/platform
 //! validation) live inline in `src/plugin_build_steps.zig`; the emission
@@ -70,7 +70,7 @@ fn backendFixtureRepoAbs(allocator: std.mem.Allocator) ![]const u8 {
     return allocator.print("local:{s}", .{abs});
 }
 
-/// A staged tmp game project (the #585 staging shape) with a
+/// A staged tmp game project with a
 /// `plugins/buildsteps/` local plugin carrying a native source, plus the
 /// engine template fixture the EXE target's main.zig emission needs.
 const StagedProject = struct {
@@ -97,7 +97,7 @@ const StagedProject = struct {
         );
         // The exe target emits main.zig from the engine template — stage
         // the unit-test fixture template as a `local:` engine package
-        // (same trick as the #585 sidecar test).
+        // (a `local:` engine package).
         try writeFileIn(game, "engine-fixture/codegen/main.zig.template", h.engine_template);
 
         const game_abs = try tmp.dir.realPathFileAlloc(io, "game", allocator);
@@ -137,9 +137,8 @@ const StagedProject = struct {
 fn acceptanceManifest(allocator: std.mem.Allocator) ![]const u8 {
     // The zig exe is an ABSOLUTE path, and on Windows that means
     // backslashes: `C:\Users\...` carries `\U`, which is not a valid Zig
-    // escape, so the manifest written below would not parse (#708). The
-    // rust/crystal/csharp splice suites already do this; this one was the
-    // missed call site (#699). Invisible on Linux and macOS, where the
+    // escape, so the manifest written below would not parse (#708). This
+    // was a missed call site (#699). Invisible on Linux and macOS, where the
     // path has no backslashes to trip over.
     const zig_exe = try generate.escapeZonString(allocator, test_options.zig_exe);
     defer allocator.free(zig_exe);

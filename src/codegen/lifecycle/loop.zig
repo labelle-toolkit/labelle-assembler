@@ -27,7 +27,6 @@ const apk_assets = @import("../blocks/apk_assets.zig");
 const resource_loader = @import("../blocks/resource_loader.zig");
 const tilemap_assets = @import("../blocks/tilemap_assets.zig");
 const post_fx_block = @import("../blocks/post_fx.zig");
-const scripting_splice = @import("../../scripting_splice.zig");
 const app_icon = @import("../../app_icon.zig");
 
 const ProjectConfig = config.ProjectConfig;
@@ -308,36 +307,6 @@ pub fn Mixin(comptime Self: type) type {
 
             try w.writeAll("    runner.setup(&g);\n");
 
-            // Embedded language scripts (labelle-assembler#593): register
-            // every collected script-dir source (`scripts/` — the #237
-            // convention; or the deprecated legacy dir on the grace
-            // fallback — the splice's `dir`) with the scripting plugin
-            // BEFORE `PluginControllers.setup` below boots the VM —
-            // registration is the plugin's boot seam (labelle-scripting
-            // `registerScript`). Entries carry the registered stem
-            // (ordering prefix stripped, Zig-scanner style) AND the
-            // TARGET-RELATIVE file, pre-ordered by the root.zig collection
-            // — `components/` declaration files FIRST (their view
-            // constants must exist when scripts load — #237 refinement),
-            // then the script dir's entries (numeric prefixes first) — so
-            // the emission is byte-stable.
-            // No-op for splice-less projects. EMBED family only
-            // (labelle-engine#741): a native-compiled splice links its
-            // scripts as a staticlib — no registerScript, no @embedFile.
-            // `scripts` is empty for natives anyway; the family gate keeps
-            // that invariant explicit here.
-            if (self.scripting) |s| {
-                if (s.family == .embed and s.scripts.len > 0) {
-                    try w.writeByte('\n');
-                    try w.print("    // Embedded {s} scripts (via @embedFile) — registered with the\n", .{s.language});
-                    try w.writeAll("    // scripting plugin before PluginControllers.setup boots the VM.\n");
-                    for (s.scripts) |script| {
-                        try w.print("    scripting.registerScript(\"{s}\", @embedFile(\"{s}\"));\n", .{ script.name, script.file });
-                    }
-                    try w.writeByte('\n');
-                }
-            }
-
             if (cfg.plugins.len > 0) {
                 try w.writeAll("    PluginSystems.setup(&g);\n");
                 try w.writeAll("    defer PluginSystems.deinit();\n");
@@ -348,20 +317,6 @@ pub fn Mixin(comptime Self: type) type {
                 // registered systems. `defer` mirrors PluginSystems.deinit ordering.
                 try w.writeAll("    try PluginControllers.setup(&g);\n");
                 try w.writeAll("    defer PluginControllers.deinit(&g);\n");
-            }
-
-            // Dev-mode script hot reload (labelle-assembler#637): register the
-            // SOURCE script dir with the plugin's disk watcher AFTER
-            // `PluginControllers.setup` booted the VM (the plugin's documented
-            // call site). Desktop only — there is no editable source tree next
-            // to a wasm/mobile binary. Self-gates on the embed family + the
-            // v0.12.0 capability probe, and the emitted block is comptime
-            // Debug-gated besides — see `emitHotReloadWatch`. The pump rides
-            // the already-spliced `scripting.Controller.tick` (labelle-
-            // scripting pumps internally when built with `-Dhot_reload=true`),
-            // so no tick-loop emission is needed here.
-            if (cfg.platform == .desktop) {
-                if (self.scripting) |s| try scripting_splice.emitHotReloadWatch(w, s);
             }
 
             // ── No Android immersive-mode call here (intentional) ────────────

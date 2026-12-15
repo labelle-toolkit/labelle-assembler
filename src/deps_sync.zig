@@ -14,8 +14,8 @@
 //!   * a dest entry with no source counterpart is removed (orphan sweep);
 //!   * build/VCS/output dirs (`skip_dirs`) are never staged from the source —
 //!     and never swept from the dest either: a tool run INSIDE the staged
-//!     package creates them there (the scripting declare step's `zig build`
-//!     fetches the package's url deps into its `zig-pkg/`), and sweeping them
+//!     package creates them there (a `zig build` there fetches the
+//!     package's url deps into its `zig-pkg/`), and sweeping them
 //!     would re-fetch on every generate. The old wipe-and-relink staging never
 //!     copied them, so no stale copy of one exists to clean up.
 //!
@@ -33,12 +33,9 @@
 //! one (or is missing), no dest file is trusted and every file is relinked
 //! once. That also covers a pin switch in general.
 //!
-//! A dest LINK (symlink / junction) where the source has a DIRECTORY — the
-//! overlay `scripting_splice.stageNativeSources` places over the plugin's
-//! placeholder crate dir — is unlinked (never followed or descended into) and
-//! the source dir mirrored back. That phase re-places its link right after
-//! whenever the game still has native sources; when it no longer does, the
-//! restored placeholder is exactly what the build needs.
+//! A dest LINK (symlink / junction) where the source has a DIRECTORY — e.g.
+//! a stale overlay left by an earlier generate — is unlinked (never followed
+//! or descended into) and the source dir mirrored back.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -583,9 +580,9 @@ test "syncTree: a package file named '<x>.labelle-link' survives staging '<x>' (
 }
 
 test "syncTree: a link overlay over a source dir is unlinked (never followed) and the dir restored" {
-    // `stageNativeSources` links the game's sources over the plugin's
-    // placeholder dir. When the game drops its native sources, the next sync
-    // must bring the placeholder back — and must not touch the link target.
+    // A stale link overlay sits over a dir the source package has. The next
+    // sync must bring the source dir back — and must not touch the link
+    // target.
     var fx = try Fixture.init();
     defer fx.deinit();
     _ = try fx.sync(.{});
@@ -633,8 +630,8 @@ test "syncTree: never stages zig-pkg/.labelle/.git/.zig-cache/zig-out, never swe
     for (skip_dirs) |d| try testing.expectError(error.FileNotFound, fx.stat(d));
     _ = try fx.stat("src/root.zig");
 
-    // A `zig build` run inside the staged package (the declare step) leaves
-    // its fetched deps behind; the next sync must keep them.
+    // A `zig build` run inside the staged package leaves its fetched deps
+    // behind; the next sync must keep them.
     const fetched = try std.fs.path.join(testing.allocator, &.{ fx.dest, "zig-pkg", "lua-5.4.8" });
     defer testing.allocator.free(fetched);
     try std.Io.Dir.cwd().createDirPath(testing.io, fetched);

@@ -25,7 +25,6 @@ const scanner = @import("../scanner.zig");
 const cache = @import("../cache.zig");
 const plugin_manifest = @import("../plugin_manifest.zig");
 const pack_validate = @import("../pack_validate.zig");
-const language_policy = @import("../language_policy.zig");
 const plugin_params = @import("../plugin_params.zig");
 const script_scanner = @import("../script_scanner.zig");
 const main_zig = @import("../main_zig.zig");
@@ -901,28 +900,6 @@ pub fn validatePackGraph(
     try pack_validate.checkPrefixCollisions(pack_names.items);
 }
 
-/// One-language-per-project policy gate (labelle-assembler#584,
-/// RFC-LANGUAGE-PLUGINS revs 8–9). Runs beside `validatePackGraph` — BEFORE
-/// the target dir is created — so a policy violation rejects the build
-/// cheaply without leaving stale output. Three layers, all fed from state
-/// `generate` already has:
-///
-///   1. `.params.language` rules over `cfg.plugins` — supported vocabulary,
-///      at most ONE declaring entry (`language_policy.resolveProjectLanguage`).
-///   2. `requires_language` matching — every attached plugin manifest
-///      (re-read via `loadOptional`, same per-phase pattern as
-///      `copyPluginConventionDirs`) and every pack manifest (already parsed
-///      into `pack_entries`, game-local AND plugin-bundled) must match the
-///      declared language.
-///   3. Script-dir scan — the game root and every pack SOURCE dir (resolved
-///      exactly as the asset copy does, via `PackEntry.resolveSrcDir`) are
-///      walked for language convention dirs; foreign-language files are a
-///      hard error listing the offenders, files with no scripting plugin get
-///      the attach hint, empty dirs warn only.
-///
-/// Parse + validate ONLY: nothing here writes, and a project with no
-/// `.params.language` and no language dirs passes through untouched
-/// (byte-identical generation).
 /// The decl the engine must export for `.hooks.trace` to generate a
 /// project that COMPILES (labelle-engine#858).
 const hook_trace_options_decl = "pub const HookTraceOptions";
@@ -984,80 +961,17 @@ pub fn requireEngineTracingSupport(
     return error.EngineTracingUnsupported;
 }
 
-pub fn validateLanguagePolicy(
-    allocator: std.mem.Allocator,
-    pack_entries: []const PackEntry,
-    plugins: []const config.PluginDep,
-    game_dir: []const u8,
-) !void {
-    const declared = try language_policy.resolveProjectLanguage(plugins);
-
-    // The project's OPEN language vocabulary (#619): the frozen built-ins ∪
-    // the DECLARING plugin's manifest `.languages` capability rows
-    // (RFC-LANGUAGE-PLUGINS §7 — a resolved pin's own manifest declares
-    // what it supports; a language the frozen tables never heard of is
-    // admitted by its row alone, with zero assembler changes). A declaring
-    // plugin without a manifest (or without rows) yields the EMPTY
-    // vocabulary — bit-identical to the pre-#619 closed-table behavior.
-    var vocab = language_policy.Vocabulary.EMPTY;
-    defer vocab.deinit();
-    if (declared) |d| {
-        for (plugins) |plugin| {
-            if (!std.mem.eql(u8, plugin.name, d.plugin_name)) continue;
-            var pmani = (try plugin_manifest.loadOptional(allocator, plugin, game_dir)) orelse break;
-            defer pmani.deinit();
-            const inputs = try allocator.alloc(language_policy.RowInput, pmani.languages.len);
-            defer allocator.free(inputs);
-            for (pmani.languages, inputs) |row, *in| {
-                in.* = .{ .name = row.name, .extensions = row.extensions };
-            }
-            vocab = try language_policy.Vocabulary.build(allocator, inputs);
-            break;
-        }
-        // The vocabulary gate: the declared language must be a frozen
-        // built-in or a manifest row (the check `resolveProjectLanguage`
-        // used to make against the closed table, re-homed here where the
-        // manifest is in hand).
-        try language_policy.validateDeclaredLanguage(d, &vocab);
-    }
-
-    // requires_language on every attached plugin manifest (decl-module
-    // plugins; a light pack ships no plugin.labelle so loadOptional is null
-    // for it — its manifest is covered by the pack loop below).
-    for (plugins) |plugin| {
-        var pmani = (try plugin_manifest.loadOptional(allocator, plugin, game_dir)) orelse continue;
-        defer pmani.deinit();
-        try language_policy.checkRequiresLanguage("plugin", plugin.name, pmani.requires_language, declared, &vocab);
-    }
-
-    // requires_language on every pack manifest — game-local packs AND packs
-    // bundled inside plugins (Phase-2 nested entries) ride the same list.
-    for (pack_entries) |e| {
-        try language_policy.checkRequiresLanguage("pack", e.manifest.name, e.manifest.requires_language, declared, &vocab);
-    }
-
-    // Script-dir scan: the game root, then every pack's SOURCE dir.
-    try language_policy.scanUnitLanguageDirs(allocator, game_dir, "project root", declared, &vocab);
-    for (pack_entries) |e| {
-        const pack_src_dir = try e.resolveSrcDir(allocator, game_dir);
-        defer allocator.free(pack_src_dir);
-        const label = try allocator.print("pack '{s}'", .{e.manifest.name});
-        defer allocator.free(label);
-        try language_policy.scanUnitLanguageDirs(allocator, pack_src_dir, label, declared, &vocab);
-    }
-}
-
 /// Schema-declared plugin params gate + resolution (labelle-assembler#591).
-/// Runs beside `validateLanguagePolicy` — BEFORE the target dir is created —
+/// Runs beside `validatePackGraph` — BEFORE the target dir is created —
 /// so an invalid `.params` rejects the build cheaply with no stale output.
 /// For each declared plugin:
 ///
 ///   1. Its manifest (re-read via `loadOptional`, the same per-phase pattern
-///      as the language gate) supplies the `.params_schema` — empty for a
+///      as `copyPluginConventionDirs`) supplies the `.params_schema` — empty for a
 ///      manifest-less or schema-less plugin.
-///   2. The entry's EFFECTIVE bag — the generic `params_bag` when the
-///      tolerant parse extracted one, else the typed `.params.language` fast
-///      path viewed as a one-entry bag — is validated + resolved against the
+///   2. The entry's bag — the generic `params_bag` the tolerant parse
+///      extracted (empty when the entry spells no `.params`) — is validated
+///      + resolved against the
 ///      schema (`plugin_params.validateAndResolve`): unknown param, wrong
 ///      type, out-of-vocabulary enum, missing required → actionable errors
 ///      naming plugin + param; schema defaults fill unset optionals.
@@ -1076,17 +990,7 @@ pub fn resolvePluginParams(
     errdefer plugin_params.freeResolvedList(allocator, &resolved);
 
     for (plugins) |plugin| {
-        // The effective bag: the generic bag wins (the parse path fills it
-        // for every `.params` literal, `language` included); a hand-built
-        // config carrying only the typed fast-path field is viewed as the
-        // equivalent one-entry bag so both spellings validate identically.
-        var language_view: [1]plugin_params.Param = undefined;
-        const bag: []const plugin_params.Param = if (plugin.params_bag) |b| b else blk: {
-            const typed = plugin.params orelse break :blk &.{};
-            const lang = typed.language orelse break :blk &.{};
-            language_view[0] = .{ .name = "language", .value = .{ .str = lang } };
-            break :blk &language_view;
-        };
+        const bag: []const plugin_params.Param = plugin.params_bag orelse &.{};
 
         var maybe_manifest = try plugin_manifest.loadOptional(allocator, plugin, game_dir);
         defer if (maybe_manifest) |*m| m.deinit();
@@ -1622,206 +1526,6 @@ test "Phase 2: a code-only plugin discovers nothing → byte-identical (#576)" {
 
     try testing.expectEqual(@as(usize, 0), pack_entries.items.len);
     try testing.expectEqual(@as(usize, 0), units.entries.items.len);
-}
-
-// ============================================================================
-// Tests — one-language-per-project policy gate (#584)
-// ============================================================================
-
-/// A `.plugins` entry for the scripting plugin:
-/// `.params = .{ .language = … }`, repo a staged EMPTY local dir
-/// (`<project>/plugins/scripting/`) so `loadOptional` resolves cleanly to
-/// "no plugin.labelle" without warnings or cache access.
-fn stageScriptingPlugin(tmp: *std.testing.TmpDir, lang: []const u8) !config.PluginDep {
-    try tmp.dir.createDirPath(testing.io, "plugins/scripting");
-    return .{ .name = "labelle-scripting", .repo = "local:plugins/scripting", .params = .{ .language = lang } };
-}
-
-test "validateLanguagePolicy: clean project (no .params.language, no language dirs) passes (#584)" {
-    const allocator = testing.allocator;
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-    const project_dir = try tmp.dir.realPathFileAlloc(testing.io, ".", allocator);
-    defer allocator.free(project_dir);
-
-    try validateLanguagePolicy(allocator, &.{}, &.{}, project_dir);
-}
-
-test "validateLanguagePolicy: a rust/ file in a lua project fails the generate gate (#584)" {
-    const allocator = testing.allocator;
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-
-    try writeTestFile(tmp.dir, "rust/native/collision.rs", "pub fn solve() {}\n");
-    const scripting = try stageScriptingPlugin(&tmp, "lua");
-    const project_dir = try tmp.dir.realPathFileAlloc(testing.io, ".", allocator);
-    defer allocator.free(project_dir);
-
-    try testing.expectError(
-        error.ScriptLanguageMismatch,
-        validateLanguagePolicy(allocator, &.{}, &.{scripting}, project_dir),
-    );
-}
-
-test "validateLanguagePolicy: language files with NO scripting plugin error with the attach hint (#584)" {
-    const allocator = testing.allocator;
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-
-    try writeTestFile(tmp.dir, "lua/player_ai.lua", "return {}\n");
-    const project_dir = try tmp.dir.realPathFileAlloc(testing.io, ".", allocator);
-    defer allocator.free(project_dir);
-
-    try testing.expectError(
-        error.MissingScriptingPlugin,
-        validateLanguagePolicy(allocator, &.{}, &.{}, project_dir),
-    );
-}
-
-test "validateLanguagePolicy: two plugins declaring .params.language error (#584)" {
-    const allocator = testing.allocator;
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-    const project_dir = try tmp.dir.realPathFileAlloc(testing.io, ".", allocator);
-    defer allocator.free(project_dir);
-
-    const plugins = [_]config.PluginDep{
-        .{ .name = "labelle-scripting", .repo = "local:plugins/a", .params = .{ .language = "lua" } },
-        .{ .name = "acme-scripting", .repo = "local:plugins/b", .params = .{ .language = "rust" } },
-    };
-    // Fails on the config alone — before any manifest/dir access, so the
-    // (nonexistent) repo dirs are never touched.
-    try testing.expectError(
-        error.MultipleLanguagePlugins,
-        validateLanguagePolicy(allocator, &.{}, &plugins, project_dir),
-    );
-}
-
-test "validateLanguagePolicy: pack requires_language mismatch errors naming the pack (#584)" {
-    const allocator = testing.allocator;
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-
-    // A Ruby-scripted pack attached to a Lua project (RFC rev 8's example).
-    try writeTestFile(tmp.dir, "packs/dungeon/pack.labelle",
-        \\.{
-        \\    .name = "dungeon",
-        \\    .manifest_version = 1,
-        \\    .requires_language = "ruby",
-        \\}
-    );
-    const scripting = try stageScriptingPlugin(&tmp, "lua");
-    const project_dir = try tmp.dir.realPathFileAlloc(testing.io, ".", allocator);
-    defer allocator.free(project_dir);
-
-    const plugins = [_]config.PluginDep{
-        scripting,
-        .{ .name = "dungeon", .repo = "@packs/dungeon" },
-    };
-    var pack_entries = try loadPackEntries(allocator, &plugins, project_dir);
-    defer {
-        for (pack_entries.items) |*e| e.deinit(allocator);
-        pack_entries.deinit(allocator);
-    }
-    try testing.expectEqual(@as(usize, 1), pack_entries.items.len);
-
-    try testing.expectError(
-        error.LanguageRequirementMismatch,
-        validateLanguagePolicy(allocator, pack_entries.items, &plugins, project_dir),
-    );
-}
-
-test "validateLanguagePolicy: pack requires_language match passes (#584)" {
-    const allocator = testing.allocator;
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-
-    try writeTestFile(tmp.dir, "packs/dungeon/pack.labelle",
-        \\.{
-        \\    .name = "dungeon",
-        \\    .manifest_version = 1,
-        \\    .requires_language = "lua",
-        \\}
-    );
-    // The pack's own lua/ scripts are the declared language — legal.
-    try writeTestFile(tmp.dir, "packs/dungeon/lua/room.lua", "return {}\n");
-    const scripting = try stageScriptingPlugin(&tmp, "lua");
-    const project_dir = try tmp.dir.realPathFileAlloc(testing.io, ".", allocator);
-    defer allocator.free(project_dir);
-
-    const plugins = [_]config.PluginDep{
-        scripting,
-        .{ .name = "dungeon", .repo = "@packs/dungeon" },
-    };
-    var pack_entries = try loadPackEntries(allocator, &plugins, project_dir);
-    defer {
-        for (pack_entries.items) |*e| e.deinit(allocator);
-        pack_entries.deinit(allocator);
-    }
-
-    try validateLanguagePolicy(allocator, pack_entries.items, &plugins, project_dir);
-}
-
-test "validateLanguagePolicy: a pack dir bundling a foreign-language script errors (#584)" {
-    const allocator = testing.allocator;
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-
-    // The pack declares NO requires_language but smuggles ruby/ scripts —
-    // the dir scan (the cross-check layer) still catches it.
-    try writeTestFile(tmp.dir, "packs/dungeon/pack.labelle",
-        \\.{
-        \\    .name = "dungeon",
-        \\    .manifest_version = 1,
-        \\}
-    );
-    try writeTestFile(tmp.dir, "packs/dungeon/ruby/room.rb", "class Room; end\n");
-    const scripting = try stageScriptingPlugin(&tmp, "lua");
-    const project_dir = try tmp.dir.realPathFileAlloc(testing.io, ".", allocator);
-    defer allocator.free(project_dir);
-
-    const plugins = [_]config.PluginDep{
-        scripting,
-        .{ .name = "dungeon", .repo = "@packs/dungeon" },
-    };
-    var pack_entries = try loadPackEntries(allocator, &plugins, project_dir);
-    defer {
-        for (pack_entries.items) |*e| e.deinit(allocator);
-        pack_entries.deinit(allocator);
-    }
-
-    try testing.expectError(
-        error.ScriptLanguageMismatch,
-        validateLanguagePolicy(allocator, pack_entries.items, &plugins, project_dir),
-    );
-}
-
-test "validateLanguagePolicy: plugin manifest requires_language mismatch errors (#584)" {
-    const allocator = testing.allocator;
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-
-    // A decl-module plugin whose plugin.labelle requires ruby, attached to a
-    // lua project — the plugin-manifest half of the attach check.
-    try writeTestFile(tmp.dir, "plugins/rubyplug/plugin.labelle",
-        \\.{
-        \\    .name = "rubyplug",
-        \\    .manifest_version = 1,
-        \\    .requires_language = "ruby",
-        \\}
-    );
-    const scripting = try stageScriptingPlugin(&tmp, "lua");
-    const project_dir = try tmp.dir.realPathFileAlloc(testing.io, ".", allocator);
-    defer allocator.free(project_dir);
-
-    const plugins = [_]config.PluginDep{
-        scripting,
-        .{ .name = "rubyplug", .repo = "local:plugins/rubyplug" },
-    };
-    try testing.expectError(
-        error.LanguageRequirementMismatch,
-        validateLanguagePolicy(allocator, &.{}, &plugins, project_dir),
-    );
 }
 
 // ============================================================================

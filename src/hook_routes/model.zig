@@ -83,10 +83,7 @@ pub const ReceiverKind = enum { root_hook, pack_hook, flow_handler };
 ///                into (`game_init`, `frame_start`, `entity_created`, …).
 ///                These are dispatched by the engine itself, not emitted
 ///                by game code.
-///   * `script` — declared from a scripting language
-///                (labelle-engine#772); payload struct is generated into
-///                `scripting_events.zig`.
-pub const EventOwner = enum { game, pack, plugin, engine, engine_hook, script };
+pub const EventOwner = enum { game, pack, plugin, engine, engine_hook };
 
 /// Whether the variant survives into the generated `GameEvents` union.
 ///

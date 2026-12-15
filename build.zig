@@ -146,7 +146,7 @@ pub fn build(b: *std.Build) void {
     // Test-only options: the exact zig binary driving THIS build, so the
     // plugin-build-steps e2e (`test/plugin_build_steps_tests.zig`, #586) can
     // run a real `zig build` of a spliced project without assuming a `zig`
-    // on PATH (the suite's hermeticity rule — see scripting_declare.zig).
+    // on PATH (the suite's hermeticity rule).
     // Deliberately NOT on `options`: that module compiles into release
     // binaries, and a machine-local path must never be embedded there.
     const test_options = b.addOptions();
@@ -414,60 +414,18 @@ pub fn build(b: *std.Build) void {
         // `discoverPluginEvents` (engine pass walks
         // `labelle-engine/src/root.zig` for `pub const Events`).
         "test/engine_events_discovery_test.zig",
-        // One-language-per-project policy (#584): e2e through the real
-        // `generate` — the gate fires before any target write, and a clean
-        // project generates byte-identical output.
-        "test/language_policy_tests.zig",
         // Schema-declared plugin params (#591): e2e through the real
         // `generate` — schema + `.params` → staged params module + build.zig
         // injection; violations fail before any target write; params-less
-        // and legacy-language projects stay byte-identical.
+        // projects stay byte-identical; a `.language` param names the
+        // scripting removal (#915).
         "test/plugin_params_tests.zig",
-        // Scripting codegen splice (#593): registerScript embedding +
-        // scripting_enabled flag + drainEvents tap in the generated main,
-        // and the -Dlanguage dep option in the generated build.zig.
-        "test/scripting_splice_tests.zig",
-        // Script-declared components (#585): registry emission with
-        // declared_components threaded, plus the declare phase e2e through
-        // the real `generate` (override runner seam).
-        "test/scripting_declare_tests.zig",
-        // TypeScript check+emit at generate (labelle-engine#745): the
-        // transpile phase e2e through the real `generate` (fake-tsc
-        // override seam) — materialized script dir, emitted embeds,
-        // generated labelle-components.d.ts + tsconfig, the type-error
-        // failure, and the js-only no-fetch skip.
-        "test/scripting_transpile_tests.zig",
         // Plugin build-integration hooks (#586): plugin.labelle `.build`
         // steps through the real `generate` — wiring pins, the additive
         // no-op invariant, the platform gate, and a REAL command+link e2e
         // (`zig build-lib` → staticlib → extern symbol) via the spliced
         // emitted block.
         "test/plugin_build_steps_tests.zig",
-        // Native-language scripting splice (labelle-engine#741, rust):
-        // family-shared touchpoints without the embed ones, game rust/
-        // staged over the plugin crate's placeholder, `.language_builds`
-        // consumption ({staticlib:NAME} + per-OS system_libs) through the
-        // real `generate`, plus the #586-style splice-run acceptance.
-        "test/native_splice_tests.zig",
-        // Crystal splice (labelle-engine#741 slice 2, scripting PR #19):
-        // per-OS step selection + the windows pointed failures,
-        // artifact-less chaining, {crystal_target}, resolved
-        // .library_paths, and the forward-compat pin (non-selected
-        // entries with unknown keys never re-break released assemblers).
-        "test/crystal_splice_tests.zig",
-        // C# EMBED path (labelle-assembler#617): the csharp native-family
-        // splice through the real `generate` — link-less dotnet-publish
-        // step, the runtime-output InstallDir staging beside the exe + the
-        // run-step LABELLE_CS_ASSEMBLY_DIR env, a runnable publish-stand-in
-        // splice, and the .NET-SDK-missing toolchain probe failure.
-        "test/csharp_splice_tests.zig",
-        // The PYTHON LITMUS (labelle-assembler#619, RFC-LANGUAGE-PLUGINS
-        // §7): a fake "quokka" embedded language the assembler learns
-        // ENTIRELY from a manifest `.languages` row generates end-to-end,
-        // plus the META agnosticism proof that "quokka"/".qk" appear in no
-        // src/**/*.zig — the acceptance that a language plugin is addable
-        // with zero assembler changes.
-        "test/quokka_litmus_tests.zig",
         // The HOOK ORDERING CONTRACT (labelle-assembler#723,
         // docs/design/hook-handler-ordering.md): the default sequence is
         // preserved (including a byte-identical proof that a rank-0
