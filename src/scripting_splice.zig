@@ -1831,15 +1831,25 @@ pub fn stageNativeSources(
         break :blk try enclosingRepoRoot(allocator, io, game_real);
     };
     defer if (own_repo) |p| allocator.free(p);
-    const probe: NativeProbe = .{ .extension = splice.extension, .own_repo = own_repo, .seen = &seen };
+    var refused_source_link = false;
+    const probe: NativeProbe = .{
+        .extension = splice.extension,
+        .own_repo = own_repo,
+        .seen = &seen,
+        .refused_source_link = &refused_source_link,
+    };
     try collectNativeSources(allocator, io, src_dir, "", probe, &rel_paths, &nested_checkouts, false);
 
     if (rel_paths.items.len == 0) {
         // The shared scripts/ dir with zero native sources is a normal
         // Zig-only shape — no-op, the placeholder stays (module doc). The
         // pointed error is legacy-dir-only: a dedicated rust/ with no .rs
-        // can only be a half-finished setup.
-        if (!splice.legacy) return;
+        // can only be a half-finished setup. A refused source-file link is
+        // not "zero sources" though: the game DID declare one (e.g. a
+        // `mod.rs` linked into another checkout), so it falls through to
+        // the nested-checkout diagnostic instead of silently keeping the
+        // placeholder (#871).
+        if (!splice.legacy and !refused_source_link) return;
         // Not "empty" when a checkout was pruned: say so, rather than
         // suggest removing a dir that holds a worktree (#717).
         if (nested_checkouts.items.len > 0) {
@@ -2054,6 +2064,10 @@ const NativeProbe = struct {
     /// dir), or null when the game is not in one.
     own_repo: ?[]const u8,
     seen: *std.ArrayList([:0]u8),
+    /// Set when a visible (not dot / not probe-only) `<ext>` file link was
+    /// refused by `fileLinkLeavesRepo`: the game declared that source, so
+    /// an otherwise source-less dir must still report the refusal (#871).
+    refused_source_link: *bool,
 };
 
 /// The nearest dir at or above the absolute `start` dir that holds a `.git`
@@ -2165,6 +2179,7 @@ fn collectNativeSources(
                             try std.fs.path.join(allocator, &.{ rel_prefix, entry.name });
                         errdefer allocator.free(rel);
                         try nested.append(allocator, rel);
+                        if (!hidden) probe.refused_source_link.* = true;
                         continue;
                     }
                     break :linked;
@@ -3562,6 +3577,29 @@ test "stageNativeSources: a SYMLINK to a source FILE in a DOT dir checkout under
         error.NativeScriptsNestedCheckout,
         stageNativeSources(allocator, fx.game_abs, fx.out_abs, rust_splice_fixture),
     );
+}
+
+test "stageNativeSources: a SYMLINKED module root into another checkout is refused even with no other sources (#871)" {
+    // `scripts/mod.rs -> ../../parked/mod.rs` is the ONLY source: the shared
+    // scripts/ layout's "zero sources is a Zig-only no-op" rule must not
+    // swallow the refusal and silently keep the placeholder.
+    if (@import("builtin").target.os.tag == .windows) return error.SkipZigTest;
+    const allocator = testing.allocator;
+    var fx = try NativeStagingFixture.init(allocator, .{});
+    defer fx.deinit(allocator);
+
+    try writeTestFile(fx.tmp.dir, "parked/.git", "gitdir: /elsewhere/.git/worktrees/parked\n");
+    try writeTestFile(fx.tmp.dir, "parked/mod.rs", "pub fn register() {}\n");
+    try fx.tmp.dir.createDirPath(testing.io, "game/scripts");
+    try fx.tmp.dir.symLink(testing.io, "../../parked/mod.rs", "game/scripts/mod.rs", .{});
+
+    try testing.expectError(
+        error.NativeScriptsNestedCheckout,
+        stageNativeSources(allocator, fx.game_abs, fx.out_abs, rust_splice_fixture),
+    );
+    const game_mod = try fx.tmp.dir.readFileAlloc(testing.io, "out/deps/labelle-scripting/native/src/game/mod.rs", allocator, .limited(4096));
+    defer allocator.free(game_mod);
+    try testing.expect(std.mem.indexOf(u8, game_mod, "REPLACED AT GENERATE") != null);
 }
 
 test "stageNativeSources: a SYMLINK to a source FILE in the game's OWN repository still links (#871)" {
