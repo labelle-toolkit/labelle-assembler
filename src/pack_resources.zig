@@ -263,10 +263,14 @@ pub fn processOnePack(
     for (entry.manifest.resources) |res| {
         if (res.kind() != .atlas) continue;
         // Null for an atlas outside `assets/`: staged all the same, but the
-        // asset copy never walks it, so there is nothing to skip.
-        const rel = try sourceAtlasRel(allocator, res);
-        var rel_owned = rel != null;
-        defer if (rel_owned) allocator.free(rel.?);
+        // asset copy never walks it, so there is nothing to skip. An
+        // `assets/` atlas is skipped BEFORE the source read: one that exists
+        // but is unreadable here (too large, …) must not be streamed raw,
+        // un-namespaced, over its target copy by the asset copy (#863).
+        if (try sourceAtlasRel(allocator, res)) |rel| {
+            errdefer allocator.free(rel);
+            try skip.append(allocator, rel);
+        }
         const src_bytes = (try readSourceAtlas(allocator, pack_src_dir, res.json)) orelse continue;
         defer allocator.free(src_bytes);
         const frames = try collectAtlasFramesFromBytes(allocator, src_bytes);
@@ -281,12 +285,6 @@ pub fn processOnePack(
         }
         const final = try namespaceAtlasFrameKeys(allocator, src_bytes, pack_name, frames);
         errdefer allocator.free(final);
-        // Append `rel` first so `final` is owned by exactly one of
-        // `errdefer` / `staged` at any failure point.
-        if (rel) |r| {
-            try skip.append(allocator, r);
-            rel_owned = false;
-        }
         try staged.append(allocator, .{ .json = res.json, .bytes = final });
     }
 
@@ -1521,6 +1519,57 @@ test "pack .resources: an atlas outside assets/ is applied by the scan, once —
             return err;
         };
     }
+}
+
+test "pack .resources: an assets/ atlas unreadable at the source is not copied raw over its target copy (#863)" {
+    const allocator = testing.allocator;
+    const tio = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    // `assets/big.json` exists at the source but is over the 16 MiB read cap,
+    // so it contributes no frames. The asset copy must still leave it out:
+    // streaming it raw would put bare, un-namespaced keys over the target.
+    {
+        try tmp.dir.createDirPath(tio, "src/terrain/assets");
+        var f = try tmp.dir.createFile(tio, "src/terrain/assets/big.json", .{});
+        defer f.close(tio);
+        try f.writeStreamingAll(tio, "{ \"frames\": { \"a.png\": { \"frame\": {} } } }");
+        const pad = try allocator.alloc(u8, 1 << 20);
+        defer allocator.free(pad);
+        @memset(pad, ' ');
+        for (0..17) |_| try f.writeStreamingAll(tio, pad);
+    }
+    try writeTestFile(tmp.dir, "src/terrain/assets/big.png", "PNGDATA");
+    const stale =
+        \\{ "frames": { "terrain/a.png": { "frame": {} } } }
+    ;
+    try writeTestFile(tmp.dir, "target/packs/terrain/assets/big.json", stale);
+
+    const src_path = try tmp.dir.realPathFileAlloc(tio, "src/terrain", allocator);
+    defer allocator.free(src_path);
+    const target_path = try tmp.dir.realPathFileAlloc(tio, "target", allocator);
+    defer allocator.free(target_path);
+
+    const manifest = plugin_manifest.PackManifest{
+        .name = "terrain",
+        .manifest_version = 1,
+        .convention_dirs = .copy_and_scan,
+        .resources = &.{
+            .{ .name = "big", .json = "assets/big.json", .texture = "assets/big.png" },
+        },
+        .allocator = allocator,
+    };
+    const entry = PackEntry{ .plugin = .{ .name = "terrain" }, .manifest = manifest };
+    try processOnePack(allocator, entry, &.{}, src_path, target_path);
+
+    const big = try tmp.dir.readFileAlloc(tio, "target/packs/terrain/assets/big.json", allocator, .limited(32 << 20));
+    defer allocator.free(big);
+    try testing.expectEqualStrings(stale, big);
+    // The rest of `assets/` is still copied.
+    const png = try tmp.dir.readFileAlloc(tio, "target/packs/terrain/assets/big.png", allocator, .limited(1 << 20));
+    defer allocator.free(png);
+    try testing.expectEqualStrings("PNGDATA", png);
 }
 
 test "pack .resources: an atlas missing at the source contributes no frames, and its stale target copy is left alone (#863)" {
