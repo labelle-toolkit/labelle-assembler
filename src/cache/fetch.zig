@@ -279,11 +279,18 @@ pub fn fetchAssemblerPackages(allocator: std.mem.Allocator, assembler_version: [
     const ref = try config.versionToGitRef(allocator, assembler_version);
     defer allocator.free(ref);
 
-    const tmp_dir = try env.getTempPath(allocator, "labelle-assembler-fetch", assembler_version);
-    defer allocator.free(tmp_dir);
-
+    // Unique per call (#901): a fixed `/tmp/labelle-assembler-fetch-<version>`
+    // let two concurrent installs wipe each other's half-extracted tree.
+    // Removed on every exit, including a failed fetch or copy. The archive is
+    // extracted into a `src` subdir because `archiveFetch` deletes and
+    // recreates its target; the reserved parent stays ours throughout.
     const io = config.globalIo();
-    std.Io.Dir.cwd().deleteTree(io, tmp_dir) catch {};
+    const fetch_dir = try env.createUniqueTempDir(allocator, "labelle-assembler-fetch", assembler_version);
+    defer allocator.free(fetch_dir);
+    defer std.Io.Dir.cwd().deleteTree(io, fetch_dir) catch {};
+
+    const tmp_dir = try std.fs.path.join(allocator, &.{ fetch_dir, "src" });
+    defer allocator.free(tmp_dir);
 
     archiveFetch(allocator, "github.com/labelle-toolkit/labelle-assembler", ref, tmp_dir) catch {
         std.log.err("labelle: could not fetch assembler packages at {s}\n" ++
@@ -310,7 +317,6 @@ pub fn fetchAssemblerPackages(allocator: std.mem.Allocator, assembler_version: [
     }
 
     disk.writeSlotRef(allocator, target, ref);
-    std.Io.Dir.cwd().deleteTree(io, tmp_dir) catch {};
 }
 
 // ── HTTPS source-archive fetch (curl + tar, no git) ──────────────────
