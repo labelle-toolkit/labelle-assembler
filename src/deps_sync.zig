@@ -632,10 +632,10 @@ test "syncTree: never stages zig-pkg/.labelle/.git/.zig-cache/zig-out, never swe
 
     // A `zig build` run inside the staged package leaves its fetched deps
     // behind; the next sync must keep them.
-    const fetched = try std.fs.path.join(testing.allocator, &.{ fx.dest, "zig-pkg", "lua-5.4.8" });
+    const fetched = try std.fs.path.join(testing.allocator, &.{ fx.dest, "zig-pkg", "some-dep-1.0.0" });
     defer testing.allocator.free(fetched);
     try std.Io.Dir.cwd().createDirPath(testing.io, fetched);
     const s = try fx.sync(.{});
     try testing.expectEqual(@as(usize, 0), s.removed);
-    _ = try fx.stat("zig-pkg/lua-5.4.8");
+    _ = try fx.stat("zig-pkg/some-dep-1.0.0");
 }

@@ -35,8 +35,19 @@ pub const R2_BASE_URL = "https://releases.labelle.games/cli";
 /// the same file (#792, `disk.purgePreTagBranchSlot`).
 const MARKER_FILE = disk.REF_MARKER_FILE;
 
+/// What to do when the cache slot already holds a complete fetch of the ref.
+pub const SlotPolicy = enum {
+    /// Keep it, drop our download. Implicit fetches (a cache miss during a
+    /// build) and concurrent racers: the first complete slot wins.
+    keep_complete,
+    /// Replace it with our download. An explicit `install <pkg> <version>`
+    /// must refresh a moving ref (`main`, a branch) and repair a damaged
+    /// slot, as the pre-#903 `deleteTree` + extract did.
+    replace,
+};
+
 /// Fetch a framework package from its source archive at a given version.
-pub fn fetchFrameworkPackage(allocator: std.mem.Allocator, package: []const u8, version: []const u8) !void {
+pub fn fetchFrameworkPackage(allocator: std.mem.Allocator, package: []const u8, version: []const u8, policy: SlotPolicy) !void {
     var repo: ?[]const u8 = null;
     for (FRAMEWORK_REPOS) |fw| {
         if (std.mem.eql(u8, fw.name, package)) {
@@ -62,8 +73,7 @@ pub fn fetchFrameworkPackage(allocator: std.mem.Allocator, package: []const u8, 
     const ref = try config.versionToGitRef(allocator, version);
     defer allocator.free(ref);
 
-    try archiveFetch(allocator, repo.?, ref, target);
-    disk.writeSlotRef(allocator, target, ref);
+    try archiveFetchPolicy(allocator, repo.?, ref, target, policy);
 }
 
 /// Fetch a plugin from its source archive at a given version.
@@ -82,7 +92,6 @@ pub fn fetchPlugin(allocator: std.mem.Allocator, plugin: config.PluginDep) !void
     defer allocator.free(ref);
 
     try archiveFetch(allocator, plugin.repo, ref, target);
-    disk.writeSlotRef(allocator, target, ref);
 
     const root = try plugin_subdir.pluginRoot(allocator, target, plugin);
     defer allocator.free(root);
@@ -122,7 +131,6 @@ pub fn fetchGuiPackage(allocator: std.mem.Allocator, package: []const u8, versio
     defer allocator.free(ref);
 
     try archiveFetch(allocator, package, ref, target);
-    disk.writeSlotRef(allocator, target, ref);
 }
 
 /// Fetch a GUI `.url` repo into its deterministic cache slot.
@@ -148,12 +156,11 @@ pub fn fetchGuiUrl(
     defer allocator.free(target);
 
     if (expected_sha) |sha| {
-        // Pin by construction: fetch the commit's archive, record it.
+        // Pin by construction: fetch the commit's archive; `archiveFetch`
+        // records the SHA in the slot's marker.
         try archiveFetch(allocator, url, sha, target);
-        writeRefMarker(allocator, target, sha);
     } else if (git_ref) |r| {
         try archiveFetch(allocator, url, r, target);
-        writeRefMarker(allocator, target, r);
         warnUnpinned(url);
     } else {
         try fetchDefaultBranch(allocator, url, target);
@@ -174,10 +181,7 @@ fn warnUnpinned(url: []const u8) void {
 fn fetchDefaultBranch(allocator: std.mem.Allocator, url: []const u8, target: []const u8) !void {
     archiveFetch(allocator, url, "main", target) catch {
         try archiveFetch(allocator, url, "master", target);
-        writeRefMarker(allocator, target, "master");
-        return;
     };
-    writeRefMarker(allocator, target, "main");
 }
 
 /// Caller-facing `.hash` verification for a `.url` GUI checkout.
@@ -252,18 +256,6 @@ fn verifyRefMarker(allocator: std.mem.Allocator, repo_dir: []const u8, expected_
     }
 }
 
-/// Write the `.labelle-ref` marker recording the ref/SHA a `.url` slot was
-/// fetched at. Best-effort — a failure only means a later cache-hit `.hash`
-/// re-verification can't run and forces a re-fetch.
-fn writeRefMarker(allocator: std.mem.Allocator, target: []const u8, ref: []const u8) void {
-    const io = config.globalIo();
-    const marker_path = std.fs.path.join(allocator, &.{ target, MARKER_FILE }) catch return;
-    defer allocator.free(marker_path);
-    const file = std.Io.Dir.cwd().createFile(io, marker_path, .{}) catch return;
-    defer file.close(io);
-    file.writeStreamingAll(io, ref) catch {};
-}
-
 /// Fetch assembler-bundled packages (backends, ecs, gui) into the cache.
 /// Downloads the labelle-assembler source archive at the matching ref and
 /// copies the bundled subdirs. These packages ship with the assembler and are
@@ -282,8 +274,9 @@ pub fn fetchAssemblerPackages(allocator: std.mem.Allocator, assembler_version: [
     // Unique per call (#901): a fixed `/tmp/labelle-assembler-fetch-<version>`
     // let two concurrent installs wipe each other's half-extracted tree.
     // Removed on every exit, including a failed fetch or copy. The archive is
-    // extracted into a `src` subdir because `archiveFetch` deletes and
-    // recreates its target; the reserved parent stays ours throughout.
+    // extracted into a `src` subdir because `archiveFetch` publishes its
+    // target by renaming a staging dir onto it; the reserved parent stays
+    // ours throughout.
     const io = config.globalIo();
     const fetch_dir = try env.createUniqueTempDir(allocator, "labelle-assembler-fetch", assembler_version);
     defer allocator.free(fetch_dir);
@@ -324,8 +317,13 @@ pub fn fetchAssemblerPackages(allocator: std.mem.Allocator, assembler_version: [
 /// Download `<repo>/archive/<ref>.tar.gz` and extract it into `target` with the
 /// archive's top-level `<repo>-<ref>/` wrapper stripped. `repo` may be a bare
 /// `host/owner/repo` (framework/plugin form) or a full clone URL (a GUI
-/// `.url`); it is normalized either way.
+/// `.url`); it is normalized either way. The slot's `.labelle-ref` marker
+/// records `ref` (see `extractIntoSlot` for how the slot is published).
 fn archiveFetch(allocator: std.mem.Allocator, repo: []const u8, ref: []const u8, target: []const u8) !void {
+    return archiveFetchPolicy(allocator, repo, ref, target, .keep_complete);
+}
+
+fn archiveFetchPolicy(allocator: std.mem.Allocator, repo: []const u8, ref: []const u8, target: []const u8, policy: SlotPolicy) !void {
     const hostpath = try repoHostPath(allocator, repo);
     defer allocator.free(hostpath);
 
@@ -343,15 +341,110 @@ fn archiveFetch(allocator: std.mem.Allocator, repo: []const u8, ref: []const u8,
     defer std.Io.Dir.cwd().deleteFile(io, archive) catch {};
 
     try downloadFile(allocator, url, archive);
+    try extractIntoSlotWith(allocator, archive, ref, target, extractTarGz, policy);
+}
 
-    // Fresh target: a partial/failed prior extract must not leave a half tree.
-    std.Io.Dir.cwd().deleteTree(io, target) catch {};
-    if (std.fs.path.dirname(target)) |parent| {
-        std.Io.Dir.cwd().createDirPath(io, parent) catch {};
+/// Extract `archive` into the cache slot `target` so the slot only ever
+/// appears complete or not at all (#903). Two `install`s of the same
+/// version used to `deleteTree` the shared slot and extract straight into
+/// it, so one could delete or interleave with the other's half-written tree.
+///
+/// The archive is extracted into a per-call staging dir BESIDE `target`
+/// (`<target>.tmp-<hex>`, same filesystem), the `.labelle-ref` marker naming
+/// `ref` is written into it, and only then is it renamed onto `target`.
+/// A slot holding that marker is therefore a complete fetch of `ref`; see
+/// `publishSlot` for how an existing slot is handled. The staging dir is
+/// gone on every return: renamed into place, or deleted.
+fn extractIntoSlot(allocator: std.mem.Allocator, archive: []const u8, ref: []const u8, target: []const u8) !void {
+    return extractIntoSlotWith(allocator, archive, ref, target, extractTarGz, .keep_complete);
+}
+
+/// `extractIntoSlot` with the extractor as a seam, so tests can fail an
+/// extraction part-way without `extractTarGz`'s error log.
+fn extractIntoSlotWith(
+    allocator: std.mem.Allocator,
+    archive: []const u8,
+    ref: []const u8,
+    target: []const u8,
+    comptime extract: fn (std.mem.Allocator, []const u8, []const u8) anyerror!void,
+    policy: SlotPolicy,
+) !void {
+    const io = config.globalIo();
+    const cwd = std.Io.Dir.cwd();
+    if (std.fs.path.dirname(target)) |parent| cwd.createDirPath(io, parent) catch {};
+
+    const staging = try env.createUniqueSiblingDir(allocator, target);
+    defer allocator.free(staging);
+    // After a successful publish the path no longer exists and this is a
+    // no-op; on a lost race or any error it drops our tree.
+    defer cwd.deleteTree(io, staging) catch {};
+
+    try extract(allocator, archive, staging);
+    disk.writeSlotRef(allocator, staging, ref);
+    try publishSlot(allocator, staging, target, ref, policy);
+}
+
+/// Whether `path` is a real directory holding a complete fetch of `ref`.
+/// A symlink is never one: it is a local-override slot an older assembler
+/// left, which a fetch replaces (as the old `deleteTree` did).
+fn slotComplete(allocator: std.mem.Allocator, path: []const u8, ref: []const u8) bool {
+    return !disk.isSymlink(path) and disk.isDirectory(path) and disk.slotRefIs(allocator, path, ref);
+}
+
+/// Atomically rename the finished `staging` tree onto `target`.
+///
+///   1. `rename(staging, target)` — the normal case (on POSIX it also
+///      replaces an EMPTY leftover dir).
+///   2. It failed and `target` is a complete fetch of `ref` → another
+///      process won the race; keep its slot, the caller drops ours.
+///   3. It failed and `target` exists but is not a complete fetch of `ref`
+///      (a tree from before this staging, another ref, a legacy symlink):
+///      the old code always replaced the slot, so replace it — but by
+///      renaming it aside first, never deleting in place, then retry. Should
+///      what we moved aside turn out to be a concurrent winner's complete
+///      slot, it is put back.
+///   With `.replace` steps 2 and the put-back are skipped: even a complete
+///   slot is renamed aside and ours published.
+///   4. It failed and `target` is absent (another process moved a stale
+///      slot aside meanwhile) → retry the publish.
+///   5. Still failing after a few rounds → the error.
+fn publishSlot(allocator: std.mem.Allocator, staging: []const u8, target: []const u8, ref: []const u8, policy: SlotPolicy) !void {
+    const keep = policy == .keep_complete;
+    const io = config.globalIo();
+    const cwd = std.Io.Dir.cwd();
+    var attempts: usize = 0;
+    while (true) : (attempts += 1) {
+        cwd.rename(staging, cwd, target, io) catch |err| {
+            if (keep and slotComplete(allocator, target, ref)) return;
+            if (attempts >= 8) return err;
+            // A concurrent publisher moved a stale slot aside between our
+            // rename and this check: the path is free now, so retry the
+            // publish instead of failing a complete staging tree.
+            if (!pathExists(target)) continue;
+
+            var rnd: [8]u8 = undefined;
+            io.random(&rnd);
+            const aside = try allocator.print("{s}.old-{x}", .{ target, &rnd });
+            defer allocator.free(aside);
+            // Someone else moved or replaced it first: look again.
+            cwd.rename(target, cwd, aside, io) catch continue;
+            if (keep and slotComplete(allocator, aside, ref)) {
+                // A winner published between our check and the move. If the
+                // put-back fails a third process has published; either way
+                // the next round finds a complete slot.
+                cwd.rename(aside, cwd, target, io) catch {};
+            }
+            cwd.deleteTree(io, aside) catch {};
+            continue;
+        };
+        return;
     }
-    std.Io.Dir.cwd().createDirPath(io, target) catch {};
+}
 
-    try extractTarGz(allocator, archive, target);
+/// Whether anything — file, dir, or symlink (dangling included) — is at `path`.
+fn pathExists(path: []const u8) bool {
+    _ = std.Io.Dir.cwd().statFile(config.globalIo(), path, .{ .follow_symlinks = false }) catch return false;
+    return true;
 }
 
 /// Normalize a clone URL / host-path to a bare `host/owner/repo`: strip a
@@ -376,9 +469,7 @@ fn slugify(allocator: std.mem.Allocator, s: []const u8) ![]u8 {
 }
 
 /// `curl` the archive at `url` to `dest`. Fails closed with a diagnostic.
-/// Pub (via the cache.zig façade): the typescript transpile phase fetches
-/// the pinned tsc-native tarball with the same mechanics.
-pub fn downloadFile(allocator: std.mem.Allocator, url: []const u8, dest: []const u8) !void {
+fn downloadFile(allocator: std.mem.Allocator, url: []const u8, dest: []const u8) !void {
     const io = config.globalIo();
     const result = std.process.run(allocator, io, .{
         .argv = &.{ "curl", "-fSL", "--retry", "3", "-o", dest, url },
@@ -405,9 +496,7 @@ pub fn downloadFile(allocator: std.mem.Allocator, url: []const u8, dest: []const
 /// Windows uses the system bsdtar (`%SystemRoot%\System32\tar.exe`, Win10
 /// 1803+) by full path — NOT a bare `tar`, which on a dev box's PATH is often
 /// GNU tar. macOS/Linux use their native `tar`. Both auto-detect gzip.
-/// Pub (via the cache.zig façade): npm platform tarballs carry the same
-/// one-wrapper-dir shape (`package/`), so the tsc fetch strips it here too.
-pub fn extractTarGz(allocator: std.mem.Allocator, archive: []const u8, target: []const u8) !void {
+fn extractTarGz(allocator: std.mem.Allocator, archive: []const u8, target: []const u8) !void {
     const io = config.globalIo();
 
     var tar_exe: ?[]u8 = null;
@@ -496,7 +585,7 @@ test "verifyRefMarker: matches the ref recorded in the marker" {
     defer alloc.free(slot_abs);
 
     const sha = "467c099457be307acefad5f0703bc5baadd68313";
-    writeRefMarker(alloc, slot_abs, sha);
+    disk.writeSlotRef(alloc, slot_abs, sha);
 
     // Full SHA verifies.
     try verifyRefMarker(alloc, slot_abs, sha);
@@ -514,4 +603,175 @@ test "verifyRefMarker: matches the ref recorded in the marker" {
         error.GuiUrlHashUnverifiable,
         verifyRefMarker(alloc, empty_abs, sha),
     );
+}
+
+/// Make `<dir>/archive.tar.gz` holding `wrapper/` with `files` files (and a
+/// nested one), the shape a forge `/archive/<ref>.tar.gz` has. Returns its
+/// absolute path.
+fn makeTestArchive(alloc: std.mem.Allocator, tmp: std.testing.TmpDir, files: usize) ![]u8 {
+    const io = config.globalIo();
+    try tmp.dir.createDirPath(io, "src/wrapper/sub");
+    var i: usize = 0;
+    while (i < files) : (i += 1) {
+        var name_buf: [64]u8 = undefined;
+        const name = try std.fmt.bufPrint(&name_buf, "src/wrapper/f{d}.txt", .{i});
+        try tmp.dir.writeFile(io, .{ .sub_path = name, .data = name });
+    }
+    try tmp.dir.writeFile(io, .{ .sub_path = "src/wrapper/sub/nested.txt", .data = "nested" });
+
+    const src_abs = try tmp.dir.realPathFileAlloc(io, "src", alloc);
+    defer alloc.free(src_abs);
+    const root_abs = try tmp.dir.realPathFileAlloc(io, ".", alloc);
+    defer alloc.free(root_abs);
+    const archive = try std.fs.path.join(alloc, &.{ root_abs, "archive.tar.gz" });
+    errdefer alloc.free(archive);
+
+    var tar_exe: ?[]u8 = null;
+    defer if (tar_exe) |t| alloc.free(t);
+    if (builtin.target.os.tag == .windows) {
+        const sysroot = config.globalEnviron().getAlloc(alloc, "SystemRoot") catch
+            try alloc.dupe(u8, "C:\\Windows");
+        defer alloc.free(sysroot);
+        tar_exe = try std.fs.path.join(alloc, &.{ sysroot, "System32", "tar.exe" });
+    }
+    const result = try std.process.run(alloc, io, .{
+        .argv = &.{ tar_exe orelse "tar", "-czf", archive, "-C", src_abs, "wrapper" },
+    });
+    defer alloc.free(result.stdout);
+    defer alloc.free(result.stderr);
+    switch (result.term) {
+        .exited => |code| if (code != 0) return error.SkipZigTest,
+        else => return error.SkipZigTest,
+    }
+    return archive;
+}
+
+/// Names in `dir` other than `keep` — leftover staging / aside dirs.
+fn countOthers(dir_path: []const u8, keep: []const u8) !usize {
+    const io = config.globalIo();
+    var dir = try std.Io.Dir.cwd().openDir(io, dir_path, .{ .iterate = true });
+    defer dir.close(io);
+    var n: usize = 0;
+    var it = dir.iterate();
+    while (try it.next(io)) |entry| {
+        if (!std.mem.eql(u8, entry.name, keep)) n += 1;
+    }
+    return n;
+}
+
+test "extractIntoSlot: concurrent extractions leave one complete slot (#903)" {
+    const alloc = std.testing.allocator;
+    const io = config.globalIo();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const files = 64;
+    const archive = try makeTestArchive(alloc, tmp, files);
+    defer alloc.free(archive);
+
+    try tmp.dir.createDirPath(io, "cache/pkg");
+    const parent = try tmp.dir.realPathFileAlloc(io, "cache/pkg", alloc);
+    defer alloc.free(parent);
+    const target = try std.fs.path.join(alloc, &.{ parent, "1.0.0" });
+    defer alloc.free(target);
+
+    const n = 8;
+    const Worker = struct {
+        fn run(a: []const u8, t: []const u8, out: *?anyerror) void {
+            extractIntoSlot(std.testing.allocator, a, "v1.0.0", t) catch |err| {
+                out.* = err;
+            };
+        }
+    };
+    var errs: [n]?anyerror = @splat(null);
+    var threads: [n]std.Thread = undefined;
+    for (&threads, &errs) |*t, *e| t.* = try std.Thread.spawn(.{}, Worker.run, .{ archive, target, e });
+    for (threads) |t| t.join();
+    for (errs) |e| if (e) |err| return err;
+
+    // One intact slot: every file, the marker, and nothing left beside it.
+    try std.testing.expect(slotComplete(alloc, target, "v1.0.0"));
+    var i: usize = 0;
+    while (i < files) : (i += 1) {
+        var name_buf: [64]u8 = undefined;
+        const name = try std.fmt.bufPrint(&name_buf, "cache/pkg/1.0.0/f{d}.txt", .{i});
+        const got = try tmp.dir.readFileAlloc(io, name, alloc, .limited(64));
+        defer alloc.free(got);
+        var want_buf: [64]u8 = undefined;
+        try std.testing.expectEqualStrings(try std.fmt.bufPrint(&want_buf, "src/wrapper/f{d}.txt", .{i}), got);
+    }
+    const nested = try tmp.dir.readFileAlloc(io, "cache/pkg/1.0.0/sub/nested.txt", alloc, .limited(64));
+    defer alloc.free(nested);
+    try std.testing.expectEqualStrings("nested", nested);
+    try std.testing.expectEqual(@as(usize, 0), try countOthers(parent, "1.0.0"));
+}
+
+test "extractIntoSlot: keeps a complete slot, replaces a stale one (#903)" {
+    const alloc = std.testing.allocator;
+    const io = config.globalIo();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const archive = try makeTestArchive(alloc, tmp, 1);
+    defer alloc.free(archive);
+
+    try tmp.dir.createDirPath(io, "cache/1.0.0");
+    const parent = try tmp.dir.realPathFileAlloc(io, "cache", alloc);
+    defer alloc.free(parent);
+    const target = try std.fs.path.join(alloc, &.{ parent, "1.0.0" });
+    defer alloc.free(target);
+
+    // No marker: a half tree from before staging. Replaced.
+    try tmp.dir.writeFile(io, .{ .sub_path = "cache/1.0.0/stale.txt", .data = "stale" });
+    try extractIntoSlot(alloc, archive, "v1.0.0", target);
+    try std.testing.expect(slotComplete(alloc, target, "v1.0.0"));
+    try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(io, "cache/1.0.0/stale.txt", .{}));
+    try std.testing.expectEqual(@as(usize, 0), try countOthers(parent, "1.0.0"));
+
+    // Complete for this ref: kept as is, our staging dropped.
+    try tmp.dir.writeFile(io, .{ .sub_path = "cache/1.0.0/winner.txt", .data = "winner" });
+    try extractIntoSlot(alloc, archive, "v1.0.0", target);
+    _ = try tmp.dir.statFile(io, "cache/1.0.0/winner.txt", .{});
+    try std.testing.expectEqual(@as(usize, 0), try countOthers(parent, "1.0.0"));
+
+    // `.replace` (explicit `install`): even a complete slot is refreshed.
+    try extractIntoSlotWith(alloc, archive, "v1.0.0", target, extractTarGz, .replace);
+    try std.testing.expect(slotComplete(alloc, target, "v1.0.0"));
+    try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(io, "cache/1.0.0/winner.txt", .{}));
+    try std.testing.expectEqual(@as(usize, 0), try countOthers(parent, "1.0.0"));
+}
+
+test "extractIntoSlot: a failed extraction leaves no staging and the slot untouched (#903)" {
+    const alloc = std.testing.allocator;
+    const io = config.globalIo();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const Failing = struct {
+        /// Writes part of a tree, then fails — like a truncated download.
+        fn extract(a: std.mem.Allocator, _: []const u8, staging: []const u8) anyerror!void {
+            const half = try std.fs.path.join(a, &.{ staging, "half.txt" });
+            defer a.free(half);
+            try std.Io.Dir.cwd().writeFile(config.globalIo(), .{ .sub_path = half, .data = "half" });
+            return error.FetchFailed;
+        }
+    };
+
+    try tmp.dir.createDirPath(io, "cache");
+    const parent = try tmp.dir.realPathFileAlloc(io, "cache", alloc);
+    defer alloc.free(parent);
+    const target = try std.fs.path.join(alloc, &.{ parent, "1.0.0" });
+    defer alloc.free(target);
+
+    // No slot yet: none appears, and no staging dir is left.
+    try std.testing.expectError(error.FetchFailed, extractIntoSlotWith(alloc, "unused", "v1.0.0", target, Failing.extract, .keep_complete));
+    try std.testing.expect(!pathExists(target));
+    try std.testing.expectEqual(@as(usize, 0), try countOthers(parent, "1.0.0"));
+
+    // An existing slot survives a failed re-fetch untouched.
+    try tmp.dir.createDirPath(io, "cache/1.0.0");
+    try tmp.dir.writeFile(io, .{ .sub_path = "cache/1.0.0/keep.txt", .data = "keep" });
+    try std.testing.expectError(error.FetchFailed, extractIntoSlotWith(alloc, "unused", "v1.0.0", target, Failing.extract, .keep_complete));
+    _ = try tmp.dir.statFile(io, "cache/1.0.0/keep.txt", .{});
+    try std.testing.expectEqual(@as(usize, 0), try countOthers(parent, "1.0.0"));
 }

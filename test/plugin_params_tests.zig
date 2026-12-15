@@ -18,8 +18,8 @@
 //!   3. the byte-identity half: a params-less plugin project generates
 //!      with ZERO #591 markers (the committed golden
 //!      `bgfx_v2_desktop_plugins.build.zig` pins the bytes), and a
-//!      schema-less plugin handed the removed scripting shape
-//!      `.params = .{ .language = … }` fails with `error.ScriptingRemoved`
+//!      schema-less plugin handed `.params = .{ .language = … }` (the
+//!      removed scripting shape) fails with `error.UnknownPluginParam`
 //!      before any target write (labelle-assembler#915).
 
 const std = @import("std");
@@ -314,11 +314,12 @@ pub const GENERATE_GATE = struct {
 };
 
 pub const BYTE_IDENTITY = struct {
-    test "schema-less plugin + `.params.language` fails with ScriptingRemoved before any target write (#915)" {
+    test "schema-less plugin + `.params.language` fails before any target write (#915)" {
         // Script-language support was removed (labelle-assembler#915): the
         // `.params = .{ .language = … }` shape every labelle-scripting pin
-        // carried must name the removal, not degrade to a generic
-        // unknown-param error or a silent no-op.
+        // carried must fail, never pass through as a silent no-op. (The
+        // labelle-scripting entry itself is rejected earlier, with the
+        // removal named, by removed_scripting.zig.)
         const allocator = std.testing.allocator;
         var tmp = std.testing.tmpDir(.{});
         defer tmp.cleanup();
@@ -346,7 +347,7 @@ pub const BYTE_IDENTITY = struct {
             .plugins = &plugins,
         };
         try std.testing.expectError(
-            error.ScriptingRemoved,
+            error.UnknownPluginParam,
             generate.generate(allocator, cfg, out_abs, game_abs, .{ .is_tests_target = true }),
         );
         try std.testing.expectError(

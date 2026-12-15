@@ -431,7 +431,7 @@ pub fn writeSlotRef(allocator: std.mem.Allocator, slot_path: []const u8, ref: []
 }
 
 /// Whether `slot_path` carries a ref marker naming exactly `ref`.
-fn slotRefIs(allocator: std.mem.Allocator, slot_path: []const u8, ref: []const u8) bool {
+pub fn slotRefIs(allocator: std.mem.Allocator, slot_path: []const u8, ref: []const u8) bool {
     const marker_path = std.fs.path.join(allocator, &.{ slot_path, REF_MARKER_FILE }) catch return false;
     defer allocator.free(marker_path);
     const content = std.Io.Dir.cwd().readFileAlloc(config.globalIo(), marker_path, allocator, .limited(1024)) catch return false;
