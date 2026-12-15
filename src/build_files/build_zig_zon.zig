@@ -41,6 +41,9 @@ pub const BuildZigZonOptions = struct {
     /// Top-level deps entries the prune leaves alone — see
     /// `deps_linker.DepsLinkOptions.keep`.
     keep_deps: []const []const u8 = &.{},
+    /// The native-scripting overlay this generate places after staging —
+    /// see `deps_linker.DepsLinkOptions.overlay` (#808).
+    native_overlay: ?deps_linker.Overlay = null,
     /// Which backend manifest file to load, relative to the resolved backend
     /// package root (manifest-v2, epic #453 item 3, PR 7). Null (default) keeps
     /// the PRODUCTION path 100% unchanged: emsdk is emitted for any wasm build
@@ -98,7 +101,7 @@ pub fn generateBuildZigZon(allocator: std.mem.Allocator, cfg: ProjectConfig, tar
     // errors during `zig build` — see labelle-toolkit/labelle-cli#174.
     const deps_parent = output_dir orelse target_dir;
     const resolved_deps: ?[]const deps_linker.DepEntry = if (deps_parent != null and project_dir != null)
-        deps_linker.createDepsLinks(allocator, cfg, deps_parent.?, project_dir.?, .{ .prune = opts.prune_deps, .keep = opts.keep_deps }) catch |err| blk: {
+        deps_linker.createDepsLinks(allocator, cfg, deps_parent.?, project_dir.?, .{ .prune = opts.prune_deps, .keep = opts.keep_deps, .overlay = opts.native_overlay }) catch |err| blk: {
             // OOM is not recoverable by retrying with cache-relative
             // paths — those need allocation too. Propagate so the caller
             // can fail cleanly instead of papering over the failure.

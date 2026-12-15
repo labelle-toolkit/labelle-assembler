@@ -1771,33 +1771,20 @@ pub fn stageNativeSources(
     output_dir: []const u8,
     splice: ScriptingSplice,
 ) !void {
-    if (splice.family != .native) return; // embed splices never stage
-    // Row-driven (rev 19): the staging geometry rides the splice (resolved
-    // by `detect` from the manifest `.languages` row / frozen fallback), not
-    // a re-lookup of the frozen `NATIVE_LANGUAGES` table.
-    const module_root = splice.module_root orelse return;
-    const stage_subdir = splice.stage_subdir orelse return;
-
-    const io = config.globalIo();
-    const cwd = std.Io.Dir.cwd();
-
     // Collect the game's sources FIRST: a project with no <dir>/ stages
     // nothing (the placeholder stays), so the deps probe below only gates
     // projects that actually place a link.
-    const src_dir_path = try std.fs.path.join(allocator, &.{ game_dir, splice.dir });
-    defer allocator.free(src_dir_path);
-    var src_dir = cwd.openDir(io, src_dir_path, .{ .iterate = true }) catch |err| switch (err) {
-        error.FileNotFound, error.NotDir => return,
-        else => return err,
-    };
-    defer src_dir.close(io);
-
     var rel_paths: std.ArrayList([]const u8) = .empty;
     defer {
         for (rel_paths.items) |p| allocator.free(p);
         rel_paths.deinit(allocator);
     }
-    try collectNativeSources(allocator, io, src_dir, "", splice.extension, &rel_paths);
+    if (!try collectGameNativeSources(allocator, game_dir, splice, &rel_paths)) return;
+    const module_root = splice.module_root.?;
+    const stage_subdir = splice.stage_subdir.?;
+
+    const src_dir_path = try std.fs.path.join(allocator, &.{ game_dir, splice.dir });
+    defer allocator.free(src_dir_path);
 
     if (rel_paths.items.len == 0) {
         // The shared scripts/ dir with zero native sources is a normal
@@ -1872,6 +1859,58 @@ pub fn stageNativeSources(
     const dest_root = try std.fs.path.join(allocator, &.{ staged_pkg, stage_subdir });
     defer allocator.free(dest_root);
     try scanner.linkDirAbs(allocator, src_dir_path, dest_root);
+}
+
+/// Collect the game's `<ext>` sources under `<game>/<dir>` into `out`
+/// (dir-relative paths, see `collectNativeSources`). False — `out` left
+/// empty — when `splice` never stages (embed family, or no staging geometry
+/// on the row) or `<dir>/` is missing: the cases `stageNativeSources` is a
+/// silent no-op for. The one place both it and `nativeOverlayWanted` decide
+/// "does this game have native sources" (#808).
+fn collectGameNativeSources(
+    allocator: std.mem.Allocator,
+    game_dir: []const u8,
+    splice: ScriptingSplice,
+    out: *std.ArrayList([]const u8),
+) !bool {
+    if (splice.family != .native) return false; // embed splices never stage
+    // Row-driven (rev 19): the staging geometry rides the splice (resolved
+    // by `detect` from the manifest `.languages` row / frozen fallback), not
+    // a re-lookup of the frozen `NATIVE_LANGUAGES` table.
+    if (splice.module_root == null or splice.stage_subdir == null) return false;
+
+    const io = config.globalIo();
+    const src_dir_path = try std.fs.path.join(allocator, &.{ game_dir, splice.dir });
+    defer allocator.free(src_dir_path);
+    var src_dir = std.Io.Dir.cwd().openDir(io, src_dir_path, .{ .iterate = true }) catch |err| switch (err) {
+        error.FileNotFound, error.NotDir => return false,
+        else => return err,
+    };
+    defer src_dir.close(io);
+    try collectNativeSources(allocator, io, src_dir, "", splice.extension, out);
+    return true;
+}
+
+/// Whether this generate's `stageNativeSources` will place its overlay link
+/// at `deps/labelle-<plugin>/<stage_subdir>`: a native splice with staging
+/// geometry whose `<dir>/` holds at least one `<ext>` source. Decided BEFORE
+/// deps staging (#808) so `deps_sync` keeps a still-wanted overlay link in
+/// place instead of unlinking it and restoring the placeholder, only for
+/// staging to re-create the link moments later. A game that fails
+/// `stageNativeSources`' validation (no module root) still answers true —
+/// that generate fails anyway, and the next valid one re-places the link.
+pub fn nativeOverlayWanted(
+    allocator: std.mem.Allocator,
+    game_dir: []const u8,
+    splice: ScriptingSplice,
+) !bool {
+    var rel_paths: std.ArrayList([]const u8) = .empty;
+    defer {
+        for (rel_paths.items) |p| allocator.free(p);
+        rel_paths.deinit(allocator);
+    }
+    if (!try collectGameNativeSources(allocator, game_dir, splice, &rel_paths)) return false;
+    return rel_paths.items.len != 0;
 }
 
 // ── C# dev `.csproj` for IDE support (labelle-assembler#617) ──────────
@@ -3228,6 +3267,79 @@ test "stageNativeSources: an embed-family splice is a no-op (family gate)" {
         .extension = ".lua",
     };
     try stageNativeSources(allocator, fx.game_abs, fx.out_abs, lua_splice);
+}
+
+// ── nativeOverlayWanted + deps sync (#808) ──────────────────────────
+
+test "nativeOverlayWanted: true only for a native splice whose dir holds sources" {
+    const allocator = testing.allocator;
+    var fx = try NativeStagingFixture.init(allocator, .{});
+    defer fx.deinit(allocator);
+
+    // No scripts/ dir.
+    try testing.expect(!try nativeOverlayWanted(allocator, fx.game_abs, rust_splice_fixture));
+    // Zig-only scripts/ (zero .rs): the placeholder stays.
+    try writeTestFile(fx.tmp.dir, "game/scripts/01_move.zig", "pub fn tick() void {}\n");
+    try testing.expect(!try nativeOverlayWanted(allocator, fx.game_abs, rust_splice_fixture));
+    // One .rs source: the overlay is placed.
+    try writeTestFile(fx.tmp.dir, "game/scripts/mod.rs", "pub fn register() {}\n");
+    try testing.expect(try nativeOverlayWanted(allocator, fx.game_abs, rust_splice_fixture));
+    // An embed splice never stages, whatever the dir holds.
+    var embed = rust_splice_fixture;
+    embed.family = .embed;
+    try testing.expect(!try nativeOverlayWanted(allocator, fx.game_abs, embed));
+}
+
+/// One generate's deps half for the scripting package, in root.zig's order:
+/// decide the overlay, sync the stage, then place the overlay.
+fn generateNativeStage(allocator: std.mem.Allocator, plugin_src: []const u8, fx: *NativeStagingFixture) !void {
+    const deps_sync = @import("deps_sync.zig");
+    const wanted = try nativeOverlayWanted(allocator, fx.game_abs, rust_splice_fixture);
+    const dest = try std.fs.path.join(allocator, &.{ fx.out_abs, "deps", "labelle-scripting" });
+    defer allocator.free(dest);
+    var stats: deps_sync.Stats = .{};
+    try deps_sync.syncTree(allocator, plugin_src, dest, .{
+        .keep_link = if (wanted) rust_splice_fixture.stage_subdir.? else null,
+    }, &stats);
+    try stageNativeSources(allocator, fx.game_abs, fx.out_abs, rust_splice_fixture);
+}
+
+test "native overlay: stable across unchanged generates, placeholder back once sources go (#808)" {
+    const allocator = testing.allocator;
+    var fx = try NativeStagingFixture.init(allocator, .{ .stage_deps = false });
+    defer fx.deinit(allocator);
+    const placeholder = "// placeholder — REPLACED AT GENERATE\npub fn register() {}\n";
+    try writeTestFile(fx.tmp.dir, "plugin/build.zig", "// build\n");
+    try writeTestFile(fx.tmp.dir, "plugin/native/src/game/mod.rs", placeholder);
+    const plugin_src = try fx.tmp.dir.realPathFileAlloc(testing.io, "plugin", allocator);
+    defer allocator.free(plugin_src);
+    try writeTestFile(fx.tmp.dir, "game/scripts/mod.rs", "pub fn register() {}\n");
+
+    const overlay = "out/deps/labelle-scripting/native/src/game";
+    try generateNativeStage(allocator, plugin_src, &fx);
+    var link_buf: [std.fs.max_path_bytes]u8 = undefined;
+    _ = try fx.tmp.dir.readLink(testing.io, overlay, &link_buf);
+    const first = try fx.tmp.dir.statFile(testing.io, overlay, .{ .follow_symlinks = false });
+
+    // Unchanged second generate: the overlay link is never unlinked and
+    // re-created — same link entry (inode), still a link.
+    try generateNativeStage(allocator, plugin_src, &fx);
+    _ = try fx.tmp.dir.readLink(testing.io, overlay, &link_buf);
+    const second = try fx.tmp.dir.statFile(testing.io, overlay, .{ .follow_symlinks = false });
+    if (@import("builtin").target.os.tag != .windows) {
+        try testing.expectEqual(first.inode, second.inode);
+        try testing.expectEqual(first.ctime.nanoseconds, second.ctime.nanoseconds);
+    }
+
+    // The game drops its native sources: the next sync restores the
+    // placeholder over the link (and leaves the game dir alone).
+    try fx.tmp.dir.deleteFile(testing.io, "game/scripts/mod.rs");
+    try generateNativeStage(allocator, plugin_src, &fx);
+    try testing.expectError(error.NotLink, fx.tmp.dir.readLink(testing.io, overlay, &link_buf));
+    const restored = try fx.tmp.dir.readFileAlloc(testing.io, overlay ++ "/mod.rs", allocator, .limited(4096));
+    defer allocator.free(restored);
+    try testing.expectEqualStrings(placeholder, restored);
+    try fx.tmp.dir.access(testing.io, "game/scripts", .{});
 }
 
 // ── collectEventEmbeds: declarations beside the Zig events (#772) ─────

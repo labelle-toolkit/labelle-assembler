@@ -1453,11 +1453,23 @@ pub fn generate(
     // would delete it and the tests pass re-stage it (#674).
     const tests_backend_link = try allocator.print("labelle-{s}", .{testsTargetConfig(cfg).backendName()});
     defer allocator.free(tests_backend_link);
+    // The native-scripting overlay `stageNativeSources` places below, decided
+    // up front so deps staging keeps a still-wanted overlay link instead of
+    // restoring the placeholder under it every generate (#808).
+    var overlay_link_buf: [256]u8 = undefined;
+    const native_overlay: ?build_files.deps_linker.Overlay = if (maybe_scripting) |s| blk: {
+        if (!try scripting_splice.nativeOverlayWanted(allocator, game_dir, s)) break :blk null;
+        break :blk .{
+            .link_name = std.mem.print(&overlay_link_buf, "labelle-{s}", .{s.plugin_name}) catch return error.NameTooLong,
+            .subpath = s.stage_subdir.?,
+        };
+    } else null;
     const zon = try build_files.generateBuildZigZon(allocator, cfg_modules, target_dir, output_dir, game_dir, .{
         // The tests target runs second — additive merge so the exe
         // target's deps (chosen-backend, plugins) survive. Issue #83.
         .prune_deps = !is_tests_target,
         .keep_deps = &.{tests_backend_link},
+        .native_overlay = native_overlay,
         .materials = material_names.len != 0,
         .material_toolchain = material_toolchain,
         // manifest-v2 cutover: when the backend ships a v2 manifest, key the

@@ -80,6 +80,21 @@ pub const DepsLinkOptions = struct {
     /// target's backend link here — otherwise each generate would sweep it
     /// and the tests pass would re-stage it, churning the tree every run.
     keep: []const []const u8 = &.{},
+    /// The directory overlay link this generate places over a staged package
+    /// after staging — the native-scripting overlay
+    /// (`scripting_splice.nativeOverlay`, #808). Its sync keeps that link
+    /// instead of unlinking it and mirroring the placeholder back, so an
+    /// unchanged generate leaves it in place. Null (no overlay wanted) lets
+    /// the sync restore the placeholder over any stale link.
+    overlay: ?Overlay = null,
+};
+
+/// A link placed at `<deps>/<link_name>/<subpath>` after staging (#808).
+pub const Overlay = struct {
+    /// Top-level deps entry (`labelle-<plugin>`).
+    link_name: []const u8,
+    /// '/'-separated path inside that package (the `.stage_subdir`).
+    subpath: []const u8,
 };
 
 pub fn createDepsLinks(
@@ -312,7 +327,14 @@ pub fn createDepsLinks(
         // A package whose top-level zon `rewriteZonPaths` re-anchors below
         // keeps its existing (rewritten) dest zon — the rewrite reconciles it.
         var stats: deps_sync.Stats = .{};
-        try deps_sync.syncTree(allocator, abs, dest, .{ .preserve_top_zon = zonIsRewritten(cfg, dep.link_name) }, &stats);
+        const keep_link: ?[]const u8 = if (opts.overlay) |o|
+            (if (std.mem.eql(u8, o.link_name, dep.link_name)) o.subpath else null)
+        else
+            null;
+        try deps_sync.syncTree(allocator, abs, dest, .{
+            .preserve_top_zon = zonIsRewritten(cfg, dep.link_name),
+            .keep_link = keep_link,
+        }, &stats);
     }
 
     // Rewrite relative .path deps in local plugins' build.zig.zon files.

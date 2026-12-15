@@ -36,9 +36,12 @@
 //! A dest LINK (symlink / junction) where the source has a DIRECTORY — the
 //! overlay `scripting_splice.stageNativeSources` places over the plugin's
 //! placeholder crate dir — is unlinked (never followed or descended into) and
-//! the source dir mirrored back. That phase re-places its link right after
-//! whenever the game still has native sources; when it no longer does, the
-//! restored placeholder is exactly what the build needs.
+//! the source dir mirrored back, so the placeholder returns once the game no
+//! longer has native sources. While the overlay is still wanted, the caller
+//! names it in `Options.keep_link` and the link is left alone (#808): the
+//! staging phase then finds its correct link in place (a no-op) instead of
+//! re-creating it on every generate, which churned the tree and could drop a
+//! live `zig build --watch`'s watch on that directory.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -61,6 +64,12 @@ pub const source_marker = ".labelle-source";
 pub const Options = struct {
     /// Leave an existing top-level `build.zig.zon` alone (see module doc).
     preserve_top_zon: bool = false,
+    /// Stage-relative, '/'-separated path of a directory overlay link the
+    /// current generate will (re)place itself — the native-scripting overlay
+    /// (#808). A LINK found there is kept: never unlinked, never descended
+    /// into. Anything else at that path (the placeholder dir, a missing
+    /// entry) is synced as usual; null keeps no link.
+    keep_link: ?[]const u8 = null,
 };
 
 /// What a sync did — the mechanism the tests assert on.
@@ -96,7 +105,7 @@ pub fn syncTree(allocator: std.mem.Allocator, src_path: []const u8, dest_path: [
     const tmp = try tempLinkPath(allocator, dest_path);
     defer allocator.free(tmp);
     defer std.Io.Dir.cwd().deleteFile(config.globalIo(), tmp) catch {};
-    try syncDir(allocator, src_path, dest_path, opts, true, trusted, tmp, stats);
+    try syncDir(allocator, src_path, dest_path, "", opts, true, trusted, tmp, stats);
     _ = try write_if_changed.writeIfChanged(io, cwd, marker, src_path);
 }
 
@@ -114,7 +123,7 @@ fn tempLinkPath(allocator: std.mem.Allocator, dest_path: []const u8) ![]u8 {
     return std.fs.path.join(allocator, &.{ parent, name });
 }
 
-fn syncDir(allocator: std.mem.Allocator, src_path: []const u8, dest_path: []const u8, opts: Options, top: bool, trusted: bool, tmp: []const u8, stats: *Stats) !void {
+fn syncDir(allocator: std.mem.Allocator, src_path: []const u8, dest_path: []const u8, rel: []const u8, opts: Options, top: bool, trusted: bool, tmp: []const u8, stats: *Stats) !void {
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
 
@@ -148,14 +157,26 @@ fn syncDir(allocator: std.mem.Allocator, src_path: []const u8, dest_path: []cons
 
         switch (entry.kind) {
             .directory => {
+                const rel_sub = if (rel.len == 0)
+                    try allocator.dupe(u8, entry.name)
+                else
+                    try std.mem.concat(allocator, u8, &.{ rel, "/", entry.name });
+                defer allocator.free(rel_sub);
                 // A link (overlay) or a file where the source has a dir:
-                // remove it — `removeEntry` unlinks, never follows.
+                // remove it — `removeEntry` unlinks, never follows. Except
+                // the overlay this generate keeps (`keep_link`, #808).
                 if (isLink(dest_sub)) {
+                    if (opts.keep_link) |keep| {
+                        if (std.mem.eql(u8, keep, rel_sub)) {
+                            stats.kept += 1;
+                            continue;
+                        }
+                    }
                     try removeEntry(dest_sub);
                 } else if (destKind(dest_sub)) |k| {
                     if (k != .directory) try removeEntry(dest_sub);
                 }
-                try syncDir(allocator, src_sub, dest_sub, opts, false, trusted, tmp, stats);
+                try syncDir(allocator, src_sub, dest_sub, rel_sub, opts, false, trusted, tmp, stats);
             },
             .file => {
                 if (top and opts.preserve_top_zon and std.mem.eql(u8, entry.name, "build.zig.zon") and destKind(dest_sub) != null) {
@@ -605,6 +626,44 @@ test "syncTree: a link overlay over a source dir is unlinked (never followed) an
     // The game's own file behind the old link is untouched.
     var buf: [32]u8 = undefined;
     try testing.expectEqualStrings("// game source", try fx.tmp.dir.readFile(testing.io, "game/scripts/mod.rs", &buf));
+}
+
+test "syncTree: keep_link leaves a still-wanted overlay link in place, syncs a real dir there as usual (#808)" {
+    var fx = try Fixture.init();
+    defer fx.deinit();
+    _ = try fx.sync(.{});
+
+    try fx.tmp.dir.createDirPath(testing.io, "game/scripts");
+    try fx.tmp.dir.writeFile(testing.io, .{ .sub_path = "game/scripts/mod.rs", .data = "// game source" });
+    const game_scripts = try fx.tmp.dir.realPathFileAlloc(testing.io, "game/scripts", testing.allocator);
+    defer testing.allocator.free(game_scripts);
+    const overlay = try std.fs.path.join(testing.allocator, &.{ fx.dest, "src" });
+    defer testing.allocator.free(overlay);
+    try std.Io.Dir.cwd().deleteTree(testing.io, overlay);
+    std.Io.Dir.cwd().symLink(testing.io, game_scripts, overlay, .{ .is_directory = true }) catch return error.SkipZigTest;
+    const before = try std.Io.Dir.cwd().statFile(testing.io, overlay, .{ .follow_symlinks = false });
+
+    for (0..2) |_| {
+        const s = try fx.sync(.{ .keep_link = "src" });
+        try testing.expectEqual(@as(usize, 0), s.linked);
+        try testing.expectEqual(@as(usize, 0), s.removed);
+        try testing.expect(isLink(overlay));
+    }
+    const after = try std.Io.Dir.cwd().statFile(testing.io, overlay, .{ .follow_symlinks = false });
+    try testing.expectEqual(before.inode, after.inode);
+    // Nothing was mirrored through the link into the game dir.
+    try testing.expectError(error.FileNotFound, fx.tmp.dir.access(testing.io, "game/scripts/root.zig", .{}));
+
+    // A path that does not match keeps nothing: the placeholder comes back.
+    _ = try fx.sync(.{ .keep_link = "src/nested" });
+    try testing.expect(!isLink(overlay));
+    _ = try fx.stat("src/root.zig");
+
+    // A real dir at the kept path is synced like any other.
+    try fx.tmp.dir.deleteFile(testing.io, "pkg/src/root.zig");
+    try fx.tmp.dir.writeFile(testing.io, .{ .sub_path = "pkg/src/root.zig", .data = "pub const x = 2;" });
+    const s = try fx.sync(.{ .keep_link = "src" });
+    try testing.expectEqual(@as(usize, 1), s.linked);
 }
 
 test "syncTree: errors on missing source" {
