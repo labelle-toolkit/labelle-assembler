@@ -47,6 +47,7 @@
 
 const std = @import("std");
 const config = @import("config.zig");
+const removed_studio = @import("removed_studio.zig");
 const capabilities = @import("capabilities.zig");
 const backend_registry = @import("backend_registry.zig");
 const manifest_v2 = @import("codegen/manifest_v2.zig");
@@ -202,18 +203,36 @@ fn packageState(access: AccessFn, path: []const u8) PackageState {
 /// `local:` paths exactly as generation does. Every returned string is
 /// owned by `arena`.
 pub fn describe(arena: std.mem.Allocator, cfg_in: ProjectConfig, project_dir: []const u8, target: []const u8) !Description {
-    return describeWith(arena, cfg_in, project_dir, target, .{});
+    const env = config.globalEnviron().getAlloc(arena, removed_studio.env_var) catch null;
+    return describeWith(arena, cfg_in, project_dir, target, .{ .editor_preview_env = env });
 }
 
 pub const Options = struct {
+    /// The `LABELLE_EDITOR_PREVIEW` value (null: unset). `describe` reads
+    /// the process environment; tests pass it explicitly. labelle-studio's
+    /// editor-preview build was removed (#916): a wasm target that still
+    /// carries it fails `generate`, and `describe` reports the same.
+    editor_preview_env: ?[]const u8 = null,
     /// How the package directory is probed. Tests inject access errors a
     /// real filesystem cannot produce portably (e.g. permission denied when
     /// CI runs as root).
     access: AccessFn = defaultAccess,
 };
 
-/// `describe` with the probe options supplied.
+/// `describe` with the environment and probe options supplied.
 pub fn describeWith(arena: std.mem.Allocator, cfg_in: ProjectConfig, project_dir: []const u8, target: []const u8, opts: Options) !Description {
+    var desc = try describeTarget(arena, cfg_in, project_dir, target, opts);
+    // `generate` refuses a wasm target carrying LABELLE_EDITOR_PREVIEW=1
+    // before any provider check (labelle-assembler#916), so that is the
+    // reason it fails, whatever else the provider check would say.
+    if (parseTarget(target) == .wasm and removed_studio.envRequests(opts.editor_preview_env)) {
+        desc.supported = false;
+        desc.reason = removed_studio.env_message;
+    }
+    return desc;
+}
+
+fn describeTarget(arena: std.mem.Allocator, cfg_in: ProjectConfig, project_dir: []const u8, target: []const u8, opts: Options) !Description {
     var cfg = cfg_in;
     const platform = parseTarget(target);
     if (platform) |p| cfg.platform = p;
@@ -1032,3 +1051,29 @@ const test_manifest_acme =
     \\    },
     \\}
 ;
+
+test "describe: LABELLE_EDITOR_PREVIEW=1 on wasm reports generate's StudioRemoved message (#916)" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    const a = f.arena();
+    // The "happy: wgpu on wasm with the web contract" row: supported.
+    try installCase(&f, .{ .name = "wgpu on wasm", .cfg = wgpu_cfg, .target = "wasm", .pkg = wgpu_dir, .id = "labelle.wgpu", .caps = ".compressed_textures, .wasm", .platforms = loop_desktop ++ callback_wasm, .hook = true, .expect = null });
+    const cfg = try f.parse(wgpu_cfg);
+
+    // Unset, or off: the provider verdict stands.
+    const plain = try describeWith(a, cfg, f.dir, "wasm", .{});
+    const off = try describeWith(a, cfg, f.dir, "wasm", .{ .editor_preview_env = "0" });
+    try testing.expect(plain.supported);
+    try testing.expect(off.supported);
+
+    // On, for wasm: generate's message, whatever the provider says.
+    const on = try describeWith(a, cfg, f.dir, "wasm", .{ .editor_preview_env = "1" });
+    try testing.expect(!on.supported);
+    try testing.expectEqualStrings(removed_studio.env_message, on.reason.?);
+    try testing.expectError(error.StudioRemoved, removed_studio.checkEnv(true, "1"));
+
+    // Off wasm the variable is ignored, as generate ignores it.
+    const desktop = try describeWith(a, cfg, f.dir, "desktop", .{ .editor_preview_env = "1" });
+    const desktop_plain = try describeWith(a, cfg, f.dir, "desktop", .{});
+    try testing.expectEqual(desktop_plain.supported, desktop.supported);
+}

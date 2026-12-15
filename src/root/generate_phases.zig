@@ -18,7 +18,6 @@
 //! end-to-end shape.
 
 const std = @import("std");
-const zon_owned = @import("../zon_owned.zig");
 const builtin = @import("builtin");
 const config = @import("../config.zig");
 const scanner = @import("../scanner.zig");
@@ -29,7 +28,6 @@ const plugin_params = @import("../plugin_params.zig");
 const script_scanner = @import("../script_scanner.zig");
 const main_zig = @import("../main_zig.zig");
 const pack_root_gen = @import("../codegen/pack_root.zig");
-const manifest_v2 = @import("../codegen/manifest_v2.zig");
 const scan = @import("../codegen/scan.zig");
 const pack_scan = @import("pack_scan.zig");
 

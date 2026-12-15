@@ -104,8 +104,8 @@ pub fn cmdCheck(allocator: std.mem.Allocator, io: std.Io, args: *std.process.Arg
     } else |err| switch (err) {
         // The parse already logged the hint; `runLint` would parse (and log)
         // it again, so report the failure here, once (labelle-assembler#914,
-        // #915).
-        error.BackendRemoved, error.ScriptingRemoved => {
+        // #915, #916).
+        error.BackendRemoved, error.ScriptingRemoved, error.StudioRemoved => {
             std.log.err("labelle-assembler check: {s} (in '{s}')", .{ @errorName(err), root });
             std.process.exit(1);
         },

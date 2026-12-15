@@ -31,6 +31,10 @@ pub const Error = error{StudioRemoved};
 pub const hint = "labelle-studio support (the editor-preview wasm build for its Play mode) was removed from labelle " ++
     "(labelle-assembler#916); build without it";
 
+/// What `generate` prints, and `describe` reports as its `reason`, when a
+/// wasm target still carries `LABELLE_EDITOR_PREVIEW=1`.
+pub const env_message = "labelle-assembler: " ++ env_var ++ " is set, but " ++ hint;
+
 /// True when an `LABELLE_EDITOR_PREVIEW` value asks for the build: `1` or
 /// `true`, the spellings the old switch accepted. Anything else (`0`,
 /// `false`, empty) was already "off".
@@ -47,7 +51,7 @@ pub fn checkEnv(is_wasm: bool, env_value: ?[]const u8) Error!void {
     // Silenced under test: the Zig test runner fails any test that logs an
     // error, even when the error is the asserted outcome.
     if (!@import("builtin").is_test) {
-        std.log.err("labelle-assembler: {s} is set, but {s}", .{ env_var, hint });
+        std.log.err("{s}", .{env_message});
     }
     return error.StudioRemoved;
 }
@@ -113,6 +117,11 @@ test "check: a project that still sets .editor_preview fails with StudioRemoved"
     try check(testing.allocator, ".{ .name = \"game\" }");
     // Malformed ZON is the typed parse's call.
     try check(testing.allocator, ".{ .name = ");
+}
+
+test "env_message: names the variable and the removal" {
+    try testing.expect(std.mem.startsWith(u8, env_message, "labelle-assembler: LABELLE_EDITOR_PREVIEW is set"));
+    try testing.expect(std.mem.endsWith(u8, env_message, hint));
 }
 
 test "hint: names labelle-studio, the removal and the ticket" {
