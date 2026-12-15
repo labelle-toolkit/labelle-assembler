@@ -17,6 +17,7 @@ const script_scanner = @import("../script_scanner.zig");
 const scene_name_lint = @import("../scene_name_lint.zig");
 const main_zig = @import("../main_zig.zig");
 const scan = @import("../codegen/scan.zig");
+const pack_resources = @import("../pack_resources.zig");
 const idents = @import("../codegen/idents.zig");
 
 /// Copy + scan one convention subdir of a pack into the generated target,
@@ -158,11 +159,31 @@ pub fn scanPackScriptsAt(
     return true;
 }
 
+/// `scanPackWithFrames` with no atlas frames: staged prefabs keep their bare
+/// sprite refs. Not for a pack with atlas `.resources` that then goes through
+/// `pack_resources.processPackAssets`: the asset pass only validates staged
+/// prefabs (#800), so their refs must already be namespaced. `generate` uses
+/// `scanPackWithFrames` with `pack_resources.collectSourceFrames`.
 pub fn scanPack(
     allocator: std.mem.Allocator,
     pack_src_dir: []const u8,
     target_dir: []const u8,
     pack_name: []const u8,
+) !main_zig.PackScan {
+    return scanPackWithFrames(allocator, pack_src_dir, target_dir, pack_name, &.{});
+}
+
+/// `scanPack` for a pack that ships atlases (`.resources`). `own_frames` are
+/// the pack's bare frame names (`pack_resources.collectSourceFrames`); each
+/// staged prefab's `sprite_name` naming one of them is written already
+/// namespaced to `<pack>/<frame>`, so `pack_resources` finds nothing left to
+/// rewrite and the prefab keeps its mtime across generates (#800).
+pub fn scanPackWithFrames(
+    allocator: std.mem.Allocator,
+    pack_src_dir: []const u8,
+    target_dir: []const u8,
+    pack_name: []const u8,
+    own_frames: []const []const u8,
 ) !main_zig.PackScan {
     const import_prefix = try allocator.print("packs/{s}", .{pack_name});
     errdefer allocator.free(import_prefix);
@@ -203,7 +224,7 @@ pub fn scanPack(
     // writes the (possibly rewritten) result to the destination only when it
     // differs, so the source pack tree is never mutated and an unchanged
     // prefab keeps its mtime (#674).
-    try rewritePackPrefabRefs(allocator, pack_src_dir, dst_base, pack_name, component_names, prefab_names);
+    try rewritePackPrefabRefs(allocator, pack_src_dir, dst_base, pack_name, component_names, prefab_names, own_frames);
 
     // Verb-surface files (RFC §6, #498 PR 4): a pack's root-level
     // `queries.zig` / `commands.zig` are copied beside the convention
@@ -292,6 +313,7 @@ fn rewritePackPrefabRefs(
     pack_name: []const u8,
     component_names: []const []const u8,
     prefab_names: []const []const u8,
+    own_frames: []const []const u8,
 ) !void {
     // Nothing to walk without prefab files. Note the guard is intentionally
     // NOT gated on `component_names` — a component-less pack can still have
@@ -336,7 +358,11 @@ fn rewritePackPrefabRefs(
         };
         defer allocator.free(src);
 
-        const rewritten = try scan.rewritePackLocalRefs(allocator, src, keys.items, prefab_names, prefix);
+        const local = try scan.rewritePackLocalRefs(allocator, src, keys.items, prefab_names, prefix);
+        defer allocator.free(local);
+        // Sprite refs to the pack's own atlas frames (#574), applied here so
+        // the staged prefab is final in one write (#800).
+        const rewritten = try pack_resources.namespaceSpriteRefs(allocator, local, pack_name, own_frames);
         defer allocator.free(rewritten);
 
         // Generate-time net (#516): a component-declaration position that
