@@ -235,12 +235,16 @@ pub fn processOnePack(
     const dst_base = try std.fs.path.join(allocator, &.{ target_dir, "packs", pack_name });
     defer allocator.free(dst_base);
 
-    // 1. Build each own atlas JSON shipped under `assets/` in its FINAL form,
-    //    straight from the SOURCE: frame keys namespaced to `<pack>/<frame>`.
-    //    The asset copy below leaves these files out and they are written
-    //    once, only when the staged bytes differ — copying the source and
-    //    rewriting the copy after would move their mtime on every generate
-    //    (#800). The source pack tree is never mutated.
+    // 1. Build each own atlas JSON readable at the SOURCE (under `assets/`
+    //    or not) in its FINAL form: frame keys namespaced to `<pack>/<frame>`.
+    //    The asset copy below leaves the `assets/` ones out and every staged
+    //    atlas is written once, only when the staged bytes differ — copying
+    //    the source and rewriting the copy after would move their mtime on
+    //    every generate (#800). Neither the source pack tree nor an existing
+    //    target copy is ever read back and namespaced in place: that compounds
+    //    (`terrain/terrain/…`) on every generate (#863). An atlas unreadable at
+    //    the source contributes no frames, so a ref to it fails validation
+    //    loudly instead of resolving against a stale target copy.
     var own_frames: std.ArrayList([]const u8) = .empty;
     defer {
         for (own_frames.items) |f| allocator.free(f);
@@ -257,9 +261,12 @@ pub fn processOnePack(
         skip.deinit(allocator);
     }
     for (entry.manifest.resources) |res| {
-        const rel = (try sourceAtlasRel(allocator, res)) orelse continue;
-        var rel_owned = true;
-        defer if (rel_owned) allocator.free(rel);
+        if (res.kind() != .atlas) continue;
+        // Null for an atlas outside `assets/`: staged all the same, but the
+        // asset copy never walks it, so there is nothing to skip.
+        const rel = try sourceAtlasRel(allocator, res);
+        var rel_owned = rel != null;
+        defer if (rel_owned) allocator.free(rel.?);
         const src_bytes = (try readSourceAtlas(allocator, pack_src_dir, res.json)) orelse continue;
         defer allocator.free(src_bytes);
         const frames = try collectAtlasFramesFromBytes(allocator, src_bytes);
@@ -276,8 +283,10 @@ pub fn processOnePack(
         errdefer allocator.free(final);
         // Append `rel` first so `final` is owned by exactly one of
         // `errdefer` / `staged` at any failure point.
-        try skip.append(allocator, rel);
-        rel_owned = false;
+        if (rel) |r| {
+            try skip.append(allocator, r);
+            rel_owned = false;
+        }
         try staged.append(allocator, .{ .json = res.json, .bytes = final });
     }
 
@@ -295,30 +304,6 @@ pub fn processOnePack(
             if (std.fs.path.dirname(json_path)) |parent| try cwd.createDirPath(io, parent);
             _ = try write_if_changed.writeIfChanged(io, cwd, json_path, st.bytes);
         }
-    }
-
-    // Any other atlas (outside `assets/`, or unreadable at the source) keeps
-    // the original path: collect the frames from the target copy, if one
-    // exists, and namespace it in place. The prefabs `scanPack` staged were
-    // already namespaced with every atlas readable at the source, this one
-    // included when it is (`collectSourceFrames`). This in-place rewrite of
-    // the target copy is not idempotent across generates (#863).
-    for (entry.manifest.resources) |res| {
-        if (res.kind() != .atlas) continue;
-        if (isStaged(staged.items, res.json)) continue;
-        const json_path = try std.fs.path.join(allocator, &.{ dst_base, res.json });
-        defer allocator.free(json_path);
-        const frames = collectAtlasFrames(allocator, json_path) catch continue;
-        defer {
-            for (frames) |f| allocator.free(f);
-            allocator.free(frames);
-        }
-        for (frames) |f| {
-            const dup = try allocator.dupe(u8, f);
-            errdefer allocator.free(dup);
-            try own_frames.append(allocator, dup);
-        }
-        try namespaceAtlasFile(allocator, json_path, pack_name, frames);
     }
 
     // 3. Resolve `depends_on_resources` — each must exist in the merged list;
@@ -373,14 +358,10 @@ const StagedAtlas = struct {
     bytes: []u8,
 };
 
-fn isStaged(staged: []const StagedAtlas, json: []const u8) bool {
-    for (staged) |st| if (std.mem.eql(u8, st.json, json)) return true;
-    return false;
-}
-
 /// The path of an atlas resource's JSON below the pack's `assets/` dir (what
 /// the asset copy walks), or null for a non-atlas resource or a JSON shipped
-/// elsewhere. Those keep the copy-then-namespace path. The path is normalized
+/// elsewhere (staged all the same, just not skipped by the copy, which never
+/// walks them; #863). The path is normalized
 /// first (`assets/./tiles.json` -> `tiles.json`) so it matches the copy
 /// walk's `/`-joined keys; otherwise the copy would not skip the atlas and
 /// would overwrite the staged one on every generate. Caller owns the result.
@@ -413,8 +394,8 @@ test "sourceAtlasRel: normalizes the path below assets/ (#800)" {
 }
 
 /// Read a pack atlas JSON from the pack SOURCE. Null when it can't be read
-/// (missing, too large, …): the caller then falls back to the target copy,
-/// as before #800. Only allocation failure is an error.
+/// (missing, too large, …): the atlas then contributes no frames — the target
+/// copy is never read instead (#863). Only allocation failure is an error.
 fn readSourceAtlas(allocator: std.mem.Allocator, pack_src_dir: []const u8, json: []const u8) !?[]u8 {
     const io = config.globalIo();
     const path = try std.fs.path.join(allocator, &.{ pack_src_dir, json });
@@ -477,8 +458,8 @@ const PrefabFrames = struct {
 /// `<pack_src_dir>/prefabs/`) is already namespaced with every frame readable
 /// at the source and is only validated: namespacing it again would turn a
 /// staged `terrain/a.png` (from `a.png`) into `terrain/terrain/a.png` (#800).
-/// A frame only the target copy has (an atlas missing at the source) then
-/// fails validation loudly instead of picking a frame silently.
+/// A ref to an atlas missing at the source then fails validation loudly
+/// instead of picking a frame silently (#863).
 fn processPackPrefabs(
     allocator: std.mem.Allocator,
     dst_base: []const u8,
@@ -607,29 +588,6 @@ pub fn collectAtlasFramesFromBytes(allocator: std.mem.Allocator, bytes: []const 
         try out.append(allocator, dup);
     }
     return out.toOwnedSlice(allocator);
-}
-
-/// Rewrite (in place, on disk) an atlas JSON file's frame keys to the
-/// namespaced `<pack>/<frame>` form. `frames` is the bare-name set from
-/// `collectAtlasFrames`. No-op when the file already carries no bare key.
-pub fn namespaceAtlasFile(
-    allocator: std.mem.Allocator,
-    json_path: []const u8,
-    pack_name: []const u8,
-    frames: []const []const u8,
-) !void {
-    const io = config.globalIo();
-    const cwd = std.Io.Dir.cwd();
-    const bytes = try cwd.readFileAlloc(io, json_path, allocator, .limited(16 * 1024 * 1024));
-    defer allocator.free(bytes);
-
-    const rewritten = try namespaceAtlasFrameKeys(allocator, bytes, pack_name, frames);
-    defer allocator.free(rewritten);
-    if (std.mem.eql(u8, rewritten, bytes)) return;
-
-    var f = try cwd.createFile(io, json_path, .{});
-    defer f.close(io);
-    try f.writeStreamingAll(io, rewritten);
 }
 
 /// Prefix each bare frame KEY (`"grass.png":`) with `<pack>/`. A frame name in
@@ -1498,8 +1456,8 @@ test "pack .resources: an atlas outside assets/ is applied by the scan, once —
     try writeTestFile(tmp.dir, "src/terrain/extra/fb.json",
         \\{ "frames": { "terrain/a.png": { "frame": {} } }, "meta": { "image": "fb.png" } }
     );
-    // The target copy of the outside-`assets/` atlas (the asset pass
-    // namespaces it in place).
+    // A leftover target copy of the outside-`assets/` atlas: never read back
+    // or namespaced in place, it is overwritten from the source (#863).
     try writeTestFile(tmp.dir, "target/packs/terrain/extra/fb.json",
         \\{ "frames": { "terrain/a.png": { "frame": {} } }, "meta": { "image": "fb.png" } }
     );
@@ -1531,29 +1489,87 @@ test "pack .resources: an atlas outside assets/ is applied by the scan, once —
     };
     const entry = PackEntry{ .plugin = .{ .name = "terrain" }, .manifest = manifest };
 
+    // Twice: the second generate must neither compound the outside-`assets/`
+    // atlas's keys (`terrain/terrain/terrain/a.png`) nor move the refs (#863).
+    for (0..2) |_| {
+        const frames = try collectSourceFrames(allocator, entry.manifest.resources, src_path);
+        defer freeFrames(allocator, frames);
+        var scanned = try pack_scan.scanPackWithFrames(allocator, src_path, target_path, "terrain", frames);
+        scanned.deinit(allocator);
+        try processOnePack(allocator, entry, &.{}, src_path, target_path);
+
+        const fb = try tmp.dir.readFileAlloc(tio, "target/packs/terrain/extra/fb.json", allocator, .limited(1 << 20));
+        defer allocator.free(fb);
+        try testing.expectEqualStrings(
+            \\{ "frames": { "terrain/terrain/a.png": { "frame": {} } }, "meta": { "image": "fb.png" } }
+        , fb);
+        const bare = try tmp.dir.readFileAlloc(tio, "target/packs/terrain/prefabs/bare.jsonc", allocator, .limited(1 << 20));
+        defer allocator.free(bare);
+        try testing.expectEqualStrings(
+            \\{ "Sprite": { "sprite_name": "terrain/a.png" } }
+        , bare);
+        const nested = try tmp.dir.readFileAlloc(tio, "target/packs/terrain/prefabs/nested.jsonc", allocator, .limited(1 << 20));
+        defer allocator.free(nested);
+        try testing.expectEqualStrings(
+            \\{ "Sprite": { "sprite_name": "terrain/terrain/a.png" } }
+        , nested);
+        const flat = try tmp.dir.readFileAlloc(tio, "target/packs/terrain/prefabs/flat.jsonc", allocator, .limited(1 << 20));
+        defer allocator.free(flat);
+        testing.expect(std.mem.indexOf(u8, flat, "[{ \"Sprite\": { \"sprite_name\": \"terrain/terrain/a.png\" } }]") != null and
+            std.mem.indexOf(u8, flat, "\"Sprite\": { \"sprite_name\": \"terrain/a.png\" }") != null) catch |err| {
+            std.debug.print("flat prefab staged as:\n{s}\n", .{flat});
+            return err;
+        };
+    }
+}
+
+test "pack .resources: an atlas missing at the source contributes no frames, and its stale target copy is left alone (#863)" {
+    const allocator = testing.allocator;
+    const tio = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    // `fb` is declared but gone from the source; an older generate left a
+    // target copy holding a bare `a.png`. A `terrain/a.png` ref must not
+    // resolve through that stale copy.
+    try writeTestFile(tmp.dir, "src/terrain/assets/tiles.json",
+        \\{ "frames": { "grass.png": { "frame": {} } }, "meta": { "image": "tiles.png" } }
+    );
+    try writeTestFile(tmp.dir, "src/terrain/assets/tiles.png", "PNGDATA");
+    const stale =
+        \\{ "frames": { "a.png": { "frame": {} } }, "meta": { "image": "fb.png" } }
+    ;
+    try writeTestFile(tmp.dir, "target/packs/terrain/extra/fb.json", stale);
+    try writeTestFile(tmp.dir, "src/terrain/prefabs/tile.jsonc",
+        \\{ "Sprite": { "sprite_name": "terrain/a.png" } }
+    );
+
+    const src_path = try tmp.dir.realPathFileAlloc(tio, "src/terrain", allocator);
+    defer allocator.free(src_path);
+    const target_path = try tmp.dir.realPathFileAlloc(tio, "target", allocator);
+    defer allocator.free(target_path);
+
+    const manifest = plugin_manifest.PackManifest{
+        .name = "terrain",
+        .manifest_version = 1,
+        .convention_dirs = .copy_and_scan,
+        .resources = &.{
+            .{ .name = "tiles", .json = "assets/tiles.json", .texture = "assets/tiles.png" },
+            .{ .name = "fb", .json = "extra/fb.json", .texture = "extra/fb.png" },
+        },
+        .allocator = allocator,
+    };
+    const entry = PackEntry{ .plugin = .{ .name = "terrain" }, .manifest = manifest };
+
     const frames = try collectSourceFrames(allocator, entry.manifest.resources, src_path);
     defer freeFrames(allocator, frames);
     var scanned = try pack_scan.scanPackWithFrames(allocator, src_path, target_path, "terrain", frames);
     scanned.deinit(allocator);
-    try processOnePack(allocator, entry, &.{}, src_path, target_path);
+    try testing.expectError(error.DanglingSpriteRef, processOnePack(allocator, entry, &.{}, src_path, target_path));
 
-    const bare = try tmp.dir.readFileAlloc(tio, "target/packs/terrain/prefabs/bare.jsonc", allocator, .limited(1 << 20));
-    defer allocator.free(bare);
-    try testing.expectEqualStrings(
-        \\{ "Sprite": { "sprite_name": "terrain/a.png" } }
-    , bare);
-    const nested = try tmp.dir.readFileAlloc(tio, "target/packs/terrain/prefabs/nested.jsonc", allocator, .limited(1 << 20));
-    defer allocator.free(nested);
-    try testing.expectEqualStrings(
-        \\{ "Sprite": { "sprite_name": "terrain/terrain/a.png" } }
-    , nested);
-    const flat = try tmp.dir.readFileAlloc(tio, "target/packs/terrain/prefabs/flat.jsonc", allocator, .limited(1 << 20));
-    defer allocator.free(flat);
-    testing.expect(std.mem.indexOf(u8, flat, "[{ \"Sprite\": { \"sprite_name\": \"terrain/terrain/a.png\" } }]") != null and
-        std.mem.indexOf(u8, flat, "\"Sprite\": { \"sprite_name\": \"terrain/a.png\" }") != null) catch |err| {
-        std.debug.print("flat prefab staged as:\n{s}\n", .{flat});
-        return err;
-    };
+    const fb = try tmp.dir.readFileAlloc(tio, "target/packs/terrain/extra/fb.json", allocator, .limited(1 << 20));
+    defer allocator.free(fb);
+    try testing.expectEqualStrings(stale, fb);
 }
 
 test "generated resource loader for a merged pack atlas compiles under AstGen" {
