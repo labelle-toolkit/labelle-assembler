@@ -574,10 +574,8 @@ pub fn linkAndScan(
 
 /// Scan a fully-resolved directory (recursively, NO link/copy) for file
 /// stems matching `ext` — sorted, subfolder paths `/`-joined, the exact
-/// `linkAndScan` stem contract. A missing dir scans empty. Motivating
-/// use: the typescript transpile phase re-scans the target's
-/// MATERIALIZED script dir (copied `.js` + tsc-emitted `.js`) after the
-/// link was already placed and replaced — there is nothing left to link.
+/// `linkAndScan` stem contract. A missing dir scans empty. For dirs that
+/// are already in place, where there is nothing left to link.
 pub fn scanDirAbs(
     allocator: std.mem.Allocator,
     dir_path: []const u8,

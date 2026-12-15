@@ -417,8 +417,7 @@ pub fn build(b: *std.Build) void {
         // Schema-declared plugin params (#591): e2e through the real
         // `generate` — schema + `.params` → staged params module + build.zig
         // injection; violations fail before any target write; params-less
-        // projects stay byte-identical; a `.language` param names the
-        // scripting removal (#915).
+        // projects stay byte-identical.
         "test/plugin_params_tests.zig",
         // Plugin build-integration hooks (#586): plugin.labelle `.build`
         // steps through the real `generate` — wiring pins, the additive

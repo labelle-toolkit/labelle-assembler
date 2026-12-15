@@ -83,7 +83,12 @@ pub const ReceiverKind = enum { root_hook, pack_hook, flow_handler };
 ///                into (`game_init`, `frame_start`, `entity_created`, …).
 ///                These are dispatched by the engine itself, not emitted
 ///                by game code.
-pub const EventOwner = enum { game, pack, plugin, engine, engine_hook };
+///   * `script` — LEGACY, never emitted. Script-declared events went away
+///                with labelle-scripting (labelle-assembler#915); the
+///                value is still accepted so a `labelle.hook-routes/v1`
+///                sidecar written before that still reads back until the
+///                next generate rewrites it.
+pub const EventOwner = enum { game, pack, plugin, engine, engine_hook, script };
 
 /// Whether the variant survives into the generated `GameEvents` union.
 ///
