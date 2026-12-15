@@ -418,20 +418,20 @@ test "renderRoutes: renders both forms, and a filter narrows without renumbering
     defer tmp.cleanup();
     const io = std.testing.io;
     try tmp.dir.createDirPath(io, "hooks");
-    try tmp.dir.writeFile(io, .{ .sub_path = "hooks/first.zig", .data = 
+    try tmp.dir.writeFile(io, .{ .sub_path = "hooks/first.zig", .data =
         \\pub const First = struct {
         \\    pub fn ping(self: *First, ev: anytype) void { _ = self; _ = ev; }
         \\};
         \\
     });
-    try tmp.dir.writeFile(io, .{ .sub_path = "hooks/second.zig", .data = 
+    try tmp.dir.writeFile(io, .{ .sub_path = "hooks/second.zig", .data =
         \\pub const Second = struct {
         \\    pub fn ping(self: *Second, ev: anytype) void { _ = self; _ = ev; }
         \\};
         \\
     });
     try tmp.dir.createDirPath(io, "events");
-    try tmp.dir.writeFile(io, .{ .sub_path = "events/ping.zig", .data = 
+    try tmp.dir.writeFile(io, .{ .sub_path = "events/ping.zig", .data =
         \\pub const Ping = struct { n: u8 = 0 };
         \\
     });

@@ -75,6 +75,11 @@ jobs:
         if: runner.os == 'macOS'
         run: brew install sdl2 sdl2_mixer
 
+      # Formatting gate (#865): only on one OS so the check runs once.
+      - name: zig fmt --check
+        if: matrix.os == 'ubuntu-latest'
+        run: zig fmt --check src build.zig
+
       - name: Build
         run: zig build
 
