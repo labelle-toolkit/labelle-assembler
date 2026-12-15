@@ -69,12 +69,8 @@ const ENGINE_REALM = "engine";
 /// Hand-written pretty-printer — same rationale as the flow catalog:
 /// small, stable, diffable, no schema needed to hand-read.
 pub fn writeManifestJson(w: *std.Io.Writer, d: ManifestData) !void {
-    var ts_buf: [32]u8 = undefined;
-    const ts = jw.formatTimestamp(&ts_buf);
-
     try w.writeAll("{\n");
     try w.print("  \"schema\": \"{s}\",\n", .{SCHEMA_VERSION});
-    try w.print("  \"generated_at\": \"{s}\",\n", .{ts});
 
     try writeIndex(w, d);
     try w.writeAll(",\n");

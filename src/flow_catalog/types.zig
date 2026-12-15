@@ -154,13 +154,9 @@ pub const ModuleGroup = struct {
     coercions: []CoercionEntry = &.{},
 };
 
-/// The full catalog as it ends up on disk. Self-describes its source
-/// timestamp so the editor can compare against a cached snapshot.
+/// The full catalog as it ends up on disk. Carries no timestamp (#859):
+/// the editor keys its cache on the file's mtime.
 pub const Catalog = struct {
-    /// ISO-8601-ish UTC timestamp the sidecar was generated. Format:
-    /// `"YYYY-MM-DDTHH:MM:SSZ"` — minute-resolution is enough for the
-    /// editor's mtime cache.
-    generated_at: []const u8,
     /// One entry per module that contributed at least one FlowNode or
     /// PinStyle. Order matches discovery order (plugins first, then
     /// game scripts) — which matches the existing
