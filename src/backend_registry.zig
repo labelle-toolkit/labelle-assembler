@@ -537,15 +537,15 @@ test "identity: a third party claiming labelle.* is rejected" {
 }
 
 test "identity: a local dev checkout may legitimately be labelle.*" {
-    // The retained in-tree sokol fixture (`local:backends/sokol`) is
-    // labelle.sokol — local repos are trusted dev overrides, exempt from the
+    // The in-tree bgfx_v2 fixture (`local:backends/bgfx_v2`) is
+    // labelle.bgfx — local repos are trusted dev overrides, exempt from the
     // reserved-namespace rule.
     const cfg = config.ProjectConfig{
         .name = "g",
-        .backend = .sokol,
-        .backend_package = .{ .name = "sokol", .repo = "local:backends/sokol" },
+        .backend = .bgfx,
+        .backend_package = .{ .name = "bgfx_v2", .repo = "local:backends/bgfx_v2" },
     };
-    try validateProviderIdentity(cfg, "labelle.sokol");
+    try validateProviderIdentity(cfg, "labelle.bgfx");
 }
 
 test "identity: a third-party vendor namespace is accepted" {
@@ -607,14 +607,14 @@ test "privilege: a third-party declaring a privileged lifecycle block is rejecte
 }
 
 test "privilege: a labelle.* provider may declare the privileged blocks (#461)" {
-    // The built-in sokol/bgfx path: a reserved-namespace id (validated official/
+    // The built-in bgfx path: a reserved-namespace id (validated official/
     // local by `validateProviderIdentity`) is entitled to the privileged blocks.
     const cfg = config.ProjectConfig{
         .name = "g",
-        .backend = .sokol,
-        .backend_package = .{ .name = "sokol", .repo = "local:backends/sokol" },
+        .backend = .bgfx,
+        .backend_package = .{ .name = "bgfx_v2", .repo = "local:backends/bgfx_v2" },
     };
-    try assertLifecyclePrivilege(cfg, true, "labelle.sokol");
+    try assertLifecyclePrivilege(cfg, true, "labelle.bgfx");
 }
 
 test "identity: a spoof repo merely CONTAINING labelle-toolkit/ is rejected (#453 security)" {

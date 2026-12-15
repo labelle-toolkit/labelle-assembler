@@ -5,9 +5,7 @@ const h = @import("helpers.zig");
 
 const engine_template = h.engine_template;
 const raylib_lifecycle = h.raylib_lifecycle;
-const sokol_lifecycle = h.sokol_lifecycle;
 const null_lifecycle = h.null_lifecycle;
-const sokol_alloc_lifecycle = h.sokol_alloc_lifecycle;
 const empty_names = h.empty_names;
 const ScriptEntry = h.ScriptEntry;
 const empty_entries = h.empty_entries;
@@ -165,17 +163,19 @@ pub const WEB_ASTC_FALLBACK = struct {
         try expectAstGenOk(main_zig);
     }
 
-    test "sokol callback init routes the fallback through the helper too" {
+    test "wasm callback init routes the fallback through the helper too" {
+        h.setAcmeCallbackLifecycle();
+        defer h.clearLifecycleOverrides();
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .sokol,
+            .backend_package = h.acme_callback_fixture_package,
             .platform = .wasm,
             .ecs = .mock,
             .resources = &.{
                 .{ .name = "tiles", .json = "assets/tiles.json", .texture = "assets/tiles.astc", .texture_fallback = "assets/tiles.png", .lazy = true },
             },
-        }, sokol_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, h.acme_callback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, main_zig, helper_sig));
@@ -259,21 +259,21 @@ pub const RESOURCE_EMISSION = struct {
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "g.assets.acquire(\"banner\")") == null);
     }
 
-    test "image resource on the sokol callback path panics instead of returning (#675)" {
-        // The sokol init callback has no error channel, so the emitted
+    test "image resource on the callback path panics instead of returning (#675)" {
+        // A callback init has no error channel, so the emitted
         // registration must not `return err` — same contract the other
         // three kinds honour via `.catch_panic_style`.
-        h.setSokolLifecycle();
+        h.setAcmeCallbackLifecycle();
         defer h.clearLifecycleOverrides();
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .sokol,
+            .backend_package = h.acme_callback_fixture_package,
             .ecs = .mock,
             .resources = &.{
                 .{ .name = "logo", .image = "assets/logo.png", .lazy = false },
             },
-        }, sokol_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, h.acme_callback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "@panic(\"failed to register image: logo\")") != null);
@@ -852,38 +852,38 @@ pub const GATED_ADAPTER_WIRING = struct {
         try std.testing.expect(font_pos < load_pos);
     }
 
-    test "sokol callback path also gates audio/font adapters" {
-        // Sokol/wasm uses buildCallbackInitCode rather than
+    test "callback path also gates audio/font adapters" {
+        // Callback backends use buildCallbackInitCode rather than
         // buildSetupCode — the gating must hold there too.
-        h.setSokolLifecycle();
+        h.setAcmeCallbackLifecycle();
         defer h.clearLifecycleOverrides();
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .sokol,
+            .backend_package = h.acme_callback_fixture_package,
             .ecs = .mock,
             .resources = &.{
                 .{ .name = "boss_theme", .sound = "audio/boss.ogg" },
             },
-        }, sokol_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, h.acme_callback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "AudioBackendAdapter") != null);
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "FontBackendAdapter") == null);
     }
 
-    test "sokol callback path: font-only project gets font adapter, not audio" {
-        h.setSokolLifecycle();
+    test "callback path: font-only project gets font adapter, not audio" {
+        h.setAcmeCallbackLifecycle();
         defer h.clearLifecycleOverrides();
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .sokol,
+            .backend_package = h.acme_callback_fixture_package,
             .ecs = .mock,
             .resources = &.{
                 .{ .name = "ui_font", .font = "fonts/ui.ttf" },
             },
-        }, sokol_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, h.acme_callback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "FontBackendAdapter") != null);

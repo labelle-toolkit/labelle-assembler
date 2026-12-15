@@ -61,10 +61,11 @@ fn indexOfOrFail(haystack: []const u8, needle: []const u8) !usize {
     };
 }
 
-/// The in-tree sokol backend fixture as an ABSOLUTE `local:` repo (staged
-/// games live in tmp dirs, so the repo-relative spelling can't resolve).
-fn sokolFixtureRepoAbs(allocator: std.mem.Allocator) ![]const u8 {
-    const abs = try std.Io.Dir.cwd().realPathFileAlloc(io, "backends/sokol", allocator);
+/// The in-tree third-party `acme_callback` backend fixture (v2 manifest +
+/// desktop entry template) as an ABSOLUTE `local:` repo (staged games live in
+/// tmp dirs, so the repo-relative spelling can't resolve).
+fn backendFixtureRepoAbs(allocator: std.mem.Allocator) ![]const u8 {
+    const abs = try std.Io.Dir.cwd().realPathFileAlloc(io, "backends/acme_callback", allocator);
     defer allocator.free(abs);
     return allocator.print("local:{s}", .{abs});
 }
@@ -115,8 +116,7 @@ const StagedProject = struct {
         _ = self;
         return .{
             .name = "buildsteps-game",
-            .backend = .sokol,
-            .backend_package = .{ .name = "sokol", .repo = backend_repo },
+            .backend_package = .{ .name = "acme_callback", .repo = backend_repo },
             .ecs = .mock,
             // The exe target emits main.zig, which requires the project's
             // declared y-axis convention (RFC-Y-AXIS-CONVENTION build guard).
@@ -173,11 +173,11 @@ pub const BUILD_STEPS_E2E = struct {
         var staged = try StagedProject.init(allocator, manifest);
         defer staged.deinit(allocator);
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         try generate.generate(allocator, staged.config(backend_repo), staged.out_abs, staged.game_abs, .{ .is_tests_target = false });
 
-        const build_zig = try staged.tmp.dir.readFileAlloc(io, "out/sokol_desktop/build.zig", allocator, .limited(1024 * 1024));
+        const build_zig = try staged.tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/build.zig", allocator, .limited(1024 * 1024));
         defer allocator.free(build_zig);
 
         // ── Wiring pins against the REAL generated build.zig ──
@@ -219,7 +219,7 @@ pub const BUILD_STEPS_E2E = struct {
 
         // The {cache} dir was created at generate (a command's first write
         // must not hit a missing parent).
-        try staged.tmp.dir.access(io, "out/sokol_desktop/plugin-build/buildsteps", .{});
+        try staged.tmp.dir.access(io, "out/acme_callback_desktop/plugin-build/buildsteps", .{});
 
         // ── The runnable proof: splice the EMITTED lines into a minimal
         // build.zig and drive a real `zig build` + run. Every functional
@@ -316,11 +316,11 @@ pub const BUILD_STEPS_E2E = struct {
         var staged = try StagedProject.init(allocator, no_build_manifest);
         defer staged.deinit(allocator);
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         try generate.generate(allocator, staged.config(backend_repo), staged.out_abs, staged.game_abs, .{ .is_tests_target = false });
 
-        const build_zig = try staged.tmp.dir.readFileAlloc(io, "out/sokol_desktop/build.zig", allocator, .limited(1024 * 1024));
+        const build_zig = try staged.tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/build.zig", allocator, .limited(1024 * 1024));
         defer allocator.free(build_zig);
         // Negative pins matching every acceptance pin's vocabulary.
         try std.testing.expect(std.mem.indexOf(u8, build_zig, "plugin_buildsteps_build") == null);
@@ -328,7 +328,7 @@ pub const BUILD_STEPS_E2E = struct {
         try std.testing.expect(std.mem.indexOf(u8, build_zig, "plugin-build") == null);
         try std.testing.expectError(
             error.FileNotFound,
-            staged.tmp.dir.access(io, "out/sokol_desktop/plugin-build", .{}),
+            staged.tmp.dir.access(io, "out/acme_callback_desktop/plugin-build", .{}),
         );
     }
 
@@ -349,7 +349,7 @@ pub const BUILD_STEPS_E2E = struct {
         );
         defer staged.deinit(allocator);
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         try std.testing.expectError(
             error.PluginBuildUnsupportedPlatform,
@@ -374,7 +374,7 @@ pub const BUILD_STEPS_E2E = struct {
         );
         defer staged.deinit(allocator);
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         try std.testing.expectError(
             error.PluginBuildMissingCwd,
@@ -389,17 +389,17 @@ pub const BUILD_STEPS_E2E = struct {
         var staged = try StagedProject.init(allocator, manifest);
         defer staged.deinit(allocator);
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         try generate.generate(allocator, staged.config(backend_repo), staged.out_abs, staged.game_abs, .{ .is_tests_target = true });
 
-        const build_zig = try staged.tmp.dir.readFileAlloc(io, "out/sokol_desktop/build.zig", allocator, .limited(1024 * 1024));
+        const build_zig = try staged.tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/build.zig", allocator, .limited(1024 * 1024));
         defer allocator.free(build_zig);
         try std.testing.expect(std.mem.indexOf(u8, build_zig, "plugin_buildsteps_build") == null);
         // Discovery is gated too: no {cache} dir side effect.
         try std.testing.expectError(
             error.FileNotFound,
-            staged.tmp.dir.access(io, "out/sokol_desktop/plugin-build", .{}),
+            staged.tmp.dir.access(io, "out/acme_callback_desktop/plugin-build", .{}),
         );
     }
 };

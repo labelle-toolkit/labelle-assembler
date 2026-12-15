@@ -5,9 +5,7 @@ const h = @import("helpers.zig");
 
 const engine_template = h.engine_template;
 const raylib_lifecycle = h.raylib_lifecycle;
-const sokol_lifecycle = h.sokol_lifecycle;
 const null_lifecycle = h.null_lifecycle;
-const sokol_alloc_lifecycle = h.sokol_alloc_lifecycle;
 const empty_names = h.empty_names;
 const ScriptEntry = h.ScriptEntry;
 const empty_entries = h.empty_entries;
@@ -141,8 +139,8 @@ pub const SCENE_ASSET_MANIFESTS = struct {
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "if (@hasDecl(AssembledGame, \"setSceneSource\")) try g.setSceneSource(\"gameplay\", @embedFile(\"scenes/gameplay.jsonc\"))") != null);
     }
 
-    test "callback-init path also emits setSceneAssets loop (sokol)" {
-        h.setSokolLifecycle();
+    test "callback-init path also emits setSceneAssets loop (callback backend)" {
+        h.setAcmeCallbackLifecycle();
         defer h.clearLifecycleOverrides();
         const jsonc_scenes = &[_][]const u8{"menu"};
         const manifests = [_]SceneManifest{
@@ -150,9 +148,9 @@ pub const SCENE_ASSET_MANIFESTS = struct {
         };
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
             .name = "test-game",
-            .backend = .sokol,
+            .backend_package = h.acme_callback_fixture_package,
             .ecs = .mock,
-        }, sokol_lifecycle, empty_entries, empty_names, jsonc_scenes, &manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, h.acme_callback_lifecycle, empty_entries, empty_names, jsonc_scenes, &manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "inline for (SceneAssetManifests.entries) |scene_asset_entry|") != null);

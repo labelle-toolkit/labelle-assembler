@@ -337,10 +337,10 @@ test "requireBackend: keyed off the .bgfx enum tag, not the resolved package nam
     try requireBackend(.{ .name = "g", .backend = .null });
     // A non-bgfx backend is still rejected — including one whose PACKAGE is
     // named "bgfx" (the name must not be the signal in either direction).
-    try std.testing.expectError(error.UnsupportedMaterialBackend, requireBackend(.{ .name = "g", .backend = .sokol }));
+    try std.testing.expectError(error.UnsupportedMaterialBackend, requireBackend(.{ .name = "g", .backend = .raylib }));
     try std.testing.expectError(error.UnsupportedMaterialBackend, requireBackend(.{
         .name = "g",
-        .backend = .sokol,
+        .backend = .raylib,
         .backend_package = .{ .name = "bgfx", .repo = "local:backends/bgfx_v2" },
     }));
 }
@@ -387,7 +387,7 @@ test "contractViolation: an explicit pre-contract-v2 bgfx or core pin is rejecte
     });
     // The tests target substitutes `.null`; other backends are `requireBackend`'s business.
     try requireContract(.{ .name = "g", .backend = .null, .core_version = "1.26.0" });
-    try requireContract(.{ .name = "g", .backend = .sokol, .core_version = "1.26.0" });
+    try requireContract(.{ .name = "g", .backend = .raylib, .core_version = "1.26.0" });
     // A dotted-but-unparsable pin surfaces as the named error, not a crash.
     try std.testing.expectError(error.UnparsableVersionPin, requireContract(.{ .name = "g", .backend = .bgfx, .core_version = "1.2.3.4" }));
 }
