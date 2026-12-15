@@ -75,10 +75,10 @@ fn indexOfOrFail(haystack: []const u8, needle: []const u8) !usize {
     };
 }
 
-/// The in-tree sokol backend fixture as an ABSOLUTE `local:` repo (staged
+/// The in-tree `acme_callback` backend fixture as an ABSOLUTE `local:` repo (staged
 /// games live in tmp dirs, so the repo-relative spelling can't resolve).
-fn sokolFixtureRepoAbs(allocator: std.mem.Allocator) ![]const u8 {
-    const abs = try std.Io.Dir.cwd().realPathFileAlloc(io, "backends/sokol", allocator);
+fn backendFixtureRepoAbs(allocator: std.mem.Allocator) ![]const u8 {
+    const abs = try std.Io.Dir.cwd().realPathFileAlloc(io, "backends/acme_callback", allocator);
     defer allocator.free(abs);
     return allocator.print("local:{s}", .{abs});
 }
@@ -218,8 +218,7 @@ const StagedCsharpProject = struct {
         _ = self;
         return .{
             .name = "csharp-game",
-            .backend = .sokol,
-            .backend_package = .{ .name = "sokol", .repo = backend_repo },
+            .backend_package = .{ .name = "acme_callback", .repo = backend_repo },
             .ecs = .mock,
             .engine_version = "local:engine-fixture",
             .y_axis = .up,
@@ -240,12 +239,12 @@ pub const CSHARP_SPLICE_E2E = struct {
         var staged = try StagedCsharpProject.init(allocator, .{});
         defer staged.deinit(allocator);
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         try generate.generate(allocator, staged.config(backend_repo), staged.out_abs, staged.game_abs, .{ .is_tests_target = false });
 
         // ── Generated main: family-shared in, embed out ──
-        const main_zig = try staged.tmp.dir.readFileAlloc(io, "out/sokol_desktop/main.zig", allocator, .limited(1 << 20));
+        const main_zig = try staged.tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/main.zig", allocator, .limited(1 << 20));
         defer allocator.free(main_zig);
         _ = try indexOfOrFail(main_zig, "const scripting = @import(\"scripting\");");
         _ = try indexOfOrFail(main_zig, "const scripting_enabled = true;");
@@ -254,7 +253,7 @@ pub const CSHARP_SPLICE_E2E = struct {
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "@embedFile(\"scripts/") == null);
 
         // ── Generated build.zig ──
-        const build_zig = try staged.tmp.dir.readFileAlloc(io, "out/sokol_desktop/build.zig", allocator, .limited(1 << 20));
+        const build_zig = try staged.tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/build.zig", allocator, .limited(1 << 20));
         defer allocator.free(build_zig);
         _ = try indexOfOrFail(build_zig, ".language = .csharp });");
         // Link-less publish: no artifact const, no addObjectFile — the exe
@@ -367,7 +366,7 @@ pub const CSHARP_SPLICE_E2E = struct {
         generate.scripting_csharp.path_override = empty_path;
         defer generate.scripting_csharp.path_override = null;
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         try std.testing.expectError(
             error.PluginBuildToolMissing,

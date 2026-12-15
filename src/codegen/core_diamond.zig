@@ -23,8 +23,6 @@
 //!            tilemap}` sub-packages ← `labelle-core`
 //!   * `:71`  raylib `backend_input` ← `labelle-core`   (hyphen key)
 //!   * `:85`  raylib transitive `sdl_gamepad` ← `labelle_core` (underscore, guard)
-//!   * `:108` sokol transitive `sdl_gamepad` ← `labelle_core` (underscore, guard)
-//!   * `:118` sokol Linux `backend_input` ← `labelle-core`   (hyphen, guard)
 //!   * `:141` sdl `backend_input` ← `labelle_core`  (UNDERSCORE — SDL spells it
 //!            differently, #258)
 //!   * `:162` bgfx transitive `sdl_gamepad` ← `labelle_core` (underscore, guard)
@@ -464,7 +462,7 @@ test "real backend shape fully unifies to the two singletons" {
     g.link(engine, "labelle-core", g.mod("engine_stale_core"));
 
     // backend `input` reaches core transitively through sdl_gamepad
-    // (underscore key), like desktop raylib/sokol/bgfx.
+    // (underscore key), like desktop raylib/bgfx.
     const input = g.mod("input");
     const sdl_gamepad = g.mod("sdl_gamepad");
     g.link(input, "sdl_gamepad", sdl_gamepad);

@@ -89,7 +89,7 @@ pub fn requiredCapabilities(allocator: std.mem.Allocator, cfg: ProjectConfig) ![
         // in-backend adapter and correctly omits `.raw_gui_adapter`) fails the
         // gate for every imgui project. `bridge_dir == null` on a `raw_backend`
         // GUI means no bridge was resolved for this backend, i.e. the backend's
-        // own in-backend adapter renders it (sokol/bgfx) — that DOES require it.
+        // own in-backend adapter renders it (e.g. bgfx) — that DOES require it.
         if (gui.rendering == .raw_backend and gui.bridge_dir == null)
             try add(allocator, &set, .raw_gui_adapter);
     }
@@ -109,7 +109,7 @@ fn declares(declared: []const Capability, cap: Capability) bool {
 
 /// Check a project's `required` capabilities against a resolved provider's
 /// `declared` set. `provider_id` names the provider in diagnostics (e.g.
-/// `labelle.sokol`).
+/// `labelle.bgfx`).
 ///
 /// Back-compat gate:
 ///   - `declared.len == 0` — the provider ships no `.capabilities` (old

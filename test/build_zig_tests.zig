@@ -5,9 +5,7 @@ const h = @import("helpers.zig");
 
 const engine_template = h.engine_template;
 const raylib_lifecycle = h.raylib_lifecycle;
-const sokol_lifecycle = h.sokol_lifecycle;
 const null_lifecycle = h.null_lifecycle;
-const sokol_alloc_lifecycle = h.sokol_alloc_lifecycle;
 const empty_names = h.empty_names;
 const ScriptEntry = h.ScriptEntry;
 const empty_entries = h.empty_entries;
@@ -42,151 +40,6 @@ test "materials are one shared core module in desktop game and test imports" {
         "test_root.root_module.addImport(\"materials\", materials_mod)",
     }) |expected| try std.testing.expect(std.mem.indexOf(u8, out, expected) != null);
 }
-
-// ── manifest-v2 desktop byte anchor (epic #453 item 3, PR 3, design §7) ──
-// The critical proof-of-concept: the v2 desktop codegen path
-// (`backend.manifest.v2.zon` → `manifest_v2_splice`) must generate a build.zig
-// BYTE-IDENTICAL to the enum/v1-splice path for sokol-desktop. sokol-desktop is
-// the one cell where the v1 splice already ships byte-identical to the enum path,
-// so a 0-diff here proves the v2 machinery reproduces the established baseline.
-// Varies the exact cfg inputs the declarative `dep_options` ValueSource predicates
-// branch on (gamepad auto/off, hidapi on/off), each of which must stay 0-diff.
-pub const MANIFEST_V2_DESKTOP_ANCHOR = struct {
-    // #461: the enum/v1 codegen path is DELETED, so there is no live enum
-    // baseline left to diff against. The desktop anchor therefore becomes a
-    // committed golden snapshot (design §7): the golden was captured ONCE from
-    // the v2 output while it was still proven byte-identical to the enum/v1
-    // baseline, so it locks the exact bytes the anchor used to prove. Drift now
-    // fails as a readable line delta.
-    const golden_default = @embedFile("goldens/sokol_desktop_v2.build.zig");
-    const golden_gamepad_off = @embedFile("goldens/sokol_desktop_v2_gamepad_off.build.zig");
-    const golden_hidapi = @embedFile("goldens/sokol_desktop_v2_hidapi.build.zig");
-    const golden_plugins = @embedFile("goldens/sokol_desktop_v2_plugins.build.zig");
-
-    fn expectV2MatchesGolden(cfg: generate.ProjectConfig, golden: []const u8) !void {
-        const v2_out = try h.genSokolBuildZigV2(std.testing.allocator, cfg, .{});
-        defer std.testing.allocator.free(v2_out);
-        try std.testing.expectEqualStrings(golden, v2_out);
-    }
-
-    test "golden: v2 desktop matches committed golden, default cfg (gamepad auto, no gui)" {
-        try expectV2MatchesGolden(.{ .name = "anchor-game", .backend = .sokol, .ecs = .mock }, golden_default);
-    }
-
-    test "golden: v2 desktop matches committed golden, gamepad off" {
-        try expectV2MatchesGolden(.{ .name = "anchor-game", .backend = .sokol, .ecs = .mock, .gamepad = .none }, golden_gamepad_off);
-    }
-
-    test "golden: v2 desktop matches committed golden, gamepad hidapi on" {
-        try expectV2MatchesGolden(.{ .name = "anchor-game", .backend = .sokol, .ecs = .mock, .gamepad_hidapi = true }, golden_hidapi);
-    }
-
-    test "golden: v2 desktop matches committed golden, with plugins + zig_ecs (shared regions unaffected)" {
-        // The backend-dep + link regions are the only v2-touched cells; wiring
-        // plugins/ecs exercises that everything AROUND them stays identical too.
-        // A REAL plugin entry is load-bearing here: plugin modules flow through
-        // the core-diamond `overrideImport` region, so the anchor only exercises
-        // the plugin-wiring path if a plugin is actually present. The plugin need
-        // not resolve on disk — `generateBuildZig` emits the plugin dep/module
-        // decls from the config alone (only build.zig.zon resolution touches
-        // disk), so a plausible labelle-toolkit slug is enough.
-        try expectV2MatchesGolden(.{
-            .name = "anchor-game",
-            .backend = .sokol,
-            .ecs = .zig_ecs,
-            .plugins = &.{
-                .{ .name = "pathfinding", .repo = "github:labelle-toolkit/labelle-pathfinding", .version = "2.6.0" },
-            },
-        }, golden_plugins);
-    }
-
-    test "byte anchor: v2-only backend (no legacy manifest) reaches v2 == dual-manifest v2 (#453)" {
-        // Regression proof for the manifest-v2 gate fix: `backends/sokol_v2only`
-        // ships ONLY `backend.manifest.v2.zon` (no `backend.manifest.zon`). Before
-        // the fix, the external-manifest requirement + desktop gate keyed off the
-        // hardcoded legacy name, so this package hard-errored ExternalBackendNeeds-
-        // Manifest and never reached `loadNamedManifest`. Keying off the requested
-        // name lets it through the v2 path — and because the v2 manifest is a byte
-        // copy of sokol's, the generated build.zig is IDENTICAL to the dual-manifest
-        // sokol fixture's v2 output. (Also implicitly a 0-diff vs the enum baseline.)
-        const cfg: generate.ProjectConfig = .{ .name = "anchor-game", .backend = .sokol, .ecs = .mock };
-        const v2_dual = try h.genSokolBuildZigV2(std.testing.allocator, cfg, .{});
-        defer std.testing.allocator.free(v2_dual);
-        const v2_only = try h.genSokolV2OnlyBuildZig(std.testing.allocator, cfg, .{});
-        defer std.testing.allocator.free(v2_only);
-        try std.testing.expectEqualStrings(v2_dual, v2_only);
-    }
-};
-
-// ── manifest-v2 sokol-android GOLDEN cell (epic #453 item 3, PR 5, design §7) ──
-// Android is the first HOOK-BEARING conversion. Unlike the desktop byte anchor,
-// this cannot be a 0-diff-vs-enum comparison: the residual (NDK sysroot detection,
-// libc.txt, target resolution) moved into the imported `backend.hook.zig` and the
-// unrolled core-diamond overrides became the generic `unifyCoreDiamond` loop, so
-// the generated text legitimately DIFFERS from the enum `header_android`/
-// `android_deps`/`backend_sokol_android`/`android_link` path. The gate is
-// therefore a committed golden (reviewed by hand against the enum output for
-// graph equivalence) PLUS the hook's own gates: `backend.hook.zig` is compiled as
-// a test target in build.zig (typechecking `resolve_target`/`post_wire` against
-// the real std.Build API) and unit-tests its pure decision helpers (arch select,
-// NDK triple, required-SDK enforcement, libc.txt body). See design §7 for why the
-// text golden alone is blind to the hook body.
-pub const MANIFEST_V2_ANDROID_GOLDEN = struct {
-    const golden = @embedFile("goldens/sokol_android_v2.build.zig");
-
-    fn genAndroidV2() ![]const u8 {
-        return h.genSokolBuildZigV2(std.testing.allocator, .{
-            .name = "anchor-game",
-            .backend = .sokol,
-            .platform = .android,
-            .ecs = .mock,
-        }, .{});
-    }
-
-    test "golden: v2 sokol-android build.zig matches the committed golden" {
-        const out = try genAndroidV2();
-        defer std.testing.allocator.free(out);
-        try std.testing.expectEqualStrings(golden, out);
-    }
-
-    test "golden: v2 sokol-android build.zig is syntactically valid Zig" {
-        const out = try genAndroidV2();
-        defer std.testing.allocator.free(out);
-        const dup = try std.testing.allocator.dupeSentinel(u8, out, 0);
-        defer std.testing.allocator.free(dup);
-        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .{});
-        defer ast.deinit(std.testing.allocator);
-        try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
-    }
-
-    test "v2 sokol-android imports the backend hook and calls BOTH phases (§4)" {
-        const out = try genAndroidV2();
-        defer std.testing.allocator.free(out);
-        // resolve_target BEFORE any b.dependency (produces android_target).
-        try std.testing.expect(std.mem.indexOf(u8, out, "@import(\"backend_build_hook.zig\")") != null);
-        try std.testing.expect(std.mem.indexOf(u8, out, "backend_build_hook.resolve_target(b, .{ .platform = .android }).target") != null);
-        // post_wire AFTER wiring, carrying the REQUIRED android_target_sdk (34).
-        try std.testing.expect(std.mem.indexOf(u8, out, "backend_build_hook.post_wire(b, .{") != null);
-        try std.testing.expect(std.mem.indexOf(u8, out, ".android_target_sdk = 34,") != null);
-        // The generic core-diamond walk (loop form) replaced the unrolled overrides.
-        try std.testing.expect(std.mem.indexOf(u8, out, "fn unifyCoreDiamond(") != null);
-        try std.testing.expect(std.mem.indexOf(u8, out, "unifyCoreDiamond(b.allocator, gfx_mod, core_mod, gfx_mod,") != null);
-        try std.testing.expect(std.mem.indexOf(u8, out, "unifyGfxSubpackageCore(gfx_mod, core_mod)") == null);
-        // Declarative graph: artifact link + NDK system libs + pic + link_libc.
-        try std.testing.expect(std.mem.indexOf(u8, out, "lib.root_module.linkLibrary(sokol_clib)") != null);
-        try std.testing.expect(std.mem.indexOf(u8, out, "sokol_clib.root_module.pic = true;") != null);
-        try std.testing.expect(std.mem.indexOf(u8, out, "lib.root_module.linkSystemLibrary(\"GLESv3\", .{})") != null);
-        try std.testing.expect(std.mem.indexOf(u8, out, "lib.root_module.link_libc = true;") != null);
-        // No generated APK packaging: the labelle-android provider packages
-        // (labelle-cli#405), so there is no `zig build package` step.
-        try std.testing.expect(std.mem.indexOf(u8, out, "Package and sign Android APK") == null);
-        try std.testing.expect(std.mem.indexOf(u8, out, "b.step(\"package\"") == null);
-        try std.testing.expect(std.mem.indexOf(u8, out, "apksigner") == null);
-        // The enum-path inline NDK detection is GONE from the generated build.zig —
-        // it lives in the hook now (the documented enum-vs-v2 boundary).
-        try std.testing.expect(std.mem.indexOf(u8, out, "fn getAndroidNdkSysroot(") == null);
-    }
-};
 
 // ── PR #466 Finding 1: promoted scripts must not leave `target` undefined ──
 // The `android_target_alias`/`ios_target_alias` section (`const target =
@@ -264,114 +117,10 @@ pub const PR466_FINDING3_STAGE_HOOK = struct {
     }
 };
 
-// ── manifest-v2 sokol-ios GOLDEN cell (epic #453 item 3, PR 6, design §7) ──
-// iOS is the second HOOK-BEARING conversion. Like android (and unlike the desktop
-// byte anchor) this cannot be a 0-diff-vs-enum comparison: the residual (xcrun SDK
-// discovery, device/simulator target resolution, `configureSdkPaths`/
-// `addExeSdkPaths`) moved into the imported `backend.hook.zig` and the unrolled
-// core-diamond overrides became the generic `unifyCoreDiamond` loop, so the
-// generated text legitimately DIFFERS from the enum `header_ios`/`ios_deps`/
-// `backend_sokol_ios`/`ios_link` path. The gate is a committed golden (reviewed by
-// hand against the enum output for graph equivalence) PLUS the hook's own gates:
-// `backend.hook.zig` is compiled as a test target in build.zig (typechecking
-// `resolve_target`/`post_wire` against the real std.Build API) and unit-tests its
-// pure decision helpers (SDK-name select, device/simulator target select, required
-// SDK-path enforcement). The iOS `resolve_target` is DISTINCT from android's — it
-// also returns the SDK path plugin b.dependency calls consume (design §4).
-pub const MANIFEST_V2_IOS_GOLDEN = struct {
-    const golden = @embedFile("goldens/sokol_ios_v2.build.zig");
-
-    fn genIosV2() ![]const u8 {
-        return h.genSokolBuildZigV2(std.testing.allocator, .{
-            .name = "anchor-game",
-            .backend = .sokol,
-            .platform = .ios,
-            .ecs = .mock,
-        }, .{});
-    }
-
-    test "golden: v2 sokol-ios build.zig matches the committed golden" {
-        const out = try genIosV2();
-        defer std.testing.allocator.free(out);
-        try std.testing.expectEqualStrings(golden, out);
-    }
-
-    test "golden: v2 sokol-ios build.zig is syntactically valid Zig" {
-        const out = try genIosV2();
-        defer std.testing.allocator.free(out);
-        const dup = try std.testing.allocator.dupeSentinel(u8, out, 0);
-        defer std.testing.allocator.free(dup);
-        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .{});
-        defer ast.deinit(std.testing.allocator);
-        try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
-    }
-
-    test "v2 sokol-ios imports the backend hook and calls BOTH phases (§4)" {
-        const out = try genIosV2();
-        defer std.testing.allocator.free(out);
-        // resolve_target BEFORE any b.dependency — and it returns BOTH the ios
-        // target AND the SDK path (plugin b.dependency calls consume it, §4).
-        try std.testing.expect(std.mem.indexOf(u8, out, "@import(\"backend_build_hook.zig\")") != null);
-        try std.testing.expect(std.mem.indexOf(u8, out, "backend_build_hook.resolve_target(b, .{ .platform = .ios })") != null);
-        try std.testing.expect(std.mem.indexOf(u8, out, "const sdk_path = ios_resolved.ios_sdk_path.?;") != null);
-        // post_wire AFTER wiring, carrying the REQUIRED SDK path (android null).
-        try std.testing.expect(std.mem.indexOf(u8, out, "backend_build_hook.post_wire(b, .{") != null);
-        try std.testing.expect(std.mem.indexOf(u8, out, ".ios_sdk_path = sdk_path,") != null);
-        try std.testing.expect(std.mem.indexOf(u8, out, ".android_target_sdk = null,") != null);
-        // The generic core-diamond walk (loop form) replaced the unrolled overrides.
-        try std.testing.expect(std.mem.indexOf(u8, out, "fn unifyCoreDiamond(") != null);
-        try std.testing.expect(std.mem.indexOf(u8, out, "unifyCoreDiamond(b.allocator, gfx_mod, core_mod, gfx_mod,") != null);
-        // Declarative graph: artifact link + link_libc + the iOS frameworks
-        // (`.frameworks.ios`) — replaces the enum `linkIosFrameworks` helper call.
-        try std.testing.expect(std.mem.indexOf(u8, out, "exe.root_module.linkLibrary(sokol_clib)") != null);
-        try std.testing.expect(std.mem.indexOf(u8, out, "exe.root_module.link_libc = true;") != null);
-        try std.testing.expect(std.mem.indexOf(u8, out, "exe.root_module.linkFramework(\"Metal\", .{})") != null);
-        try std.testing.expect(std.mem.indexOf(u8, out, "exe.root_module.linkFramework(\"GameController\", .{})") != null);
-        // The enum-path inline xcrun SDK discovery + framework helper are GONE from
-        // the generated build.zig — they live in the hook now (the enum-vs-v2 boundary).
-        try std.testing.expect(std.mem.indexOf(u8, out, "fn getIosSdkPath(") == null);
-        try std.testing.expect(std.mem.indexOf(u8, out, "fn linkIosFrameworks(") == null);
-        try std.testing.expect(std.mem.indexOf(u8, out, "configureSdkPaths(") == null);
-    }
-
-    // #776: `-Dios_sdk_path` goes ONLY to plugins that take it. Zig rejects
-    // an option a dependency's build.zig does not declare, so handing it to
-    // every plugin broke the iOS build of any plugin without it.
-    fn genIosWithPlugins(sdk_plugins: []const []const u8) ![]const u8 {
-        return h.genSokolBuildZigV2(std.testing.allocator, .{
-            .name = "anchor-game",
-            .backend = .sokol,
-            .platform = .ios,
-            .ecs = .mock,
-            .plugins = &.{
-                .{ .name = "fsm", .repo = "github.com/labelle-toolkit/labelle-fsm", .version = "1.0.0" },
-                .{ .name = "box2d", .repo = "github.com/labelle-toolkit/labelle-box2d", .version = "1.0.0" },
-            },
-        }, .{ .ios_sdk_path_plugins = sdk_plugins });
-    }
-
-    test "ios: a plugin that does not take ios_sdk_path is not passed it; one that does is (#776)" {
-        const out = try genIosWithPlugins(&.{"box2d"});
-        defer std.testing.allocator.free(out);
-        try std.testing.expect(std.mem.indexOf(u8, out, "    const plugin_fsm_dep = b.dependency(\"labelle_fsm\", .{ .target = target, .optimize = optimize });\n") != null);
-        try std.testing.expect(std.mem.indexOf(u8, out, "    const plugin_box2d_dep = b.dependency(\"labelle_box2d\", .{ .target = target, .optimize = optimize, .ios_sdk_path = @as(?[]const u8, sdk_path) });\n") != null);
-        // Exactly one plugin dep carries it.
-        try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, out, ".ios_sdk_path = @as(?[]const u8, sdk_path)"));
-        const dup = try std.testing.allocator.dupeSentinel(u8, out, 0);
-        defer std.testing.allocator.free(dup);
-        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .{});
-        defer ast.deinit(std.testing.allocator);
-        try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
-    }
-
-    test "ios: with no plugin taking ios_sdk_path, no plugin dep is passed it (#776)" {
-        const out = try genIosWithPlugins(&.{});
-        defer std.testing.allocator.free(out);
-        try std.testing.expectEqual(@as(usize, 0), std.mem.count(u8, out, ".ios_sdk_path = @as(?[]const u8, sdk_path)"));
-        // The backend hook still receives the SDK path (unchanged).
-        try std.testing.expect(std.mem.indexOf(u8, out, ".ios_sdk_path = sdk_path,") != null);
-    }
-
+// ── #776: `-Dios_sdk_path` goes ONLY to iOS builds ──
+// Off iOS, `ios_sdk_path_plugins` must not reach any plugin dependency (Zig
+// rejects an option a dependency's build.zig does not declare).
+pub const IOS_SDK_PATH_OFF_IOS = struct {
     test "desktop: ios_sdk_path_plugins is ignored off iOS (#776)" {
         const out = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "anchor-game",
@@ -384,134 +133,14 @@ pub const MANIFEST_V2_IOS_GOLDEN = struct {
     }
 };
 
-// ── manifest-v2 sokol-wasm GOLDEN cell (epic #453 item 3, PR 7, design §7) ──
-// wasm is the emcc residual (design §2 (c)) and the LAST sokol platform. Like
-// android/ios (and unlike the desktop byte anchor) this cannot be a 0-diff-vs-enum
-// comparison: the emcc `emLinkStep` (enum `.link_sokol_wasm`, which reaches emcc
-// via `@import("labelle_sokol").emLinkStep`) moved into the imported std-only
-// `backend.hook.zig` — reconstructed there from only `std.Build` + the emsdk
-// dependency — and the unrolled core-diamond overrides became the generic
-// `unifyCoreDiamond` loop. wasm has NO `resolve_target` (its target is the STATIC
-// `.triple` "wasm32-emscripten", resolved inline). Because `post_wire` returns
-// void it also owns the install/run wiring the enum `.wasm_footer` did (the enum
-// `emcc_step` local cannot escape a void hook), so the wasm v2 path does NOT emit
-// the `.wasm_footer`/packager `.web` block — the documented enum-vs-v2 boundary.
-// The gate is a committed golden (reviewed by hand against the enum output for
-// graph equivalence) PLUS the hook's own gates: `backend.hook.zig` is compiled as
-// a test target in build.zig (typechecking `emLinkStep`/`post_wire` against the
-// real std.Build API) and unit-tests its pure decision (the 512 KB stack arg). It
-// ALSO asserts the generated build.zig.zon carries the emsdk root build dep
-// (design §3 `RootBuildDep`, review #459 finding 2) — the hook's
-// `b.dependency("emsdk", .{})` only resolves if the root zon declares it.
-pub const MANIFEST_V2_WASM_GOLDEN = struct {
-    const golden = @embedFile("goldens/sokol_wasm_v2.build.zig");
-
-    const wasm_cfg: generate.ProjectConfig = .{
-        .name = "anchor-game",
-        .backend = .sokol,
-        .platform = .wasm,
-        .ecs = .mock,
-    };
-
-    fn genWasmV2() ![]const u8 {
-        return h.genSokolBuildZigV2(std.testing.allocator, wasm_cfg, .{});
-    }
-
-    test "golden: v2 sokol-wasm build.zig matches the committed golden" {
-        const out = try genWasmV2();
-        defer std.testing.allocator.free(out);
-        try std.testing.expectEqualStrings(golden, out);
-    }
-
-    test "golden: v2 sokol-wasm build.zig is syntactically valid Zig" {
-        const out = try genWasmV2();
-        defer std.testing.allocator.free(out);
-        const dup = try std.testing.allocator.dupeSentinel(u8, out, 0);
-        defer std.testing.allocator.free(dup);
-        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .{});
-        defer ast.deinit(std.testing.allocator);
-        try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
-    }
-
-    test "v2 sokol-wasm imports the hook; post_wire does the emcc step (§2 (c))" {
-        const out = try genWasmV2();
-        defer std.testing.allocator.free(out);
-        // The hook is imported and post_wire is called for wasm — the emcc
-        // link residual lives IN the hook, not inline in build.zig.
-        try std.testing.expect(std.mem.indexOf(u8, out, "@import(\"backend_build_hook.zig\")") != null);
-        try std.testing.expect(std.mem.indexOf(u8, out, "backend_build_hook.post_wire(b, .{") != null);
-        try std.testing.expect(std.mem.indexOf(u8, out, ".platform = .wasm,") != null);
-        // NO inline emLinkStep / provider import in the generated build.zig — the
-        // std-only hook reconstructs emcc; the enum `@import("labelle_sokol")` +
-        // `sokol_em.emLinkStep(...)` are GONE (the enum-vs-v2 boundary).
-        try std.testing.expect(std.mem.indexOf(u8, out, "emLinkStep") == null);
-        try std.testing.expect(std.mem.indexOf(u8, out, "@import(\"labelle_sokol\")") == null);
-        // wasm has NO resolve_target CALL (static triple) — the target resolves
-        // inline via resolveTargetQuery (the header comment mentions the phase name).
-        try std.testing.expect(std.mem.indexOf(u8, out, "backend_build_hook.resolve_target(") == null);
-        try std.testing.expect(std.mem.indexOf(u8, out, ".cpu_arch = .wasm32,") != null);
-        try std.testing.expect(std.mem.indexOf(u8, out, "b.resolveTargetQuery(.{") != null);
-        // The generic core-diamond walk (loop form) replaced the unrolled overrides.
-        try std.testing.expect(std.mem.indexOf(u8, out, "fn unifyCoreDiamond(") != null);
-        try std.testing.expect(std.mem.indexOf(u8, out, "unifyCoreDiamond(b.allocator, gfx_mod, core_mod, gfx_mod,") != null);
-        // Declarative graph: the sokol_clib artifact is linked into the wasm lib
-        // (emcc scans it as a transitive static dep in post_wire).
-        try std.testing.expect(std.mem.indexOf(u8, out, "wasm.root_module.linkLibrary(sokol_clib)") != null);
-        // post_wire owns install/run, so NO packager `.web` footer is emitted —
-        // the enum `emcc_step` local is absent from the generated build.zig.
-        try std.testing.expect(std.mem.indexOf(u8, out, "emcc_step") == null);
-    }
-
-    test "v2 sokol-wasm build.zig.zon carries the emsdk root build dep (§3 RootBuildDep)" {
-        // The hook's `b.dependency("emsdk", .{})` only resolves if the generated
-        // root zon declares emsdk. The manifest's `.platforms.wasm.root_build_deps`
-        // = `.{ .name = "emsdk", .resolution = .builtin }` drives this; `.builtin`
-        // reuses the pinned `dep_emsdk` section, so the emitted url is byte-identical
-        // to the enum path.
-        const zon = try generate.generateBuildZigZon(
-            std.testing.allocator,
-            wasm_cfg,
-            null,
-            null,
-            ".",
-            .{ .backend_manifest_name = "backend.manifest.v2.zon" },
-        );
-        defer std.testing.allocator.free(zon);
-        try std.testing.expect(std.mem.indexOf(u8, zon, ".emsdk = .{") != null);
-        try std.testing.expect(std.mem.indexOf(u8, zon, "git+https://github.com/emscripten-core/emsdk#4.0.23") != null);
-    }
-
-    test "v2 sokol-wasm zon emsdk is byte-identical to the enum-path zon" {
-        // `.builtin` reuses the enum path's pinned `dep_emsdk` section, so a v2 wasm
-        // zon and the enum wasm zon agree on the emsdk entry (design §3).
-        const v2_zon = try generate.generateBuildZigZon(
-            std.testing.allocator,
-            wasm_cfg,
-            null,
-            null,
-            ".",
-            .{ .backend_manifest_name = "backend.manifest.v2.zon" },
-        );
-        defer std.testing.allocator.free(v2_zon);
-        const enum_zon = try generate.generateBuildZigZon(
-            std.testing.allocator,
-            wasm_cfg,
-            null,
-            null,
-            ".",
-            .{},
-        );
-        defer std.testing.allocator.free(enum_zon);
-        try std.testing.expectEqualStrings(enum_zon, v2_zon);
-    }
-
-    // ── #468 finding 1: a v2 manifest that fails to load must error the ZON ──
-    // generation, not silently fall back to enum output. The build.zig path
-    // (`generateBuildZig`) already propagates the load error with `try`; the zon
-    // path used to `catch null`, which could pair a build.zig that resolved its
-    // hook deps against a v2 manifest with a build.zig.zon that fell back to enum
-    // output — a divergent (broken) pair. The two generators must now AGREE:
-    // both succeed, or both error, for the same manifest.
+// ── #468 finding 1: a v2 manifest that fails to load must error the ZON ──
+// generation, not silently fall back to enum output. The build.zig path
+// (`generateBuildZig`) already propagates the load error with `try`; the zon
+// path used to `catch null`, which could pair a build.zig that resolved its
+// hook deps against a v2 manifest with a build.zig.zon that fell back to enum
+// output — a divergent (broken) pair. The two generators must now AGREE:
+// both succeed, or both error, for the same manifest.
+pub const MANIFEST_V2_BROKEN_MANIFEST = struct {
     const broken_cfg: generate.ProjectConfig = .{
         .name = "anchor-game",
         .platform = .wasm,
@@ -542,8 +171,7 @@ pub const MANIFEST_V2_WASM_GOLDEN = struct {
 // ── manifest-v2 null GOLDEN cell (epic #453 item 3, PR 8, design §7) ──
 // null is the FIRST fully-declarative, HOOKLESS backend converted to v2, and the
 // simplest possible v2 cell: pure-Zig, zero native deps, headless, desktop-only.
-// Unlike the sokol DESKTOP byte anchor (0-diff vs enum/v1 by unrolling the walk +
-// keeping the sokol residual prose), null uses the GENERIC declarative desktop
+// Like every v2 desktop cell, null uses the GENERIC declarative desktop
 // path — the loop-form `unifyCoreDiamond` walk replaces the enum `deps` unrolled
 // overrides — so the generated text legitimately DIFFERS from the enum
 // `deps`/`backend_null` path. The gate is a committed golden reviewed by hand
@@ -605,7 +233,7 @@ pub const MANIFEST_V2_NULL_GOLDEN = struct {
 // desktop path PLUS per-OS framework emission: it links the `glfw` artifact and
 // the macOS Metal/Foundation/QuartzCore frameworks (`.frameworks.desktop.macos`),
 // the data form of the enum `link_wgpu`'s `switch (target.result.os.tag)` block.
-// Like null (and unlike the sokol byte anchor) this uses the loop-form
+// Like null this uses the loop-form
 // `unifyCoreDiamond` walk, so the text DIFFERS from the enum `deps`/`backend_wgpu`/
 // `link_wgpu` path — the gate is a committed golden reviewed for graph equivalence
 // (§7). wgpu's `.backend_wgpu`/`.link_wgpu` enum sections still exist in
@@ -1052,18 +680,6 @@ pub const MANIFEST_V2_CUTOVER_SEAMS = struct {
 };
 
 pub const BUILD_ZIG = struct {
-    test "links sokol_clib artifact" {
-        const build_zig = try h.genSokolBuildZigV2(std.testing.allocator, .{
-            .name = "test-game",
-            .backend = .sokol,
-            .ecs = .mock,
-        }, .{});
-        defer std.testing.allocator.free(build_zig);
-
-        try std.testing.expect(std.mem.indexOf(u8, build_zig, "linkLibrary") != null);
-        try std.testing.expect(std.mem.indexOf(u8, build_zig, "sokol_clib") != null);
-    }
-
     test "desktop build does not link libudev — core dlopens it at runtime (#249)" {
         // labelle-core's Linux gamepad-detection source (gamepad_source/
         // linux.zig) loads libudev at RUNTIME via std.DynLib (dlopen of
@@ -1203,12 +819,8 @@ pub const BUILD_ZIG = struct {
         // sub-packages and unifies their labelle-core onto core_mod.
         try std.testing.expect(std.mem.indexOf(u8, build_zig, "unifyCoreDiamond(b.allocator, gfx_mod, core_mod, gfx_mod,") != null);
         try std.testing.expect(std.mem.indexOf(u8, build_zig, "unifyCoreDiamond(gpa, entry.value_ptr.*, core_mod, gfx_mod, visited);") != null);
-        // The per-sub-package helper is still emitted.
-        try std.testing.expect(std.mem.indexOf(u8, build_zig, "fn unifyGfxSubpackageCore(") != null);
-        // It targets each of gfx's sub-packages by name.
-        try std.testing.expect(std.mem.indexOf(u8, build_zig, "\"camera\"") != null);
-        try std.testing.expect(std.mem.indexOf(u8, build_zig, "\"spatial_grid\"") != null);
-        try std.testing.expect(std.mem.indexOf(u8, build_zig, "\"tilemap\"") != null);
+        // The old per-sub-package helper (nothing calls it) is not emitted.
+        try std.testing.expect(std.mem.indexOf(u8, build_zig, "fn unifyGfxSubpackageCore(") == null);
     }
 
     // NOTE: "a self-contained (external) backend gets no backend_input core
@@ -1216,25 +828,7 @@ pub const BUILD_ZIG = struct {
     // package for a unit test to resolve. The self-contained → no-override
     // behavior is covered by the external-backend tests + the examples-integration
     // external-null/null steps; the IN-TREE core-import override paths
-    // (raylib/sdl/sokol) are covered by the dedicated tests below.
-
-    test "sokol emits a GUARDED backend_input core override (Linux core gamepad route)" {
-        // On desktop Linux the sokol input module imports labelle-core
-        // DIRECTLY to reach the udev/evdev gamepad source (core#33 scope 2);
-        // on every other target that import is absent. The template therefore
-        // emits the override behind an import_table.get guard so it fires
-        // only when the import exists — asserting both halves here keeps the
-        // guard from being "simplified" away into a dead-import injection
-        // (#258) or dropped entirely (silent core type-split on Linux).
-        const build_zig = try h.genSokolBuildZigV2(std.testing.allocator, .{
-            .name = "test-game",
-            .backend = .sokol,
-            .ecs = .mock,
-        }, .{});
-        defer std.testing.allocator.free(build_zig);
-        try std.testing.expect(std.mem.indexOf(u8, build_zig, "backend_input.import_table.get(\"labelle-core\")") != null);
-        try std.testing.expect(std.mem.indexOf(u8, build_zig, "overrideImport(backend_input, \"labelle-core\", core_mod)") != null);
-    }
+    // (raylib/sdl) are covered by the dedicated tests below.
 
     test "resolved_gui wires gui_backend" {
         const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
@@ -1608,7 +1202,7 @@ pub const PLUGINS = struct {
 // ── manifest-v2 sdl + raylib GOLDEN cells (epic #453 item 3, PR 9, design §7) ──
 // sdl and raylib are converted to v2 here. Both reuse the GENERIC declarative
 // desktop path (loop-form `unifyCoreDiamond` walk) landed in PR 8; raylib adds a
-// WASM cell (the emcc residual in a std-only hook, mirroring PR 7's sokol wasm).
+// WASM cell (the emcc residual in a std-only hook, mirroring the bgfx/raylib wasm cells).
 //
 //   - sdl_v2 (desktop): HOOKLESS, fully declarative, NO artifact / NO system_lib —
 //     SDL2 is linked inside the backend package's own window module, so the v1
@@ -1976,7 +1570,7 @@ pub const MANIFEST_V2_BGFX_DESKTOP_GOLDEN = struct {
 // The cfg inputs the declarative `dep_options` ValueSource predicates branch on
 // (gamepad on/off, hidapi on/off), plus a plugin + zig_ecs cell to show the
 // regions around the backend dep and link stay put. These were covered by the
-// sokol desktop byte anchor; they are generic manifest-v2 behaviour, so they
+// removed desktop byte anchor; they are generic manifest-v2 behaviour, so they
 // are pinned on the in-tree bgfx_v2 fixture as committed goldens. bgfx's
 // default (`.gamepad` unset → `.none`) is the plain bgfx-desktop golden above.
 pub const MANIFEST_V2_BGFX_DESKTOP_DEP_OPTIONS = struct {

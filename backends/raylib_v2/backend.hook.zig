@@ -69,10 +69,8 @@ pub const HookContext = struct {
 // The enum path links wasm via `@import("labelle_raylib").emsdk.emccStep`
 // (`build_zig.txt:304`), which re-exports raylib-zig's emsdk helpers. The hook is
 // std-only and cannot import the provider package, so the step is reconstructed
-// here from ONLY `std.Build` + the emsdk dependency. Like sokol-zig's `emLinkStep`
-// (which is itself pure `std.Build` — it locates `emcc` through `emsdk.path(...)`
-// and shells out) this locates emcc under the resolved emsdk and shells out with
-// the raylib web settings the enum path sets.
+// here from ONLY `std.Build` + the emsdk dependency: it locates emcc under the
+// resolved emsdk and shells out with the raylib web settings the enum path sets.
 
 /// The C-stack bump the raylib wasm build needs. Emscripten defaults to a 64 KB
 /// stack, which the engine's scene-load + atlas-decode path overflows into the

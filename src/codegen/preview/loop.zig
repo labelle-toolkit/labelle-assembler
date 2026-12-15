@@ -91,9 +91,9 @@ pub const PREVIEW_HEARTBEAT_LOOP =
     \\            _p.pollSubscription() catch {};
     \\            _p.tickHeartbeat(_preview_now_ms()) catch {};
     \\            // Drain editor → game input events (labelle-assembler#143).
-    \\            // The imgui plugin's sokol bridge exposes thin shims over
-    \\            // `simgui_add_*_event`; we link weakly so projects without
-    \\            // the plugin still build.
+    \\            // The imgui plugin's bridge exposes thin mouse-event shims;
+    \\            // projects without the plugin get no-op stubs so they still
+    \\            // build.
     \\            while (_p.popInputEvent()) |_ev| {
     \\                switch (_ev) {
     \\                    .mouse_pos => |_m| _preview_input_mouse_pos(_m.x, _m.y),
@@ -104,11 +104,11 @@ pub const PREVIEW_HEARTBEAT_LOOP =
     \\
 ;
 
-/// Wrappers around the imgui sokol bridge's mouse-event exports.
+/// Wrappers around the imgui bridge's mouse-event exports.
 /// Emitted only when the project's gui plugin is *imgui* specifically —
 /// the `imgui_bridge_mouse_*` externs only resolve against the imgui
 /// bridge. Projects with a different gui plugin (clay, simple-raylib,
-/// simple-sokol, …) or no gui at all get `PREVIEW_INPUT_DISPATCH_STUB`,
+/// …) or no gui at all get `PREVIEW_INPUT_DISPATCH_STUB`,
 /// so the `_preview_input_*` symbols still resolve in PREVIEW_HEARTBEAT_LOOP
 /// (the drain just discards events).
 pub const PREVIEW_INPUT_DISPATCH =

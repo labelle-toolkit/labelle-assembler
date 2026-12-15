@@ -76,7 +76,10 @@ test "editorPreviewEnvEnabled: '1'/'true' enable; '0'/'false'/empty/garbage don'
 /// lifecycle / determinism / integration tests that don't exercise
 /// rendering. Extracted out-of-tree — see the labelle-null package for the
 /// no-op implementations (resolved via builtinProvider, #386 Phase 6c).
-pub const Backend = enum { raylib, sokol, sdl, bgfx, wgpu, null };
+///
+/// `sokol` was removed (labelle-assembler#914): a project that still names it
+/// fails with a "removed" hint (`removed_backends.zig`), not an enum error.
+pub const Backend = enum { raylib, sdl, bgfx, wgpu, null };
 pub const Platform = enum { desktop, ios, android, wasm };
 
 /// A capability a backend provider may declare it supports (and a project may
@@ -193,14 +196,14 @@ pub const AssetCompression = struct {
 /// Desktop gamepad source selection (core#28 slice 5).
 ///
 /// The DEFAULT when `.gamepad` is omitted is backend-aware — see
-/// `ProjectConfig.effectiveGamepad()`: raylib/sokol default to `.auto`, bgfx
+/// `ProjectConfig.effectiveGamepad()`: raylib defaults to `.auto`, bgfx
 /// and wgpu default to `.none` (assembler#533; both are renderers with no
 /// native gamepad input, so they should not pull SDL unless the project opts
 /// in explicitly).
 ///
 /// - `.auto`: the shared windowless-SDL desktop gamepad source
 ///   (`backends/sdl_gamepad/`) is staged, SDL2 is linked, and the raylib /
-///   sokol / bgfx desktop backends route their gamepad queries through it — on
+///   bgfx desktop backends route their gamepad queries through it — on
 ///   ALL desktop OSes including Linux.
 /// - `.none`: opt out entirely. `sdl_gamepad` is NOT staged, SDL2 is NOT
 ///   linked, and both backends' desktop gamepad queries resolve to a
@@ -1244,7 +1247,7 @@ pub const ProjectConfig = struct {
     y_axis: ?YAxis = null,
     ecs: EcsChoice = .mock,
     /// Desktop gamepad source. `.auto` stages + links + routes the shared SDL
-    /// desktop gamepad source for raylib/sokol/bgfx desktop; `.none` opts out
+    /// desktop gamepad source for raylib/bgfx desktop; `.none` opts out
     /// entirely (no SDL, truly-disabled gamepad). See `GamepadSource`.
     ///
     /// OPTIONAL so an ABSENT key (`null`) is distinguishable from an explicit
@@ -1254,7 +1257,7 @@ pub const ProjectConfig = struct {
     /// → `.auto`). See that method for the rationale.
     gamepad: ?GamepadSource = null,
     /// Opt into SDL's HIDAPI raw-HID driver for the desktop gamepad source.
-    /// HIDAPI decodes Nintendo/8BitDo Switch-mode pads that GLFW/sokol can't,
+    /// HIDAPI decodes Nintendo/8BitDo Switch-mode pads that GLFW can't,
     /// but its per-connect device init blocks the render thread for ~2-3s on
     /// some platforms (notably macOS Bluetooth Xbox pads). OFF by default — the
     /// OS-native controller driver handles Xbox/PlayStation/standard pads with
@@ -1512,37 +1515,6 @@ pub const ProjectConfig = struct {
             .null => .{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.4.0" },
             .sdl => .{ .name = "sdl", .repo = "github.com/labelle-toolkit/labelle-sdl", .version = "0.5.0" },
             .raylib => .{ .name = "raylib", .repo = "github.com/labelle-toolkit/labelle-raylib", .version = "0.4.0" },
-            // 0.2.1 declares the sokol callback lifecycle SHAPE in its v2
-            // manifest (#461) — the assembler selects it from data instead of
-            // the `cfg.backend == .sokol` enum branch.
-            //
-            // 0.6.0 is the LOWEST sokol release that survives labelle-core
-            // v1.32.0, which appended `MaterialEffect.pixel_water`: every sokol
-            // up to and including 0.5.0 switches EXHAUSTIVELY over that enum
-            // with no arm for the new tag, so a project on core >= 1.32.0
-            // resolving the old default fails sema with "switch must handle all
-            // possibilities". 0.6.0 DECLINES the effect (no sokol water shader)
-            // behind `@hasField(MaterialEffect, "pixel_water")` /
-            // `@hasDecl(backend_contract, "pixel_water_fn_decl")` probes.
-            //
-            // No floor raise: sokol's material seam is gated on
-            // `@hasDecl(core.backend_contract, "MaterialEffect")` (core >=
-            // v1.25.0) and everything it needs from a LATER core carries its own
-            // comptime probe, so 0.6.0 compiles against old and new core alike —
-            // labelle-sokol's own examples still pin core 1.24.0.
-            //
-            // 0.7.0 adds only the Android launch-intent `LABELLE_*` extras
-            // (labelle-sokol#26); same core/gfx pins as 0.6.x.
-            //
-            // 0.8.0 adopts labelle-android v0.2.0 (shared AAudio + launch
-            // intent) and the `android` provider flow; its build hook links ONE
-            // `labelle_android` when the project lists the `android` plugin
-            // (cli#405 D11). Same core (1.32.0) / gfx (1.28.1) pins as 0.7.0,
-            // so no `version_floors` entry. Needs assembler >= 0.116.1.
-            //
-            // NO Zig 0.17 release yet (sokol-zig's Zig 0.17 port is unmerged):
-            // this default does not build under this assembler's output.
-            .sokol => .{ .name = "sokol", .repo = "github.com/labelle-toolkit/labelle-sokol", .version = "0.8.0" },
         };
     }
 
@@ -1607,7 +1579,7 @@ pub const ProjectConfig = struct {
     ///     Such a project should build with zero system deps by default and opt
     ///     into gamepad explicitly. wgpu joined bgfx when it gained the SDL
     ///     gamepad source (labelle-wgpu#17).
-    ///   - every other desktop backend (raylib/sokol/sdl/…) → `.auto`, the
+    ///   - every other desktop backend (raylib/sdl/…) → `.auto`, the
     ///     historical default (unchanged).
     ///
     /// We key off the ENUM TAG, not `backendName()` (assembler#534
@@ -1834,7 +1806,7 @@ test "effectiveGamepad: bgfx/wgpu default to .none, other backends to .auto, exp
     // ABSENT `.gamepad` (null): backend-aware default.
     try std.testing.expectEqual(GamepadSource.none, (ProjectConfig{ .name = "g", .backend = .bgfx }).effectiveGamepad());
     try std.testing.expectEqual(GamepadSource.none, (ProjectConfig{ .name = "g", .backend = .wgpu }).effectiveGamepad());
-    inline for (.{ Backend.raylib, .sokol, .sdl, .null }) |b| {
+    inline for (.{ Backend.raylib, .sdl, .null }) |b| {
         try std.testing.expectEqual(GamepadSource.auto, (ProjectConfig{ .name = "g", .backend = b }).effectiveGamepad());
     }
 

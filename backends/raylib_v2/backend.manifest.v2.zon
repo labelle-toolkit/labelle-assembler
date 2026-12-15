@@ -5,10 +5,9 @@
     // `link_raylib_wasm`/`wasm_footer` wasm wiring + `templates/{desktop,wasm}.txt`.
     // See docs/design/manifest-v2-build-graph.md §3.
     //
-    // raylib is a DESKTOP + WASM backend (no android/ios — sokol is the only mobile
-    // path). It exercises TWO v2 codegen paths:
-    //   - DESKTOP: the fully-DECLARATIVE generic path (design §7 golden cell, NOT
-    //     the sokol byte anchor). HOOKLESS on desktop: the raylib `link.txt` links
+    // raylib is a DESKTOP + WASM backend (no android/ios). It exercises TWO v2 codegen paths:
+    //   - DESKTOP: the fully-DECLARATIVE generic path (design §7 golden
+    //     cell). HOOKLESS on desktop: the raylib `link.txt` links
     //     the `raylib` artifact + a per-OS OpenGL switch (macOS `OpenGL` framework,
     //     Linux `GL`, Windows `opengl32`) — all pure declarative graph data.
     //   - WASM: the emcc residual (design §2 (c)). Its target is the STATIC

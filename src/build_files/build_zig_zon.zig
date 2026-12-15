@@ -64,7 +64,7 @@ pub const BuildZigZonOptions = struct {
 /// package name is not `labelle_*` (acme_foo → dep key `labelle_acme_foo` in the
 /// zon vs `b.dependency("acme_foo")` in build.zig), so Zig can't resolve the
 /// backend dependency. For a BUILT-IN v2 backend `m.dep_name` already equals the
-/// `labelle_<name>` derivation (sokol → `labelle_sokol`), so the emitted key is
+/// `labelle_<name>` derivation (bgfx → `labelle_bgfx`), so the emitted key is
 /// byte-unchanged.
 ///
 /// Returns null — meaning "keep the `labelle_<name>` derivation" — for the

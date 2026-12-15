@@ -9,6 +9,10 @@ byte-equivalence test strategy so coding can start without re-litigating shape.
 
 This is a **design document, not an implementation.** No code ships in this PR.
 
+> **Note (labelle-assembler#914):** the sokol backend has since been removed,
+> along with the sokol-desktop byte anchor and the sokol golden cells. The
+> sokol references below are the historical design record.
+
 ---
 
 ## 1. Problem — two codegen routes, neither scales to third-party backends

@@ -146,8 +146,6 @@ const builtin_snapshots = [_]BuiltinSnapshot{
     .{ .backend = .sdl, .version = "0.5.0", .capabilities = &.{.gamepad_polling} },
     // labelle-raylib v0.4.0
     .{ .backend = .raylib, .version = "0.4.0", .capabilities = &.{ .screenshots, .compressed_textures, .fonts, .gamepad_polling, .wasm, .audio_ogg } },
-    // labelle-sokol v0.8.0
-    .{ .backend = .sokol, .version = "0.8.0", .capabilities = &.{ .screenshots, .compressed_textures, .fonts, .gamepad_polling, .raw_gui_adapter, .surface_loss, .wasm, .android, .ios, .audio_ogg } },
 };
 
 /// The snapshot for `bp` when it is a first-party package at its default
@@ -467,13 +465,13 @@ const Fixture = struct {
 test "describe: .backend shorthand resolves through builtinProvider" {
     var f = try Fixture.init();
     defer f.deinit();
-    const cfg = try f.parse(".{ .name = \"g\", .backend = .sokol }");
+    const cfg = try f.parse(".{ .name = \"g\", .backend = .raylib }");
     const d = try describe(f.arena(), cfg, f.dir, "desktop");
-    try testing.expectEqualStrings(".labelle/sokol_desktop", d.target_dir);
-    try testing.expectEqualStrings("sokol", d.backend.name);
-    try testing.expectEqualStrings("labelle.sokol", d.backend.id.?);
-    try testing.expectEqualStrings("github.com/labelle-toolkit/labelle-sokol", d.backend.repo.?);
-    try testing.expectEqualStrings(ProjectConfig.builtinProvider(.sokol).?.version, d.backend.version.?);
+    try testing.expectEqualStrings(".labelle/raylib_desktop", d.target_dir);
+    try testing.expectEqualStrings("raylib", d.backend.name);
+    try testing.expectEqualStrings("labelle.raylib", d.backend.id.?);
+    try testing.expectEqualStrings("github.com/labelle-toolkit/labelle-raylib", d.backend.repo.?);
+    try testing.expectEqualStrings(ProjectConfig.builtinProvider(.raylib).?.version, d.backend.version.?);
     try testing.expect(d.backend.local_path == null);
     try testing.expect(d.package_dir == null);
     try testing.expect(d.supported);
@@ -697,15 +695,15 @@ fn manifestV2(a: std.mem.Allocator, id: ?[]const u8, caps: []const u8, platforms
 const loop_desktop = ".desktop = .{ .entry = \"t/d.txt\", .loop_style = .loop, .target = .native, .package = .binary },";
 const callback_desktop = ".desktop = .{ .entry = \"t/d.txt\", .loop_style = .callback, .target = .native, .package = .binary },";
 const callback_desktop_declared = ".desktop = .{ .entry = \"t/d.txt\", .loop_style = .callback, .target = .native, .package = .binary, .lifecycle = .{ .runner_module_var = true } },";
-const privileged_desktop = ".desktop = .{ .entry = \"t/d.txt\", .loop_style = .callback, .target = .native, .package = .binary, .lifecycle = .{ .preview = .sokol_readback } },";
+const privileged_desktop = ".desktop = .{ .entry = \"t/d.txt\", .loop_style = .callback, .target = .native, .package = .binary, .lifecycle = .{ .android_register = .bgfx_shell } },";
 const loop_android = ".android = .{ .entry = \"t/a.txt\", .loop_style = .loop, .target = .resolved, .package = .{ .apk = .{} } },";
 /// The wasm entry bgfx ships (callback loop, static triple, emsdk root dep).
 const callback_wasm = ".wasm = .{ .entry = \"t/w.txt\", .loop_style = .callback, .target = .{ .triple = \"wasm32-emscripten\" }, .root_build_deps = .{ .{ .name = \"emsdk\", .resolution = .builtin } }, .package = .{ .web = .{ .shell = null } } },";
 
 const acme_cfg = ".{ .name = \"g\", .y_axis = .up, .backend_package = .{ .name = \"acme\", .repo = \"github.com/acme/labelle-acme\", .version = \"1.0.0\" } }";
 const acme_dir = "plugins/github.com/acme/labelle-acme/1.0.0";
-const sokol_cfg = ".{ .name = \"g\", .y_axis = .up, .backend = .sokol }";
-const sokol_dir = "plugins/github.com/labelle-toolkit/labelle-sokol/" ++ ProjectConfig.builtinProvider(.sokol).?.version;
+const raylib_cfg = ".{ .name = \"g\", .y_axis = .up, .backend = .raylib }";
+const raylib_dir = "plugins/github.com/labelle-toolkit/labelle-raylib/" ++ ProjectConfig.builtinProvider(.raylib).?.version;
 const bgfx_dir = "plugins/github.com/labelle-toolkit/labelle-bgfx/" ++ ProjectConfig.builtinProvider(.bgfx).?.version;
 const wgpu_cfg = ".{ .name = \"g\", .y_axis = .up, .backend = .wgpu }";
 const wgpu_dir = "plugins/github.com/labelle-toolkit/labelle-wgpu/" ++ ProjectConfig.builtinProvider(.wgpu).?.version;
@@ -756,8 +754,8 @@ const Case = struct {
 };
 
 const cases = [_]Case{
-    .{ .name = "happy: loop backend with its id", .cfg = sokol_cfg, .pkg = sokol_dir, .id = "labelle.sokol", .expect = null, .expect_id = "labelle.sokol" },
-    .{ .name = "happy: built-in without .id derives labelle.<name>", .cfg = sokol_cfg, .pkg = sokol_dir, .expect = null, .expect_id = "labelle.sokol" },
+    .{ .name = "happy: loop backend with its id", .cfg = raylib_cfg, .pkg = raylib_dir, .id = "labelle.raylib", .expect = null, .expect_id = "labelle.raylib" },
+    .{ .name = "happy: built-in without .id derives labelle.<name>", .cfg = raylib_cfg, .pkg = raylib_dir, .expect = null, .expect_id = "labelle.raylib" },
     .{ .name = "happy: third-party with a vendor id", .cfg = acme_cfg, .pkg = acme_dir, .id = "acme.acme", .expect = null, .expect_id = "acme.acme" },
     .{ .name = "happy: declared callback lifecycle", .cfg = acme_cfg, .pkg = acme_dir, .id = "acme.acme", .platforms = callback_desktop_declared, .expect = null, .expect_id = "acme.acme" },
     .{ .name = "happy: an android entry + capability", .cfg = acme_cfg, .target = "android", .pkg = acme_dir, .id = "acme.acme", .caps = ".android, .surface_loss", .platforms = loop_android, .hook = true, .expect = null, .expect_id = "acme.acme" },
@@ -771,7 +769,7 @@ const cases = [_]Case{
     .{ .name = "legacy-only manifest", .cfg = acme_cfg, .pkg = acme_dir, .file = manifest_splice.LEGACY_MANIFEST_NAME, .raw = ".{ .id = \"acme.acme\", .capabilities = .{ .screenshots } }", .expect = "ExternalBackendNeedsManifest" },
     .{ .name = "unparseable v2 manifest", .cfg = acme_cfg, .pkg = acme_dir, .raw = ".{ .manifest_version = 2, .dir_name = }", .expect = "BackendManifestParseError" },
     .{ .name = "reserved namespace", .cfg = acme_cfg, .pkg = acme_dir, .id = "labelle.bgfx", .expect = "ReservedProviderNamespace" },
-    .{ .name = "shorthand id drift", .cfg = sokol_cfg, .pkg = sokol_dir, .id = "labelle.bgfx", .expect = "ProviderIdDrift" },
+    .{ .name = "shorthand id drift", .cfg = raylib_cfg, .pkg = raylib_dir, .id = "labelle.bgfx", .expect = "ProviderIdDrift" },
     .{ .name = "malformed id", .cfg = acme_cfg, .pkg = acme_dir, .id = "acme", .expect = "MalformedProviderId" },
     .{ .name = "privileged lifecycle from a third party", .cfg = acme_cfg, .pkg = acme_dir, .id = "acme.acme", .platforms = privileged_desktop, .expect = "PrivilegedLifecycleRequiresReservedNamespace", .expect_id = "acme.acme" },
     .{ .name = "undeclared callback lifecycle", .cfg = acme_cfg, .pkg = acme_dir, .id = "acme.acme", .platforms = callback_desktop, .expect = "ExternalCallbackBackendUnsupported", .expect_id = "acme.acme" },
@@ -848,14 +846,14 @@ test "describe: the failing cases fail the real generate with the same error" {
     }
 }
 
-test "describe: an installed .sokol whose manifest has no .id reports the derived labelle.sokol" {
+test "describe: an installed .raylib whose manifest has no .id reports the derived labelle.raylib" {
     var f = try Fixture.init();
     defer f.deinit();
-    try f.installFile(sokol_dir, manifest_v2.V2_MANIFEST_NAME, try manifestV2(f.arena(), null, ".screenshots", loop_desktop));
-    const d = try describe(f.arena(), try f.parse(sokol_cfg), f.dir, "desktop");
+    try f.installFile(raylib_dir, manifest_v2.V2_MANIFEST_NAME, try manifestV2(f.arena(), null, ".screenshots", loop_desktop));
+    const d = try describe(f.arena(), try f.parse(raylib_cfg), f.dir, "desktop");
     try testing.expect(d.supported);
     try testing.expectEqual(CapabilitySource.manifest, d.capabilities_source);
-    try testing.expectEqualStrings("labelle.sokol", d.backend.id.?);
+    try testing.expectEqualStrings("labelle.raylib", d.backend.id.?);
 }
 
 test "describe: an unknown target still reads the installed manifest for backend.id and capabilities_source" {
@@ -903,14 +901,14 @@ test "describe: installed-but-no-manifest human wording follows package_dir, not
 }
 
 test "describe: the builtin snapshot uses the identity check's repo classification, not sameRemote (#777)" {
-    const official = ProjectConfig.builtinProvider(.sokol).?;
+    const official = ProjectConfig.builtinProvider(.raylib).?;
     // The mechanism: every spelling `sameRemote` folds to the official repo
     // but `repoIsOfficialOrLocal` rejects gets NO snapshot.
     inline for (.{
-        "git+https://github.com/labelle-toolkit/labelle-sokol",
-        "git+https://github.com/labelle-toolkit/labelle-sokol?ref=main",
-        "http://github.com/labelle-toolkit/labelle-sokol",
-        "GITHUB.COM/labelle-toolkit/labelle-sokol",
+        "git+https://github.com/labelle-toolkit/labelle-raylib",
+        "git+https://github.com/labelle-toolkit/labelle-raylib?ref=main",
+        "http://github.com/labelle-toolkit/labelle-raylib",
+        "GITHUB.COM/labelle-toolkit/labelle-raylib",
     }) |spelling| {
         try testing.expect(config.sameRemote(spelling, official.repo));
         try testing.expect(!backend_registry.repoIsOfficialOrLocal(spelling));
@@ -918,24 +916,24 @@ test "describe: the builtin snapshot uses the identity check's repo classificati
     }
     // Spellings the identity check accepts still get it.
     inline for (.{
-        "github.com/labelle-toolkit/labelle-sokol",
-        "https://github.com/labelle-toolkit/labelle-sokol",
-        "https://github.com/labelle-toolkit/labelle-sokol.git",
+        "github.com/labelle-toolkit/labelle-raylib",
+        "https://github.com/labelle-toolkit/labelle-raylib",
+        "https://github.com/labelle-toolkit/labelle-raylib.git",
     }) |spelling| {
         try testing.expect(builtinSnapshot(.{ .name = official.name, .repo = spelling, .version = official.version }) != null);
     }
     // Another labelle-toolkit repo under the same name is not this package.
     try testing.expect(builtinSnapshot(.{ .name = official.name, .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = official.version }) == null);
     // A local dev checkout is not the released manifest the snapshot records.
-    try testing.expect(builtinSnapshot(.{ .name = official.name, .repo = "local:vendor/sokol", .version = official.version }) == null);
+    try testing.expect(builtinSnapshot(.{ .name = official.name, .repo = "local:vendor/raylib", .version = official.version }) == null);
 }
 
 test "describe: a git+https spelling of the official repo is not answered from the snapshot, and generate refuses it once installed (#777)" {
     var f = try Fixture.init();
     defer f.deinit();
     const a = f.arena();
-    const v = ProjectConfig.builtinProvider(.sokol).?.version;
-    const src = try a.print(".{{ .name = \"g\", .y_axis = .up, .backend = .sokol, .backend_package = .{{ .name = \"sokol\", .repo = \"git+https://github.com/labelle-toolkit/labelle-sokol\", .version = \"{s}\" }} }}", .{v});
+    const v = ProjectConfig.builtinProvider(.raylib).?.version;
+    const src = try a.print(".{{ .name = \"g\", .y_axis = .up, .backend = .raylib, .backend_package = .{{ .name = \"raylib\", .repo = \"git+https://github.com/labelle-toolkit/labelle-raylib\", .version = \"{s}\" }} }}", .{v});
     const cfg = try f.parse(src);
 
     // Not installed: previously `builtin` + supported (sameRemote accepted
@@ -951,11 +949,11 @@ test "describe: a git+https spelling of the official repo is not answered from t
     // The installed half needs that path on disk — POSIX only (#782).
     if (@import("builtin").target.os.tag == .windows) return;
 
-    // Installed with its real `labelle.sokol` id: the identity check (the
+    // Installed with its real `labelle.raylib` id: the identity check (the
     // classification the snapshot now shares) refuses it, and describe says so.
     const pkg = try backend_registry.resolveBackendPackage(a, cfg, f.dir);
     try std.Io.Dir.cwd().createDirPath(testing.io, pkg);
-    const man = try manifestV2(a, "labelle.sokol", ".screenshots", loop_desktop);
+    const man = try manifestV2(a, "labelle.raylib", ".screenshots", loop_desktop);
     const man_path = try std.fs.path.join(a, &.{ pkg, manifest_v2.V2_MANIFEST_NAME });
     try std.Io.Dir.cwd().writeFile(testing.io, .{ .sub_path = man_path, .data = man });
     const i = try describe(a, cfg, f.dir, "desktop");
@@ -979,7 +977,7 @@ test "describe: only FileNotFound selects the snapshot fallback; other access er
     var f = try Fixture.init();
     defer f.deinit();
     const a = f.arena();
-    const cfg = try f.parse(".{ .name = \"g\", .backend = .sokol }");
+    const cfg = try f.parse(".{ .name = \"g\", .backend = .raylib }");
 
     // Control: a missing dir (the injected FileNotFound) answers from the
     // snapshot — proving the injected probe is the one consulted.

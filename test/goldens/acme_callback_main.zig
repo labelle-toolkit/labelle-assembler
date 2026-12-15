@@ -135,8 +135,8 @@ const Views = engine.EmptyViewRegistry;
 // the exported init/frame/cleanup callbacks; the generated game splits init from
 // the per-frame tick, so `runner` lives at module scope (declared through the
 // module_vars hole) and the teardown runs in the exported `cleanup` callback
-// (the cleanup_code hole). Restricted to the fixed, declared hole set — no sokol
-// readback / imgui-bridge / bgfx-shell holes (those are backend-private and stay
+// (the cleanup_code hole). Restricted to the fixed, declared hole set — no
+// imgui-bridge / bgfx-shell holes (those are backend-private and stay
 // keyed to the built-in branches).
 var g: AssembledGame = undefined;
     var hooks = GameHooks{};
@@ -179,7 +179,7 @@ export fn init() callconv(.c) void {
     // the engine's `DecodedImage` + flat `AssetTexture` (u32) handle.
     // A private slot table keyed by a fresh u32 preserves the full
     // backend `Texture` so unload releases every auxiliary GPU handle
-    // (e.g. sokol's `sg.View` + `sg.Sampler`) — a plain `.id` passthrough
+    // (e.g. a texture view + sampler) — a plain `.id` passthrough
     // would leak those aux handles.
     const ImageBackendAdapter = struct {
         const MAX_IMAGE_ASSETS = 1024;

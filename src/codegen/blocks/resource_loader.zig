@@ -7,7 +7,7 @@
 //! lazy resources) into the generated source.
 //!
 //! `emitResourceLoad` is reached from BOTH lifecycle paths today —
-//! `buildSetupCode` (loop-backend setup) uses `.try_style`, the sokol
+//! `buildSetupCode` (loop-backend setup) uses `.try_style`, the
 //! callback initializer uses `.catch_panic_style`. Keeping the
 //! per-style branching here means neither lifecycle builder has to
 //! know how the underlying `Game.*FromMemory` calls are spelled.
@@ -31,7 +31,7 @@ const lowerExtWithoutDot = idents.lowerExtWithoutDot;
 /// - `try_style` — used by `buildSetupCode`, whose enclosing function
 ///   returns `!void`. Emits `try g.loadXxxFromMemory(...);`.
 /// - `catch_panic_style` — used by `buildCallbackInitCode`, whose
-///   sokol-callback host has no error channel to unwind into. Emits
+///   callback host has no error channel to unwind into. Emits
 ///   `g.loadXxxFromMemory(...) catch @panic("failed to load ...");`.
 pub const LoadStyle = enum { try_style, catch_panic_style };
 
@@ -224,14 +224,14 @@ pub fn emitResourceLoad(w: anytype, res: ResourceDef, style: LoadStyle) !void {
 /// with an ASTC-swapped atlas — so every other build stays byte-identical.
 ///
 /// File scope (the engine template's `resource_registry_block` slot) because
-/// the atlas loads land in two different function bodies (loop setup, sokol
-/// init callback); `BackendGfx` is the engine template's top-level
+/// the atlas loads land in two different function bodies (loop setup,
+/// callback init); `BackendGfx` is the engine template's top-level
 /// `@import("backend_gfx")`. The `@hasDecl` gate keeps it compiling against a
 /// backend without `compressedSupported` (anything before labelle-bgfx#146,
 /// and non-bgfx backends): those always get the PNG, which every backend
 /// decodes. The backend's check reads renderer caps, so it is only valid after
 /// bgfx init — the generated main calls `window.initWindow` before any atlas
-/// line, and the sokol callback host loads atlases from its init callback.
+/// line, and a callback host loads atlases from its init callback.
 pub fn writeCompressedTexturePicker(w: anytype, resources: []const ResourceDef) !void {
     for (resources) |res| {
         if (res.texture_fallback != null) break;

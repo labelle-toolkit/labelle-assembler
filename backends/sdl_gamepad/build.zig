@@ -3,14 +3,13 @@ const builtin = @import("builtin");
 
 /// When `LABELLE_SDL2_LIB` is honoured: a Windows target on a Windows host
 /// of the same CPU arch. Dependents' build.zig files reach it as
-/// `@import("labelle_sdl_gamepad").sdl2_env` (the sokol backend, the sim).
+/// `@import("labelle_sdl_gamepad").sdl2_env` (e.g. the gamepad sim).
 pub const sdl2_env = @import("sdl2_env.zig");
 
 /// Shared windowless-SDL desktop gamepad source (core#28 relocation).
 ///
-/// Exposes ONE `sdl_gamepad` module that BOTH the raylib and sokol desktop
-/// backends depend on (each via `.path = "../sdl_gamepad"` in its
-/// `build.zig.zon`). The module imports labelle-core under the `"labelle_core"`
+/// Exposes ONE `sdl_gamepad` module that the desktop backends (raylib, bgfx)
+/// depend on (each via `.path = "../sdl_gamepad"` in its `build.zig.zon`). The module imports labelle-core under the `"labelle_core"`
 /// key for the `GamepadEvent`/`GamepadDescription` contract; the consuming
 /// backend `overrideImport`s its OWN unified core onto this module so the
 /// event types unify across the engine↔backend boundary (mirrors the
@@ -36,7 +35,7 @@ pub fn build(b: *std.Build) void {
     const core_dep = b.dependency("labelle_core", .{ .target = target, .optimize = optimize });
     const core_mod = core_dep.module("labelle-core");
 
-    // ── The shared module consumed by raylib + sokol backends ───────────
+    // ── The shared module consumed by the desktop backends ──────────────
     const mod = b.addModule("sdl_gamepad", .{
         .root_source_file = b.path("src/sdl_gamepad.zig"),
         .target = target,

@@ -5,7 +5,7 @@
     // for a seamless infinite loop (see 10_parallax_scroll.zig).
     //
     // Everything is a `Shape` so the scene is renderer-agnostic: the
-    // headless `.null` backend, raylib, sokol, and bgfx all draw the
+    // headless `.null` backend, raylib, and bgfx all draw the
     // same rectangles. Depth is expressed purely through layer `order`
     // and per-plane `Parallax.speed` — no atlas or texture assets, so
     // the whole game is one project.labelle + one scene + one script.

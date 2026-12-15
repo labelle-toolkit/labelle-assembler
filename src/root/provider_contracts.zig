@@ -364,7 +364,7 @@ pub fn validateProviderContracts(
     if (backend_manifest_name) |name| {
         const m = try manifest_v2.loadNamedManifest(allocator, cfg, game_dir, name);
         defer zon_owned.free(allocator, m);
-        // Privileged lifecycle blocks (sokol readback / bgfx shell) are reserved
+        // Privileged lifecycle blocks (the bgfx shell) are reserved
         // to the `labelle.*` namespace (#461) — checked here, where the parsed
         // manifest's platforms are in scope.
         return validateProviderContractsInner(allocator, cfg, m.id, m.capabilities, m.declaresPrivilegedLifecycle(), m.post_fx_passes, is_tests_target);

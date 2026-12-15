@@ -44,7 +44,7 @@ pub fn tick(game: anytype, state: anytype, _: anytype, _: f32) void {
     // Backends that expose `takeScreenshot` (raylib desktop) save a
     // reproducible PNG 30 frames into "playing" and quit, so CI runs
     // and the human viewer get an artifact without needing a window
-    // manager. Sokol (Android, WASM) has no `takeScreenshot` hook —
+    // manager. Backends without a `takeScreenshot` hook (Android, WASM) —
     // skip the artifact path and just loop forever so a user can
     // visually verify the animation on-device.
     if (@hasDecl(window, "takeScreenshot")) {

@@ -251,18 +251,54 @@ test "requireManifestIfExternal: a v2-only backend (no legacy sibling) is keyed 
     );
 }
 
-test "requireManifestIfExternal: the retained in-tree sokol fixture ships a manifest (accepted)" {
-    // `backends/sokol` is the offline in-tree fixture; it ships a
-    // `backend.manifest.zon` (identity/capabilities slice) so the codegen tests can
-    // resolve a real backend package. Selecting it via an explicit
-    // `.backend_package` + the repo root as project_dir must be ACCEPTED.
-    const alloc = std.testing.allocator;
-    const cfg = config.ProjectConfig{
+/// A small v1 `backend.manifest.zon` test fixture: the shape released registry
+/// backends (labelle-raylib/-null/-sdl/-wgpu/-bgfx) still ship next to their v2
+/// manifest for the identity/capabilities slice. Written into a temp sibling
+/// package dir `v1backend/` (selected as `local:../v1backend`).
+const v1_fixture_manifest =
+    \\.{
+    \\    .dir_name = "raylib",
+    \\    .dep_name = "labelle_raylib",
+    \\    .loop_style = .loop,
+    \\    .main_loop_template = "templates/desktop.txt",
+    \\    .build_fragments = .{ .backend_dep = "build_fragments/backend_dep.txt", .link = "build_fragments/link.txt" },
+    \\    .params = .{ .backend_dep = .{ "gamepad_enabled", "gamepad_hidapi" }, .link = .{} },
+    \\    .id = "labelle.raylib",
+    \\    .capabilities = .{ .screenshots, .compressed_textures, .fonts, .gamepad_polling, .wasm, .audio_ogg },
+    \\}
+    \\
+;
+
+const V1Fixture = struct {
+    tmp: std.testing.TmpDir,
+    project_abs: [:0]const u8,
+    cfg: config.ProjectConfig = .{
         .name = "g",
-        .backend = .sokol,
-        .backend_package = .{ .name = "sokol", .repo = "local:backends/sokol" },
-    };
-    try requireManifestIfExternal(alloc, cfg, ".", null);
+        .backend = .raylib,
+        .backend_package = .{ .name = "raylib", .repo = "local:../v1backend" },
+    },
+
+    fn init(alloc: std.mem.Allocator) !V1Fixture {
+        var tmp = std.testing.tmpDir(.{});
+        errdefer tmp.cleanup();
+        try tmp.dir.createDirPath(std.testing.io, "project");
+        try tmp.dir.createDirPath(std.testing.io, "v1backend");
+        try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "v1backend/" ++ LEGACY_MANIFEST_NAME, .data = v1_fixture_manifest });
+        const project_abs = try tmp.dir.realPathFileAlloc(std.testing.io, "project", alloc);
+        return .{ .tmp = tmp, .project_abs = project_abs };
+    }
+
+    fn deinit(f: *V1Fixture, alloc: std.mem.Allocator) void {
+        alloc.free(f.project_abs);
+        f.tmp.cleanup();
+    }
+};
+
+test "requireManifestIfExternal: a package shipping only a v1 backend.manifest.zon is accepted" {
+    const alloc = std.testing.allocator;
+    var f = try V1Fixture.init(alloc);
+    defer f.deinit(alloc);
+    try requireManifestIfExternal(alloc, f.cfg, f.project_abs, null);
 }
 
 // ── Tests: provider identity + capability slice (#453) ────────────────────
@@ -271,9 +307,9 @@ test "ProviderManifest: parses the id + capability slice, ignoring other fields"
     const alloc = std.testing.allocator;
     const src =
         \\.{
-        \\    .dir_name = "sokol",
-        \\    .dep_name = "labelle_sokol",
-        \\    .id = "labelle.sokol",
+        \\    .dir_name = "raylib",
+        \\    .dep_name = "labelle_raylib",
+        \\    .id = "labelle.raylib",
         \\    .capabilities = .{ .screenshots, .raw_gui_adapter, .audio_ogg },
         \\}
     ;
@@ -283,25 +319,24 @@ test "ProviderManifest: parses the id + capability slice, ignoring other fields"
     const pm = try zon_owned.fromSliceAlloc(ProviderManifest, alloc, src_z, null, .{ .ignore_unknown_fields = true });
     defer zon_owned.free(alloc, pm);
 
-    try std.testing.expectEqualStrings("labelle.sokol", pm.id.?);
+    try std.testing.expectEqualStrings("labelle.raylib", pm.id.?);
     try std.testing.expectEqual(@as(usize, 3), pm.capabilities.len);
     try std.testing.expectEqual(config.Capability.screenshots, pm.capabilities[0]);
 }
 
-test "loadProviderManifest: reads the retained sokol fixture's id + capabilities" {
-    // The in-tree sokol fixture is the reference manifest; it must expose the
-    // canonical id and a non-empty capability set through the decoupled loader.
+test "loadProviderManifest: reads a v1 backend.manifest.zon's id + capabilities" {
+    // The v1 identity/capabilities slice is still read for every backend that
+    // ships one (the released registry backends do), so the loader stays
+    // covered by a small v1 fixture.
     const alloc = std.testing.allocator;
-    const cfg = config.ProjectConfig{
-        .name = "g",
-        .backend = .sokol,
-        .backend_package = .{ .name = "sokol", .repo = "local:backends/sokol" },
-    };
-    const pm = (try loadProviderManifest(alloc, cfg, ".")).?;
+    var f = try V1Fixture.init(alloc);
+    defer f.deinit(alloc);
+    const pm = (try loadProviderManifest(alloc, f.cfg, f.project_abs)).?;
     defer freeProviderManifest(alloc, pm);
 
-    try std.testing.expectEqualStrings("labelle.sokol", pm.id.?);
-    try std.testing.expect(pm.capabilities.len > 0);
+    try std.testing.expectEqualStrings("labelle.raylib", pm.id.?);
+    try std.testing.expectEqual(@as(usize, 6), pm.capabilities.len);
+    try std.testing.expectEqual(config.Capability.screenshots, pm.capabilities[0]);
 }
 
 test "ProviderManifest: reads the .post_fx_passes slice when the manifest declares it (#305 P3)" {

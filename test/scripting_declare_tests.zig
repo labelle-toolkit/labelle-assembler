@@ -362,8 +362,7 @@ const StagedProject = struct {
         _ = self;
         return .{
             .name = "declare-game",
-            .backend = .sokol,
-            .backend_package = .{ .name = "sokol", .repo = backend_repo },
+            .backend_package = .{ .name = "acme_callback", .repo = backend_repo },
             .ecs = .mock,
             .plugins = &.{
                 .{ .name = "scripting", .repo = "local:plugins/scripting", .params = .{ .language = language } },
@@ -376,10 +375,10 @@ const StagedProject = struct {
     }
 };
 
-/// The in-tree sokol backend fixture as an ABSOLUTE `local:` repo (staged
+/// The in-tree `acme_callback` backend fixture as an ABSOLUTE `local:` repo (staged
 /// games live in tmp dirs, so the repo-relative spelling can't resolve).
-fn sokolFixtureRepoAbs(allocator: std.mem.Allocator) ![]const u8 {
-    const abs = try std.Io.Dir.cwd().realPathFileAlloc(io, "backends/sokol", allocator);
+fn backendFixtureRepoAbs(allocator: std.mem.Allocator) ![]const u8 {
+    const abs = try std.Io.Dir.cwd().realPathFileAlloc(io, "backends/acme_callback", allocator);
     defer allocator.free(abs);
     return allocator.print("local:{s}", .{abs});
 }
@@ -395,14 +394,14 @@ pub const DECLARE_PHASE_E2E = struct {
         generate.scripting_declare.declare_tool_override = fake;
         defer generate.scripting_declare.declare_tool_override = null;
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         try generate.generate(allocator, staged.config(backend_repo), staged.out_abs, staged.game_abs, .{ .is_tests_target = true });
 
         // The generated component file landed beside the build files and
         // carries the canonical struct shape (unit goldens pin the bytes;
         // here we pin placement + reachability).
-        const gen_path = "out/sokol_desktop/scripting_components.zig";
+        const gen_path = "out/acme_callback_desktop/scripting_components.zig";
         const gen_src = try staged.tmp.dir.readFileAlloc(io, gen_path, allocator, .limited(64 * 1024));
         defer allocator.free(gen_src);
         _ = try indexOfOrFail(gen_src, "pub const Hunger = struct {");
@@ -415,7 +414,7 @@ pub const DECLARE_PHASE_E2E = struct {
         const allocator = std.testing.allocator;
         var staged = try StagedProject.init(allocator);
         defer staged.deinit(allocator);
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
 
         // Pass 1: a declaration exists → the file is generated.
@@ -424,7 +423,7 @@ pub const DECLARE_PHASE_E2E = struct {
         generate.scripting_declare.declare_tool_override = fake_decl;
         defer generate.scripting_declare.declare_tool_override = null;
         try generate.generate(allocator, staged.config(backend_repo), staged.out_abs, staged.game_abs, .{ .is_tests_target = true });
-        try staged.tmp.dir.access(io, "out/sokol_desktop/scripting_components.zig", .{});
+        try staged.tmp.dir.access(io, "out/acme_callback_desktop/scripting_components.zig", .{});
 
         // Pass 2: the declarations were removed (empty schema) → the phase
         // is a no-op AND the stale generated file is deleted, so the
@@ -438,11 +437,11 @@ pub const DECLARE_PHASE_E2E = struct {
         try generate.generate(allocator, staged.config(backend_repo), staged.out_abs, staged.game_abs, .{ .is_tests_target = true });
         try std.testing.expectError(
             error.FileNotFound,
-            staged.tmp.dir.access(io, "out/sokol_desktop/scripting_components.zig", .{}),
+            staged.tmp.dir.access(io, "out/acme_callback_desktop/scripting_components.zig", .{}),
         );
 
         // Belt: the build files carry no declare-phase markers either.
-        const build_zig = try staged.tmp.dir.readFileAlloc(io, "out/sokol_desktop/build.zig", allocator, .limited(1024 * 1024));
+        const build_zig = try staged.tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/build.zig", allocator, .limited(1024 * 1024));
         defer allocator.free(build_zig);
         try std.testing.expect(std.mem.indexOf(u8, build_zig, "scripting_components") == null);
     }
@@ -458,7 +457,7 @@ pub const DECLARE_PHASE_E2E = struct {
         const allocator = std.testing.allocator;
         var staged = try StagedProject.init(allocator);
         defer staged.deinit(allocator);
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
 
         try generate.generate(allocator, staged.config(backend_repo), staged.out_abs, staged.game_abs, .{ .is_tests_target = true });
@@ -468,9 +467,9 @@ pub const DECLARE_PHASE_E2E = struct {
         // though scripts/hunger.lua carries a labelle.component declaration.
         try std.testing.expectError(
             error.FileNotFound,
-            staged.tmp.dir.access(io, "out/sokol_desktop/scripting_components.zig", .{}),
+            staged.tmp.dir.access(io, "out/acme_callback_desktop/scripting_components.zig", .{}),
         );
-        const build_zig = try staged.tmp.dir.readFileAlloc(io, "out/sokol_desktop/build.zig", allocator, .limited(1024 * 1024));
+        const build_zig = try staged.tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/build.zig", allocator, .limited(1024 * 1024));
         defer allocator.free(build_zig);
         try std.testing.expect(std.mem.indexOf(u8, build_zig, "scripting_components") == null);
     }
@@ -496,7 +495,7 @@ pub const DECLARE_PHASE_E2E = struct {
         generate.scripting_declare.declare_tool_override = fake;
         defer generate.scripting_declare.declare_tool_override = null;
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         try std.testing.expectError(
             error.ScriptComponentCollision,
@@ -530,13 +529,13 @@ pub const DECLARE_PHASE_E2E = struct {
         generate.scripting_declare.declare_tool_override = fake;
         defer generate.scripting_declare.declare_tool_override = null;
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         try generate.generate(allocator, staged.config(backend_repo), staged.out_abs, staged.game_abs, .{ .is_tests_target = true });
 
         // The declared component was generated (the override had a real
         // provider to defer to), and no embed was attempted for the prefab.
-        const gen_src = try staged.tmp.dir.readFileAlloc(io, "out/sokol_desktop/scripting_components.zig", allocator, .limited(64 * 1024));
+        const gen_src = try staged.tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/scripting_components.zig", allocator, .limited(64 * 1024));
         defer allocator.free(gen_src);
         _ = try indexOfOrFail(gen_src, "pub const Tilemap = struct {");
     }
@@ -559,7 +558,7 @@ pub const DECLARE_PHASE_E2E = struct {
         generate.scripting_declare.declare_tool_override = fake;
         defer generate.scripting_declare.declare_tool_override = null;
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         var cfg = staged.config(backend_repo);
         cfg.engine_version = "local:engine-fixture";
@@ -611,7 +610,7 @@ pub const DECLARE_PHASE_E2E = struct {
         generate.scripting_declare.declare_tool_override = fake;
         defer generate.scripting_declare.declare_tool_override = null;
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         try std.testing.expectError(
             error.ScriptDeclarationFailed,
@@ -642,7 +641,7 @@ pub const DECLARE_PHASE_E2E = struct {
         generate.scripting_declare.declare_tool_override = fake;
         defer generate.scripting_declare.declare_tool_override = null;
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         try generate.generate(allocator, staged.config(backend_repo), staged.out_abs, staged.game_abs, .{ .is_tests_target = true });
 
@@ -657,7 +656,7 @@ pub const DECLARE_PHASE_E2E = struct {
         try std.testing.expect(std.mem.indexOf(u8, args, "worker.zig") == null);
         try std.testing.expect(std.mem.indexOf(u8, args, "01_move.zig") == null);
         // And the phase consumed the schema as usual.
-        try staged.tmp.dir.access(io, "out/sokol_desktop/scripting_components.zig", .{});
+        try staged.tmp.dir.access(io, "out/acme_callback_desktop/scripting_components.zig", .{});
     }
 
     test "RUBY declare e2e: components/hunger.rb declares through tools/declare-ruby — generated file, registry, registered BEFORE scripts" {
@@ -692,7 +691,7 @@ pub const DECLARE_PHASE_E2E = struct {
         generate.scripting_declare.declare_tool_override = fake;
         defer generate.scripting_declare.declare_tool_override = null;
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         var cfg = staged.configWithLanguage(backend_repo, "ruby");
         cfg.engine_version = "local:engine-fixture";
@@ -707,7 +706,7 @@ pub const DECLARE_PHASE_E2E = struct {
         const script_arg = std.mem.indexOf(u8, args, "scripts/feed.rb") orelse return error.MissingScriptArg;
         try std.testing.expect(comp_arg < script_arg);
 
-        const gen_src = try staged.tmp.dir.readFileAlloc(io, "out/sokol_desktop/scripting_components.zig", allocator, .limited(64 * 1024));
+        const gen_src = try staged.tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/scripting_components.zig", allocator, .limited(64 * 1024));
         defer allocator.free(gen_src);
         _ = try indexOfOrFail(gen_src, "pub const Hunger = struct {");
         // The staged fake prints `hunger_schema` (level 1.0) — the REAL
@@ -719,7 +718,7 @@ pub const DECLARE_PHASE_E2E = struct {
         // view constant exists when the script loads (ruby constants are
         // VM-global; per-script isolation deliberately scopes hooks, not
         // constants).
-        const main_zig = try staged.tmp.dir.readFileAlloc(io, "out/sokol_desktop/main.zig", allocator, .limited(1 << 20));
+        const main_zig = try staged.tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/main.zig", allocator, .limited(1 << 20));
         defer allocator.free(main_zig);
         _ = try indexOfOrFail(main_zig, ".Hunger = @import(\"scripting_components.zig\").Hunger,");
         const reg_comp = try indexOfOrFail(main_zig, "scripting.registerScript(\"hunger\", @embedFile(\"components/hunger.rb\"));");
@@ -750,19 +749,19 @@ pub const DECLARE_PHASE_E2E = struct {
         );
         // Deliberately NO tools/declare-ruby in the plugin fixture.
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         try generate.generate(allocator, staged.configWithLanguage(backend_repo, "ruby"), staged.out_abs, staged.game_abs, .{ .is_tests_target = true });
 
         // Skipped means skipped: no generated component file...
         try std.testing.expectError(
             error.FileNotFound,
-            staged.tmp.dir.access(io, "out/sokol_desktop/scripting_components.zig", .{}),
+            staged.tmp.dir.access(io, "out/acme_callback_desktop/scripting_components.zig", .{}),
         );
         // ...and the embeds still landed in the target through the links
         // (the tests target emits no main.zig; the link resolution is the
         // load-bearing half here).
-        try staged.tmp.dir.access(io, "out/sokol_desktop/components/hunger.rb", .{});
-        try staged.tmp.dir.access(io, "out/sokol_desktop/scripts/feed.rb", .{});
+        try staged.tmp.dir.access(io, "out/acme_callback_desktop/components/hunger.rb", .{});
+        try staged.tmp.dir.access(io, "out/acme_callback_desktop/scripts/feed.rb", .{});
     }
 };

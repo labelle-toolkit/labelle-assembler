@@ -133,7 +133,7 @@ pub fn Mixin(comptime Self: type) type {
             //
             //   1. The audio adapter references `BackendAudio.decodeAudio` /
             //      `uploadSound` / `unloadSound`. Concrete audio backends
-            //      (raylib-audio, sokol-audio, …) only implement those once
+            //      (raylib-audio, …) only implement those once
             //      they opt in. Emitting the adapter unconditionally would
             //      break compilation against backends that haven't.
             //
@@ -171,7 +171,7 @@ pub fn Mixin(comptime Self: type) type {
             // call `registerAtlasFromMemory` (parses JSON eagerly, defers PNG
             // decode) so a script can decode them on demand. See
             // `buildCallbackInitCode` for the matching code path that the
-            // sokol/wasm callback backends use.
+            // wasm/Android callback backends use.
             if (cfg.resources.len > 0) {
                 try w.writeAll("    // Load embedded assets (atlases, sounds, fonts via @embedFile)\n");
                 for (cfg.resources) |res| {
@@ -366,19 +366,11 @@ pub fn Mixin(comptime Self: type) type {
 
             // ── No Android immersive-mode call here (intentional) ────────────
             //
-            // `buildImmersiveEntryCode` emits the immersive-mode call (`immersive.zig`)
-            // for Android projects, but `buildSetupCode` does NOT — and that is
-            // correct, not an omission. `buildSetupCode` only ever runs for the
-            // loop-based backends (raylib, sdl, bgfx, wgpu), and NONE of those
-            // can target Android: Android is sokol-only. The only Android
-            // backend template that exists is `backends/sokol/templates/
-            // mobile.txt`; the loop-based backends ship `desktop.txt` (and
-            // raylib also `wasm.txt`) and have no `android.txt`, so
-            // `loadBackendTemplate` (see `root.zig`, which maps a non-sokol
-            // Android config to a missing `android.txt`) fails with
-            // `error.TemplateNotFound` before codegen ever reaches this
-            // function. Emitting the immersive call here would therefore be
-            // dead code that can never run on an Android target.
+            // `buildSetupCode` only runs for loop-style platform entries. An
+            // Android build is a callback lifecycle (the bgfx NativeActivity
+            // shell), whose immersive call is registered in `android_main`
+            // (`{{immersive_register}}`, `immersive.zig`), so emitting one here
+            // would be dead code.
 
             var arr_list = alloc_writer.toArrayList();
             return arr_list.toOwnedSlice(allocator);

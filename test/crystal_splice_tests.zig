@@ -73,10 +73,10 @@ fn indexOfOrFail(haystack: []const u8, needle: []const u8) !usize {
     };
 }
 
-/// The in-tree sokol backend fixture as an ABSOLUTE `local:` repo (staged
+/// The in-tree `acme_callback` backend fixture as an ABSOLUTE `local:` repo (staged
 /// games live in tmp dirs, so the repo-relative spelling can't resolve).
-fn sokolFixtureRepoAbs(allocator: std.mem.Allocator) ![]const u8 {
-    const abs = try std.Io.Dir.cwd().realPathFileAlloc(io, "backends/sokol", allocator);
+fn backendFixtureRepoAbs(allocator: std.mem.Allocator) ![]const u8 {
+    const abs = try std.Io.Dir.cwd().realPathFileAlloc(io, "backends/acme_callback", allocator);
     defer allocator.free(abs);
     return allocator.print("local:{s}", .{abs});
 }
@@ -248,8 +248,7 @@ const StagedCrystalProject = struct {
         _ = self;
         return .{
             .name = "crystal-game",
-            .backend = .sokol,
-            .backend_package = .{ .name = "sokol", .repo = backend_repo },
+            .backend_package = .{ .name = "acme_callback", .repo = backend_repo },
             .ecs = .mock,
             .engine_version = "local:engine-fixture",
             .y_axis = .up,
@@ -311,12 +310,12 @@ pub const CRYSTAL_SPLICE_E2E = struct {
         generate.plugin_build_steps.crystal_env_output_override = "/fake/liba:/fake/libb\n";
         defer generate.plugin_build_steps.crystal_env_output_override = null;
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         try generate.generate(allocator, staged.config(backend_repo), staged.out_abs, staged.game_abs, .{ .is_tests_target = false });
 
         // ── Generated main: family-shared in, embed out ──
-        const main_zig = try staged.tmp.dir.readFileAlloc(io, "out/sokol_desktop/main.zig", allocator, .limited(1 << 20));
+        const main_zig = try staged.tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/main.zig", allocator, .limited(1 << 20));
         defer allocator.free(main_zig);
         _ = try indexOfOrFail(main_zig, "const scripting = @import(\"scripting\");");
         _ = try indexOfOrFail(main_zig, "const scripting_enabled = true;");
@@ -327,7 +326,7 @@ pub const CRYSTAL_SPLICE_E2E = struct {
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "@embedFile(\"scripts/") == null);
 
         // ── Generated build.zig ──
-        const build_zig = try staged.tmp.dir.readFileAlloc(io, "out/sokol_desktop/build.zig", allocator, .limited(1 << 20));
+        const build_zig = try staged.tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/build.zig", allocator, .limited(1 << 20));
         defer allocator.free(build_zig);
         _ = try indexOfOrFail(build_zig, "const plugin_scripting_dep = b.dependency(\"labelle_scripting\", .{ .target = target, .optimize = optimize, .language = .crystal });");
         // Exactly the HOST's localization step; the other OS's is absent.
@@ -370,7 +369,7 @@ pub const CRYSTAL_SPLICE_E2E = struct {
         // ── Declare phase skipped ──
         try std.testing.expectError(
             error.FileNotFound,
-            staged.tmp.dir.access(io, "out/sokol_desktop/scripting_components.zig", .{}),
+            staged.tmp.dir.access(io, "out/acme_callback_desktop/scripting_components.zig", .{}),
         );
 
         // ── The runnable proof (#586 splice-run): the emitted two-step
@@ -459,12 +458,12 @@ pub const CRYSTAL_SPLICE_E2E = struct {
         generate.plugin_build_steps.crystal_env_output_override = "/fake/liba\n";
         defer generate.plugin_build_steps.crystal_env_output_override = null;
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
 
         try generate.generate(allocator, staged.config(backend_repo), staged.out_abs, staged.game_abs, .{ .is_tests_target = false, .plugin_build_os = .macos });
         {
-            const build_zig = try staged.tmp.dir.readFileAlloc(io, "out/sokol_desktop/build.zig", allocator, .limited(1 << 20));
+            const build_zig = try staged.tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/build.zig", allocator, .limited(1 << 20));
             defer allocator.free(build_zig);
             _ = try indexOfOrFail(build_zig, "// .build step 'localize-main-macos' of plugin 'scripting'");
             try std.testing.expect(std.mem.indexOf(u8, build_zig, "localize-main-linux") == null);
@@ -472,7 +471,7 @@ pub const CRYSTAL_SPLICE_E2E = struct {
 
         try generate.generate(allocator, staged.config(backend_repo), staged.out_abs, staged.game_abs, .{ .is_tests_target = false, .plugin_build_os = .linux });
         {
-            const build_zig = try staged.tmp.dir.readFileAlloc(io, "out/sokol_desktop/build.zig", allocator, .limited(1 << 20));
+            const build_zig = try staged.tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/build.zig", allocator, .limited(1 << 20));
             defer allocator.free(build_zig);
             _ = try indexOfOrFail(build_zig, "// .build step 'localize-main-linux' of plugin 'scripting'");
             try std.testing.expect(std.mem.indexOf(u8, build_zig, "localize-main-macos") == null);
@@ -493,7 +492,7 @@ pub const CRYSTAL_SPLICE_E2E = struct {
         generate.plugin_build_steps.crystal_env_output_override = "/fake/liba\n";
         defer generate.plugin_build_steps.crystal_env_output_override = null;
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         // This test is about LEGACY SOURCE STAGING — which files land where.
         // That is OS-independent, but the fixture's crystal `.language_builds`
@@ -513,7 +512,7 @@ pub const CRYSTAL_SPLICE_E2E = struct {
 
     test "a windows generate fails pointedly: all-gated → NoStepsForOs; ungated intermediate → NoArtifactForOs (never an artifact-less chain)" {
         const allocator = std.testing.allocator;
-        const backend_repo_owned = try sokolFixtureRepoAbs(allocator);
+        const backend_repo_owned = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo_owned);
 
         // (a) Every step OS-gated (the canonical crystal entry): windows
@@ -590,12 +589,12 @@ pub const CRYSTAL_SPLICE_E2E = struct {
         var staged = try StagedCrystalProject.init(allocator, .{ .manifest = manifest });
         defer staged.deinit(allocator);
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         // Text pins only — the crystal command never runs at generate.
         try generate.generate(allocator, staged.config(backend_repo), staged.out_abs, staged.game_abs, .{ .is_tests_target = false, .plugin_build_os = .macos });
 
-        const build_zig = try staged.tmp.dir.readFileAlloc(io, "out/sokol_desktop/build.zig", allocator, .limited(1 << 20));
+        const build_zig = try staged.tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/build.zig", allocator, .limited(1 << 20));
         defer allocator.free(build_zig);
         _ = try indexOfOrFail(build_zig, "const plugin_build_crystal_target: []const u8 = switch (target.result.os.tag) {");
         _ = try indexOfOrFail(build_zig, ".aarch64 => \"aarch64-apple-darwin\",");
@@ -636,11 +635,11 @@ pub const CRYSTAL_SPLICE_E2E = struct {
         // sources — it has none here (zero-scripts shape), so no native/
         // crate is required.
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         try generate.generate(allocator, staged.configWithLanguage(backend_repo, "rust"), staged.out_abs, staged.game_abs, .{ .is_tests_target = false });
 
-        const build_zig = try staged.tmp.dir.readFileAlloc(io, "out/sokol_desktop/build.zig", allocator, .limited(1 << 20));
+        const build_zig = try staged.tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/build.zig", allocator, .limited(1 << 20));
         defer allocator.free(build_zig);
         // The rust selection wired; the crystal entry stayed inert.
         _ = try indexOfOrFail(build_zig, "// .build step 'cargo-scripts' of plugin 'scripting'");

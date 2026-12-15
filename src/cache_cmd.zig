@@ -880,7 +880,7 @@ pub fn ensureCache(allocator: std.mem.Allocator, cfg: config.ProjectConfig) !voi
     // needs no native libs/toolchain, on any host). Once null is an EXTRACTED
     // external backend (the flip, #386 Phase 6c), it must be in the cache for that
     // tests-target generate even when the PROJECT's own backend is something else
-    // (raylib/sokol/…). Fetch it here so every project's `install` covers its tests
+    // (raylib/bgfx/…). Fetch it here so every project's `install` covers its tests
     // target. null is now an EXTRACTED external backend (#386 Phase 6c) —
     // `builtinProvider(.null)` returns the labelle-null package and no
     // `builtinProvider` arm returns null anymore, so `effectiveBackendPackage()`

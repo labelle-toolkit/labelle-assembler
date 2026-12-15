@@ -69,7 +69,7 @@ backend-selectable; the headless ones also run in CI).
 | 4 | **coin-collector**  | full gameplay loop: queries, homing, collision, `destroyEntity`, win | `.null` (→ raylib/bgfx) | transcript (`score`/`cleared`) | **scaffolded + verified** (this repo) |
 | 5 | **event-relay**     | game event bus + game-root `events/`+`hooks/` (pure Zig) | `.null` (→ any) | transcript (`emit`/`pulse`) | **scaffolded + verified** (this repo) |
 | 6 | **pack-city**       | packs wall as a real game                | bgfx       | generate + build (CI) | **scaffolded + verified** (#611)   |
-| 7 | **sprite-runner**   | sprite atlas + `AnimationDef` + `SpriteAnimation` | sokol | generate + build (CI) | **scaffolded + verified** (#611)   |
+| 7 | **sprite-runner**   | sprite atlas + `AnimationDef` + `SpriteAnimation` | raylib (sokol until #914) | generate + build (CI) | **scaffolded + verified** (#611)   |
 | 8 | **tile-explorer**   | `.tmx` tilemap + camera follow           | raylib     | generate + build (CI) | **scaffolded + verified** (#611)   |
 | 9 | **material-demo**   | post-fx set (bloom/vignette/color_grade/crt) | bgfx   | generate + build (CI) | **scaffolded + verified** (#611)   |
 
@@ -88,6 +88,12 @@ needs a GUI session (or `xvfb` on Linux CI), so it is not part of the
 generate+build CI assertion above.
 
 ### Games 6–9 (labelle-assembler#611) — released runtime, in-tree assembler
+
+> **Update (labelle-assembler#914):** the sokol backend was removed from
+> labelle. sprite-runner moved to raylib on the Zig 0.17 pin set
+> (core 3.0.0 / engine 5.0.0 / gfx 3.0.0, labelle-raylib 0.4.0), and CI
+> builds it as a raylib game. The sokol notes in this section are kept as
+> the #611 record.
 
 Games 6–9 pin a **released RUNTIME** package set + released backends —
 tile-explorer and sprite-runner on core 1.26.0 / engine 2.6.0 / gfx 1.28.1,

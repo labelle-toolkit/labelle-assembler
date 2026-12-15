@@ -23,8 +23,8 @@ const ProjectConfig = config.ProjectConfig;
 ///
 /// LIVE AUTO-DETECTION (the #472 P2 cutover shipped): whether this fires on a
 /// real `generate` depends ONLY on the resolved backend package shipping the
-/// file — no caller opt-in. The in-tree sokol package (`local:backends/sokol`)
-/// and the v2 fixtures ship one; a fetched provider repo opts in per-repo by
+/// file — no caller opt-in. The in-tree v2 fixtures
+/// (`local:backends/bgfx_v2`, …) ship one; a fetched provider repo opts in per-repo by
 /// adding the file. When it fires, the detected name is threaded through every
 /// downstream site (template selection, loop-style, build.zig/zon, hook staging)
 /// — see test/build_zig_tests.zig `MANIFEST_V2_GENERATE_CUTOVER`. For a

@@ -6,7 +6,7 @@
     .dependencies = .{
         // Frozen cross-backend gamepad event contract (GamepadEvent /
         // GamepadDescription, core#18). Imported under the `labelle_core`
-        // key; the consuming raylib/sokol backend `overrideImport`s its
+        // key; the consuming desktop backend `overrideImport`s its
         // own unified core onto this module so the event types unify across
         // the engine↔backend boundary. The contract landed in v1.15.0.
         .labelle_core = .{

@@ -275,7 +275,7 @@ pub fn main() !void {
     // the engine's `DecodedImage` + flat `AssetTexture` (u32) handle.
     // A private slot table keyed by a fresh u32 preserves the full
     // backend `Texture` so unload releases every auxiliary GPU handle
-    // (e.g. sokol's `sg.View` + `sg.Sampler`) — a plain `.id` passthrough
+    // (e.g. a texture view + sampler) — a plain `.id` passthrough
     // would leak those aux handles.
     const ImageBackendAdapter = struct {
         const MAX_IMAGE_ASSETS = 1024;

@@ -1,5 +1,5 @@
 // Showcase game (#611, docs/showcase-plan.md row 7) — sprite atlas +
-// animation on sokol. A robot jogs across a scrolling strip of ground,
+// animation on raylib. A robot jogs across a scrolling strip of ground,
 // collecting spinning coins under drifting clouds.
 //
 // Two animation surfaces, on purpose (they are the engine's two tiers):
@@ -13,42 +13,22 @@
 //     advanced by the ENGINE (`setDriveSpriteAnimations(true)`), no
 //     per-frame game code.
 //
-// VERSION PINS — read this, the assembler pin is deliberate:
-//   * RUNTIME packages (core/engine/gfx/cli) + the backend pin the
-//     RELEASED set — this game proves the released RUNTIME path.
-//   * The ASSEMBLER is `local:../../` (the in-tree source), matching every
-//     sibling example in this repo: examples/ validate the assembler *under
-//     test*, and — for THIS game specifically — the released assembler
-//     0.94.0 cannot build it at all. gfx#305's material seam gave the sokol
-//     backend's gfx module a direct `labelle-core` import; 0.94.0's
-//     sokol-desktop byte-anchor codegen never unified it onto the app core,
-//     so two `MaterialEffect` instances fail sema (see README.md). #611
-//     fixes that. On the fully-RELEASED `labelle` path this game therefore
-//     needs assembler >= 0.95.0 (the release carrying #611's fix, unreleased
-//     until this PR merges + tags); bgfx/raylib were never affected and
-//     their showcase games build on the released 0.94.0.
-// The `local:` assembler ALSO keeps the ecs adapter resolvable in CI: a
-// numbered pin stages `ecs/zig-ecs` from ~/.labelle/packages/assembler/
-// <ver>/, which is only populated by a released assembler — an unreleased
-// 0.95.0 has no such cache, so `local:` is the honest, buildable pin today.
+// VERSION PINS: the RUNTIME packages (core/engine/gfx/cli) + the backend
+// pin a RELEASED set (the Zig 0.17 set tile-explorer uses). The game was
+// first built on labelle-sokol; it moved to raylib when the sokol backend
+// was removed (labelle-assembler#914). The ASSEMBLER is `local:../../`
+// (the in-tree source), matching every sibling example in this repo:
+// examples/ validate the assembler *under test*, and a numbered pin would
+// stage the `ecs/zig-ecs` adapter from ~/.labelle/packages/assembler/<ver>/,
+// which only a released `labelle` populates.
 .{
     .name = "sprite_runner",
     .title = "LaBelle — Sprite Runner Showcase",
     .width = 480,
     .height = 270,
     .target_fps = 60,
-    .backend = .sokol,
-    // sokol 0.6.0, NOT 0.5.0: labelle-core 1.32.0 appended
-    // `MaterialEffect.pixel_water`, and every sokol release up to and
-    // including 0.5.0 switches EXHAUSTIVELY over that enum with no arm for
-    // it. CI clones labelle-core at `main` as a sibling checkout, and the
-    // assembler's monorepo auto-discovery builds that sibling INSTEAD of the
-    // `.core_version = "1.26.0"` pin below — so a pre-0.6.0 sokol compiles
-    // against the NEW core and fails sema ("switch must handle all
-    // possibilities"). 0.6.0 declines the effect behind a
-    // `@hasField(MaterialEffect, "pixel_water")` gate, so it builds against
-    // both the pinned 1.26.0 and core `main`.
-    .backend_package = .{ .name = "sokol", .repo = "github.com/labelle-toolkit/labelle-sokol", .version = "0.6.1" },
+    .backend = .raylib,
+    .backend_package = .{ .name = "raylib", .repo = "github.com/labelle-toolkit/labelle-raylib", .version = "0.4.0" },
     .y_axis = .down,
     .ecs = .zig_ecs,
     .initial_prefab = "main",
@@ -59,12 +39,10 @@
     .layers = .{
         .{ .name = "world", .order = 0, .space = .world },
     },
-    .core_version = "1.26.0",
-    .engine_version = "2.6.0",
-    .gfx_version = "1.28.1",
+    .core_version = "3.0.0",
+    .engine_version = "5.0.0",
+    .gfx_version = "3.0.0",
     .labelle_version = "1.58.0",
-    // In-tree assembler (see the ASSEMBLER PIN note above): the sokol fix
-    // this game needs ships in #611 and is unreleased. On the released
-    // `labelle` path this game requires assembler >= 0.95.0 (post-#611).
+    // In-tree assembler (see the VERSION PINS note above).
     .assembler_version = "local:../../",
 }

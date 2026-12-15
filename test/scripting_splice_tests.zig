@@ -20,7 +20,7 @@
 //!      scripting plugin's `b.dependency` args gain `.language = .<lang>`
 //!      (the plugin's `-Dlanguage` option); sibling plugins stay untouched.
 //!   3. The splice-less shapes stay marker-free — the byte-identity half is
-//!      locked by the existing goldens (`sokol_desktop_v2_plugins.build.zig`,
+//!      locked by the existing goldens (`bgfx_v2_desktop_plugins.build.zig`,
 //!      `acme_callback_main.zig`, the manifest-v2 anchors), which this
 //!      change must not shift; these tests only add the explicit
 //!      no-markers regression.
@@ -415,9 +415,9 @@ pub const SCRIPTING_MAIN_SPLICE = struct {
 
 pub const SCRIPTING_BUILD_WIRING = struct {
     test "the scripting plugin's b.dependency gains .language; siblings stay untouched" {
-        const build_zig = try h.genSokolBuildZigV2(std.testing.allocator, .{
+        const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .sokol,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = &scripting_plugins,
         }, .{
@@ -432,9 +432,9 @@ pub const SCRIPTING_BUILD_WIRING = struct {
     test "a typescript declaration passes .language = .typescript to the scripting dep" {
         // The plugin's `-Dlanguage` option (labelle-scripting v0.3.0:
         // lua|ruby|typescript) selects the quickjs-ng sub-module.
-        const build_zig = try h.genSokolBuildZigV2(std.testing.allocator, .{
+        const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .sokol,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = &ts_scripting_plugins,
         }, .{
@@ -447,9 +447,9 @@ pub const SCRIPTING_BUILD_WIRING = struct {
     }
 
     test "a ruby declaration passes .language = .ruby to the scripting dep" {
-        const build_zig = try h.genSokolBuildZigV2(std.testing.allocator, .{
+        const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .sokol,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = &ruby_scripting_plugins,
         }, .{
@@ -463,12 +463,12 @@ pub const SCRIPTING_BUILD_WIRING = struct {
 
     test "no BuildZigOptions.scripting → no .language arg on any plugin dep" {
         // The default-null path — the byte anchor for this cell is the
-        // committed `sokol_desktop_v2_plugins.build.zig` golden (which this
+        // committed `bgfx_v2_desktop_plugins.build.zig` golden (which this
         // change must not shift); assert the marker's absence here so the
         // regression reads next to its positive twin.
-        const build_zig = try h.genSokolBuildZigV2(std.testing.allocator, .{
+        const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .sokol,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = &scripting_plugins,
         }, .{});
@@ -688,9 +688,9 @@ pub const HOT_RELOAD_SPLICE = struct {
     }
 
     test "build wiring: a capable dep passes .hot_reload = optimize == .debug; siblings + the incapable shape stay untouched" {
-        const build_zig = try h.genSokolBuildZigV2(std.testing.allocator, .{
+        const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .sokol,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = &ruby_scripting_plugins,
         }, .{
@@ -705,9 +705,9 @@ pub const HOT_RELOAD_SPLICE = struct {
 
         // The incapable twin (default false — pre-v0.12.0 plugins, where an
         // unknown dep option would be a hard `zig build` error).
-        const build_zig_old = try h.genSokolBuildZigV2(std.testing.allocator, .{
+        const build_zig_old = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .sokol,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = &ruby_scripting_plugins,
         }, .{
@@ -793,8 +793,8 @@ const StagedTsProject = struct {
         _ = self;
         return .{
             .name = "ts-game",
-            .backend = .sokol,
-            .backend_package = .{ .name = "sokol", .repo = backend_repo },
+            .backend = .bgfx,
+            .backend_package = .{ .name = "acme_callback", .repo = backend_repo },
             .ecs = .mock,
             .engine_version = "local:engine-fixture",
             .y_axis = .up,
@@ -805,10 +805,10 @@ const StagedTsProject = struct {
     }
 };
 
-/// The in-tree sokol backend fixture as an ABSOLUTE `local:` repo (staged
+/// The in-tree `acme_callback` backend fixture as an ABSOLUTE `local:` repo (staged
 /// games live in tmp dirs, so the repo-relative spelling can't resolve).
-fn sokolFixtureRepoAbs(allocator: std.mem.Allocator) ![]const u8 {
-    const abs = try std.Io.Dir.cwd().realPathFileAlloc(e2e_io, "backends/sokol", allocator);
+fn backendFixtureRepoAbs(allocator: std.mem.Allocator) ![]const u8 {
+    const abs = try std.Io.Dir.cwd().realPathFileAlloc(e2e_io, "backends/acme_callback", allocator);
     defer allocator.free(abs);
     return allocator.print("local:{s}", .{abs});
 }
@@ -819,19 +819,19 @@ pub const TYPESCRIPT_SPLICE_E2E = struct {
         var staged = try StagedTsProject.init(allocator);
         defer staged.deinit(allocator);
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         try generate.generate(allocator, staged.config(backend_repo), staged.out_abs, staged.game_abs, .{ .is_tests_target = false });
 
         // Generated main: the registration embeds the linked scripts/
         // source (the SAME link the Zig scanner uses must resolve the
         // embed path), plus the module-scope alias + backend-gate flag.
-        const main_zig = try staged.tmp.dir.readFileAlloc(e2e_io, "out/sokol_desktop/main.zig", allocator, .limited(1 << 20));
+        const main_zig = try staged.tmp.dir.readFileAlloc(e2e_io, "out/acme_callback_desktop/main.zig", allocator, .limited(1 << 20));
         defer allocator.free(main_zig);
         _ = try indexOfOrFail(main_zig, "scripting.registerScript(\"behavior\", @embedFile(\"scripts/behavior.js\"));");
         _ = try indexOfOrFail(main_zig, "const scripting = @import(\"scripting\");");
         _ = try indexOfOrFail(main_zig, "const scripting_enabled = true;");
-        try staged.tmp.dir.access(e2e_io, "out/sokol_desktop/scripts/behavior.js", .{});
+        try staged.tmp.dir.access(e2e_io, "out/acme_callback_desktop/scripts/behavior.js", .{});
         // The d.ts authoring companion is NOT a script: no registration.
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "labelle.d") == null);
         // The coexisting ZIG script never leaks into the language layer:
@@ -840,7 +840,7 @@ pub const TYPESCRIPT_SPLICE_E2E = struct {
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "registerScript(\"01_move\"") == null);
 
         // Generated build: the plugin dep selects the typescript sub-module.
-        const build_zig = try staged.tmp.dir.readFileAlloc(e2e_io, "out/sokol_desktop/build.zig", allocator, .limited(1 << 20));
+        const build_zig = try staged.tmp.dir.readFileAlloc(e2e_io, "out/acme_callback_desktop/build.zig", allocator, .limited(1 << 20));
         defer allocator.free(build_zig);
         _ = try indexOfOrFail(build_zig, "const plugin_scripting_dep = b.dependency(\"labelle_scripting\", .{ .target = target, .optimize = optimize, .language = .typescript });");
 
@@ -850,7 +850,7 @@ pub const TYPESCRIPT_SPLICE_E2E = struct {
         // real pin on the language gate (see the block comment above).
         try std.testing.expectError(
             error.FileNotFound,
-            staged.tmp.dir.access(e2e_io, "out/sokol_desktop/scripting_components.zig", .{}),
+            staged.tmp.dir.access(e2e_io, "out/acme_callback_desktop/scripting_components.zig", .{}),
         );
     }
 
@@ -878,15 +878,15 @@ pub const TYPESCRIPT_SPLICE_E2E = struct {
         try writeFileIn(game_root, "ts/behavior.js", "// @ts-check\nexport function update(dt) {}\n");
         try writeFileIn(game_root, "ts/labelle.d.ts", "declare const labelle: any;\n");
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         try generate.generate(allocator, staged.config(backend_repo), staged.out_abs, staged.game_abs, .{ .is_tests_target = false });
 
-        const main_zig = try staged.tmp.dir.readFileAlloc(e2e_io, "out/sokol_desktop/main.zig", allocator, .limited(1 << 20));
+        const main_zig = try staged.tmp.dir.readFileAlloc(e2e_io, "out/acme_callback_desktop/main.zig", allocator, .limited(1 << 20));
         defer allocator.free(main_zig);
         // Pre-#237 emission verbatim: ts/-rooted embed, plain stem.
         _ = try indexOfOrFail(main_zig, "scripting.registerScript(\"behavior\", @embedFile(\"ts/behavior.js\"));");
-        try staged.tmp.dir.access(e2e_io, "out/sokol_desktop/ts/behavior.js", .{});
+        try staged.tmp.dir.access(e2e_io, "out/acme_callback_desktop/ts/behavior.js", .{});
     }
 
     test "BOTH scripts/ and ts/ populated fails generate with the pointed conflict (no silent merge)" {
@@ -898,7 +898,7 @@ pub const TYPESCRIPT_SPLICE_E2E = struct {
         // scripts/behavior.js is already staged; add a legacy straggler.
         try writeFileIn(game_root, "ts/old_behavior.js", "export function update(dt) {}\n");
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         try std.testing.expectError(
             error.LegacyScriptDirConflict,
@@ -914,7 +914,7 @@ pub const TYPESCRIPT_SPLICE_E2E = struct {
         defer game_root.close(e2e_io);
         try writeFileIn(game_root, "scripts/playing/10_boss.js", "export function update(dt) {}\n");
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         try std.testing.expectError(
             error.ScriptInStateSubdir,
@@ -926,7 +926,7 @@ pub const TYPESCRIPT_SPLICE_E2E = struct {
         try game_root.deleteFile(e2e_io, "scripts/playing/10_boss.js");
         try writeFileIn(game_root, "scripts/playing/10_boss.zig", "pub fn tick() void {}\n");
         try generate.generate(allocator, staged.config(backend_repo), staged.out_abs, staged.game_abs, .{ .is_tests_target = false });
-        try staged.tmp.dir.access(e2e_io, "out/sokol_desktop/main.zig", .{});
+        try staged.tmp.dir.access(e2e_io, "out/acme_callback_desktop/main.zig", .{});
     }
 };
 
@@ -948,11 +948,11 @@ pub const HOT_RELOAD_E2E = struct {
             \\const hot_reload = b.option(bool, "hot_reload", "dev-mode script hot reload") orelse false;
         );
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         try generate.generate(allocator, staged.config(backend_repo), staged.out_abs, staged.game_abs, .{ .is_tests_target = false });
 
-        // Generated main (sokol desktop = the callback lifecycle): this
+        // Generated main (acme_callback desktop = the callback lifecycle): this
         // fixture authors ONLY `.js` (the `// @ts-check` workflow), so
         // `scripting_transpile.runPhase` returns null — no output was
         // materialized, the authored `.js` ARE the runnable files, and
@@ -963,7 +963,7 @@ pub const HOT_RELOAD_E2E = struct {
         // transpile-EMITTED target-dir shape is pinned by the unit +
         // loop-codegen tests (a real-`.ts` e2e would fetch the tsc
         // toolchain — the transpile suite owns that path).
-        const main_zig = try staged.tmp.dir.readFileAlloc(e2e_io, "out/sokol_desktop/main.zig", allocator, .limited(1 << 20));
+        const main_zig = try staged.tmp.dir.readFileAlloc(e2e_io, "out/acme_callback_desktop/main.zig", allocator, .limited(1 << 20));
         defer allocator.free(main_zig);
         _ = try indexOfOrFail(main_zig, "if (comptime (@import(\"builtin\").mode == .debug and @hasDecl(scripting, \"hot_reload\")))");
         const primary = try indexOfOrFail(main_zig, "scripting.hot_reload.watchDir(hot_reload_io, std.heap.page_allocator, \"../../game/scripts\") catch {");
@@ -973,7 +973,7 @@ pub const HOT_RELOAD_E2E = struct {
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "emitted output") == null);
 
         // Generated build: the dep rides `-Dhot_reload` as the Debug proxy.
-        const build_zig = try staged.tmp.dir.readFileAlloc(e2e_io, "out/sokol_desktop/build.zig", allocator, .limited(1 << 20));
+        const build_zig = try staged.tmp.dir.readFileAlloc(e2e_io, "out/acme_callback_desktop/build.zig", allocator, .limited(1 << 20));
         defer allocator.free(build_zig);
         _ = try indexOfOrFail(build_zig, "const plugin_scripting_dep = b.dependency(\"labelle_scripting\", .{ .target = target, .optimize = optimize, .language = .typescript, .hot_reload = optimize == .debug });");
     }
@@ -996,7 +996,7 @@ pub const HOT_RELOAD_E2E = struct {
             \\const hot_reload = b.option(bool, "hot_reload", "dev-mode script hot reload") orelse false;
         );
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         var cfg = staged.config(backend_repo);
         cfg.plugins = &.{
@@ -1006,16 +1006,16 @@ pub const HOT_RELOAD_E2E = struct {
 
         // Direct-run language: the Debug-gated watch registers the SOURCE
         // tree via the path root.zig computed from the REAL dirs —
-        // out/sokol_desktop → ../../game/scripts (this staged layout's
+        // out/acme_callback_desktop → ../../game/scripts (this staged layout's
         // out/ is a sibling of game/, proving the computation is
         // geometric, not a hardcoded `.labelle` assumption) — with the
         // project-root-relative fallback.
-        const main_zig = try staged.tmp.dir.readFileAlloc(e2e_io, "out/sokol_desktop/main.zig", allocator, .limited(1 << 20));
+        const main_zig = try staged.tmp.dir.readFileAlloc(e2e_io, "out/acme_callback_desktop/main.zig", allocator, .limited(1 << 20));
         defer allocator.free(main_zig);
         _ = try indexOfOrFail(main_zig, "scripting.hot_reload.watchDir(hot_reload_io, std.heap.page_allocator, \"../../game/scripts\") catch {");
         _ = try indexOfOrFail(main_zig, "scripting.hot_reload.watchDir(hot_reload_io, std.heap.page_allocator, \"scripts\") catch |watch_err| {");
 
-        const build_zig = try staged.tmp.dir.readFileAlloc(e2e_io, "out/sokol_desktop/build.zig", allocator, .limited(1 << 20));
+        const build_zig = try staged.tmp.dir.readFileAlloc(e2e_io, "out/acme_callback_desktop/build.zig", allocator, .limited(1 << 20));
         defer allocator.free(build_zig);
         _ = try indexOfOrFail(build_zig, "const plugin_scripting_dep = b.dependency(\"labelle_scripting\", .{ .target = target, .optimize = optimize, .language = .lua, .hot_reload = optimize == .debug });");
     }
@@ -1030,7 +1030,7 @@ pub const HOT_RELOAD_E2E = struct {
             \\const hot_reload = b.option(bool, "hot_reload", "dev-mode script hot reload") orelse false;
         );
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         try generate.generate(allocator, staged.config(backend_repo), staged.out_abs, staged.game_abs, .{
             .target_name_override = "tests",
@@ -1054,15 +1054,15 @@ pub const HOT_RELOAD_E2E = struct {
         // No plugins/scripting/build.zig staged at all — the probe reads
         // nothing and degrades to incapable.
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         try generate.generate(allocator, staged.config(backend_repo), staged.out_abs, staged.game_abs, .{ .is_tests_target = false });
 
-        const main_zig = try staged.tmp.dir.readFileAlloc(e2e_io, "out/sokol_desktop/main.zig", allocator, .limited(1 << 20));
+        const main_zig = try staged.tmp.dir.readFileAlloc(e2e_io, "out/acme_callback_desktop/main.zig", allocator, .limited(1 << 20));
         defer allocator.free(main_zig);
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "hot_reload.watchDir") == null);
 
-        const build_zig = try staged.tmp.dir.readFileAlloc(e2e_io, "out/sokol_desktop/build.zig", allocator, .limited(1 << 20));
+        const build_zig = try staged.tmp.dir.readFileAlloc(e2e_io, "out/acme_callback_desktop/build.zig", allocator, .limited(1 << 20));
         defer allocator.free(build_zig);
         _ = try indexOfOrFail(build_zig, ".language = .typescript");
         try std.testing.expect(std.mem.indexOf(u8, build_zig, "hot_reload") == null);

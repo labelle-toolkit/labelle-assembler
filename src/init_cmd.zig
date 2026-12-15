@@ -22,6 +22,7 @@ const gen = @import("root.zig");
 const config = @import("config.zig");
 const escapeZonString = @import("zon_escape.zig").escapeZonString;
 const version_floors = @import("version_floors.zig");
+const removed_backends = @import("removed_backends.zig");
 
 // The cross-package floors moved to `version_floors.zig` (#739) so
 // `generate`/`check` and `upgrade` run the SAME tables `init` runs instead
@@ -239,7 +240,12 @@ pub fn checkBackendName(name: []const u8) error{UnknownBackend}!config.Backend {
 /// lists every valid backend, derived from the enum (never a literal list).
 pub fn unknownBackendDiagnostic(name: []const u8, buf: []u8) []const u8 {
     var w: std.Io.Writer = .fixed(buf);
-    w.print("unknown --backend '{s}'; valid backends: ", .{name}) catch return "unknown --backend (diagnostic too long to render)";
+    // A removed backend (sokol, labelle-assembler#914) is not a typo: say so.
+    if (removed_backends.lookup(name)) |r| {
+        w.print("the {s} backend was removed from labelle (labelle-assembler#914); valid backends: ", .{r.name}) catch return "unknown --backend (diagnostic too long to render)";
+    } else {
+        w.print("unknown --backend '{s}'; valid backends: ", .{name}) catch return "unknown --backend (diagnostic too long to render)";
+    }
     inline for (@typeInfo(config.Backend).@"enum".field_names, 0..) |tag, i| {
         w.print("{s}{s}", .{ if (i == 0) "" else ", ", tag }) catch return "unknown --backend (diagnostic too long to render)";
     }
@@ -262,7 +268,16 @@ test "init refuses an unknown --backend with a diagnostic listing the enum's bac
     for (std.enums.values(config.Backend)) |tag| {
         try std.testing.expect(std.mem.indexOf(u8, msg, @tagName(tag)) != null);
     }
-    try std.testing.expectEqualStrings("unknown --backend 'bgxf'; valid backends: raylib, sokol, sdl, bgfx, wgpu, null", msg);
+    try std.testing.expectEqualStrings("unknown --backend 'bgxf'; valid backends: raylib, sdl, bgfx, wgpu, null", msg);
+}
+
+test "init refuses --backend=sokol saying the backend was removed (labelle-assembler#914)" {
+    try std.testing.expectError(error.UnknownBackend, checkBackendName("sokol"));
+    var buf: [512]u8 = undefined;
+    try std.testing.expectEqualStrings(
+        "the sokol backend was removed from labelle (labelle-assembler#914); valid backends: raylib, sdl, bgfx, wgpu, null",
+        unknownBackendDiagnostic("sokol", &buf),
+    );
 }
 
 /// Materialize a new project directory from `opts`. Exits the process
