@@ -528,31 +528,10 @@ pub fn build(b: *std.Build) void {
         }
     }
 
-    // manifest-v2 sokol backend HOOK (epic #453 item 3, PR 5 android + PR 6 ios).
-    // The dedicated hook (`backends/sokol/backend.hook.zig`) is a std-only file the
-    // generated v2 android/ios build.zig `@import`s and calls
-    // (`resolve_target`/`post_wire`, design §4). Compiling it as its own test target
-    // is the design §7 "run the hook in the gate" gate: it typechecks the residual
-    // against the real `std.Build` API (addLibraryPath/setLibCFile/linkSystemLibrary/
-    // addSystemFrameworkPath/resolveTargetQuery must stay valid) AND runs the hook's
-    // pure-helper unit tests (android arch selection, NDK triple, required-SDK
-    // enforcement, libc.txt body; ios SDK-name/target selection, required SDK-path
-    // enforcement). It takes NO generator/zspec imports — a hook must make no
-    // package-local import assumptions (§3).
-    const hook_tests = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("backends/sokol/backend.hook.zig"),
-            .target = target,
-            .optimize = optimize,
-        }),
-    });
-    test_step.dependOn(&b.addRunArtifact(hook_tests).step);
-
-    // When `LABELLE_SDL2_LIB` is honoured (#879): the one rule the sokol
-    // backend's and the gamepad sim's build.zig import through
-    // `labelle_sdl_gamepad`. Neither of those runs in this gate (sokol does
-    // not configure on Zig 0.17 yet; the sim is e2e-only), so the std-only
-    // helper's tests run here.
+    // When `LABELLE_SDL2_LIB` is honoured (#879): the one rule the gamepad
+    // sim's build.zig imports through `labelle_sdl_gamepad`. The sim does not
+    // run in this gate (it is e2e-only), so the std-only helper's tests run
+    // here.
     const sdl2_env_tests = b.addTest(.{
         .root_module = b.createModule(.{
             .root_source_file = b.path("backends/sdl_gamepad/sdl2_env.zig"),
@@ -569,7 +548,7 @@ pub fn build(b: *std.Build) void {
     // gate": it typechecks the emcc `emLinkStep` reconstruction against the real
     // `std.Build` API (addSystemCommand/addArtifactArg/addInstallDirectory must
     // stay valid) AND runs the hook's pure decision tests (the raylib web emcc
-    // args). Like sokol's hook it takes NO generator/zspec imports (§3).
+    // args). The hook takes NO generator/zspec imports (§3).
     const raylib_hook_tests = b.addTest(.{
         .root_module = b.createModule(.{
             .root_source_file = b.path("backends/raylib_v2/backend.hook.zig"),
@@ -586,7 +565,7 @@ pub fn build(b: *std.Build) void {
     // gate": it typechecks the android residual (addLibraryPath/setLibCFile/
     // resolveTargetQuery) against the real `std.Build` API AND runs the hook's pure
     // decision tests (arch selection, NDK triple, required-SDK enforcement, libc.txt
-    // body). Like sokol/raylib's hooks it takes NO generator/zspec imports (§3).
+    // body). Like raylib's hook it takes NO generator/zspec imports (§3).
     const bgfx_hook_tests = b.addTest(.{
         .root_module = b.createModule(.{
             .root_source_file = b.path("backends/bgfx_v2/backend.hook.zig"),

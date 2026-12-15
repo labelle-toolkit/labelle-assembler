@@ -8,8 +8,8 @@
 //! `addExeSdkPaths`); the iOS frameworks + `link_libc` are DECLARATIVE
 //! (`.frameworks.ios`), emitted here. Like android this is a GOLDEN cell (§7): the
 //! residual moved into the hook and the unrolled core-diamond overrides became the
-//! generic `unifyCoreDiamond` loop, so the text legitimately DIFFERS from the enum
-//! `header_ios`/`ios_deps`/`backend_sokol_ios`/`ios_link` path.
+//! generic `unifyCoreDiamond` loop, so the text legitimately DIFFERS from the
+//! deleted enum ios path.
 
 const std = @import("std");
 const manifest_v2 = @import("../manifest_v2.zig");
@@ -70,8 +70,8 @@ pub fn renderIosDepsDeclsV2(w: anytype) !void {
 /// + `.module(...)` decls (honoring `root_alias`) + `.artifact` decls. Then the
 /// generic core-diamond walk CALLS (design §5) rooted at gfx/engine + each backend
 /// module — replacing the enum `ios_deps` unrolled overrides. The SDK-path
-/// `configureSdkPaths(sokol_clib, sdk_path)` the enum path calls here is NOT
-/// emitted; it is `post_wire`'s job (emitted in the link section).
+/// configuration the enum path did here is NOT emitted; it is `post_wire`'s job
+/// (emitted in the link section).
 pub fn renderIosBackendDepV2(
     allocator: std.mem.Allocator,
     m: BackendManifestV2,

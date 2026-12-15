@@ -210,6 +210,11 @@ const BridgeDef = struct {
 
 const Bridges = struct {
     raylib: ?BridgeDef = null,
+    /// ACCEPTED AND IGNORED. The sokol backend was removed
+    /// (labelle-assembler#914), but every released labelle-imgui up to
+    /// v0.19.0 still declares a `.sokol` bridge and `gui.labelle` is parsed
+    /// strictly, so dropping the field would break those pins. It never
+    /// selects a bridge (`ignored_bridges`).
     sokol: ?BridgeDef = null,
     sdl: ?BridgeDef = null,
     bgfx: ?BridgeDef = null,
@@ -243,14 +248,26 @@ fn getBridgeForBackendName(bridges: Bridges, name: []const u8) ?BridgeDef {
     // reflection (rather than a hardcoded per-backend switch) keeps this in lock-
     // step with the struct — adding a bridge field needs no change here.
     inline for (@typeInfo(Bridges).@"struct".field_names) |f_name| {
+        if (comptime isIgnoredBridge(f_name)) continue;
         if (std.mem.eql(u8, name, f_name)) return @field(bridges, f_name);
     }
     return null;
 }
 
+/// `Bridges` fields kept only so older `gui.labelle` files still parse; they
+/// never select a bridge.
+const ignored_bridges = [_][]const u8{"sokol"};
+
+fn isIgnoredBridge(f_name: []const u8) bool {
+    for (ignored_bridges) |ignored| {
+        if (std.mem.eql(u8, f_name, ignored)) return true;
+    }
+    return false;
+}
+
 fn printAvailableBridges(bridges: Bridges) void {
     var first = true;
-    inline for (.{ "raylib", "sokol", "sdl", "bgfx", "wgpu" }) |name| {
+    inline for (.{ "raylib", "sdl", "bgfx", "wgpu" }) |name| {
         if (@field(bridges, name) != null) {
             if (!first) std.debug.print(",", .{});
             std.debug.print(" {s}", .{name});
@@ -427,4 +444,30 @@ test "getBridgeForBackendName: external backend selects its bridge by NAME, not 
     // A name with no declared bridge (null backend / unknown third-party) → null.
     try std.testing.expect(getBridgeForBackendName(bridges, "sokol") == null);
     try std.testing.expect(getBridgeForBackendName(bridges, "somethirdparty") == null);
+}
+
+test "gui.labelle: a released imgui manifest's .sokol bridge still parses but never selects (labelle-assembler#914)" {
+    // labelle-imgui v0.19.0's gui.labelle, verbatim: it still declares the
+    // sokol bridge. The strict parse must accept it, and no backend name may
+    // select it now that sokol is gone.
+    const src: [:0]const u8 =
+        \\.{
+        \\    .name = "imgui",
+        \\    .library = .{ .package = "cimgui" },
+        \\    .rendering = .raw_backend,
+        \\    .lifecycle = .{ .init = true, .shutdown = true },
+        \\    .bridges = .{
+        \\        .raylib = .{ .adapter = "rlimgui_bridge", .path = "./bridges/raylib" },
+        \\        .sokol = .{ .adapter = "sokol_imgui_bridge", .path = "./bridges/sokol" },
+        \\        .bgfx = .{ .adapter = "bgfx_imgui_bridge", .path = "./bridges/bgfx" },
+        \\    },
+        \\}
+    ;
+    const alloc = std.testing.allocator;
+    const manifest = try zon_owned.fromSliceAlloc(GuiLabelle, alloc, src, null, .{});
+    defer zon_owned.free(alloc, manifest);
+    const bridges = manifest.bridges.?;
+    try std.testing.expect(bridges.sokol != null);
+    try std.testing.expect(getBridgeForBackendName(bridges, "sokol") == null);
+    try std.testing.expectEqualStrings("bgfx_imgui_bridge", getBridgeForBackendName(bridges, "bgfx").?.adapter);
 }

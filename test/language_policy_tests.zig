@@ -32,16 +32,16 @@ fn writeFileIn(dir: std.Io.Dir, rel: []const u8, body: []const u8) !void {
     try f.writeStreamingAll(io, body);
 }
 
-/// The in-tree sokol backend fixture as an ABSOLUTE `local:` package. The
+/// The in-tree `acme_callback` backend fixture as an ABSOLUTE `local:` package. The
 /// staged game projects below live in tmp dirs, so the repo-relative
-/// `local:backends/sokol` spelling (resolved against game_dir, as
-/// `h.sokol_fixture_package` assumes game_dir = ".") cannot work — anchor it
+/// `local:backends/acme_callback` spelling (resolved against game_dir, as
+/// `h.acme_callback_fixture_package` assumes game_dir = ".") cannot work — anchor it
 /// at the repo root (the tests' cwd) instead. Caller frees `repo`.
-fn sokolFixtureAbs(allocator: std.mem.Allocator) !generate.PluginDep {
-    const abs = try std.Io.Dir.cwd().realPathFileAlloc(io, "backends/sokol", allocator);
+fn backendFixtureAbs(allocator: std.mem.Allocator) !generate.PluginDep {
+    const abs = try std.Io.Dir.cwd().realPathFileAlloc(io, "backends/acme_callback", allocator);
     defer allocator.free(abs);
     const repo = try allocator.print("local:{s}", .{abs});
-    return .{ .name = "sokol", .repo = repo };
+    return .{ .name = "acme_callback", .repo = repo };
 }
 
 /// A staged tmp game project: `game/` (the project root, with a staged empty
@@ -96,11 +96,10 @@ pub const GENERATE_GATE = struct {
         defer game.close(io);
         try writeFileIn(game, "rust/native/collision.rs", "pub fn solve() {}\n");
 
-        const backend = try sokolFixtureAbs(allocator);
+        const backend = try backendFixtureAbs(allocator);
         defer allocator.free(backend.repo);
         const cfg = generate.ProjectConfig{
             .name = "lua-game",
-            .backend = .sokol,
             .backend_package = backend,
             .ecs = .mock,
             .plugins = &.{scripting_lua},
@@ -113,7 +112,7 @@ pub const GENERATE_GATE = struct {
         // created — a rejected build must leave no stale .labelle output.
         try std.testing.expectError(
             error.FileNotFound,
-            staged.tmp.dir.access(io, "out/sokol_desktop", .{}),
+            staged.tmp.dir.access(io, "out/acme_callback_desktop", .{}),
         );
     }
 
@@ -134,11 +133,10 @@ pub const GENERATE_GATE = struct {
             \\}
         );
 
-        const backend = try sokolFixtureAbs(allocator);
+        const backend = try backendFixtureAbs(allocator);
         defer allocator.free(backend.repo);
         const cfg = generate.ProjectConfig{
             .name = "lua-game",
-            .backend = .sokol,
             .backend_package = backend,
             .ecs = .mock,
             .plugins = &.{
@@ -152,7 +150,7 @@ pub const GENERATE_GATE = struct {
         );
         try std.testing.expectError(
             error.FileNotFound,
-            staged.tmp.dir.access(io, "out/sokol_desktop", .{}),
+            staged.tmp.dir.access(io, "out/acme_callback_desktop", .{}),
         );
     }
 
@@ -177,11 +175,10 @@ pub const GENERATE_GATE = struct {
         // The pack's own lua/ scripts are the declared language — legal.
         try writeFileIn(game, "packs/dungeon/lua/room.lua", "return {}\n");
 
-        const backend = try sokolFixtureAbs(allocator);
+        const backend = try backendFixtureAbs(allocator);
         defer allocator.free(backend.repo);
         const cfg = generate.ProjectConfig{
             .name = "lua-game",
-            .backend = .sokol,
             .backend_package = backend,
             .ecs = .mock,
             .plugins = &.{
@@ -191,7 +188,7 @@ pub const GENERATE_GATE = struct {
         };
         try generate.generate(allocator, cfg, staged.out_abs, staged.game_abs, .{ .is_tests_target = true });
         // The target materialized normally.
-        try staged.tmp.dir.access(io, "out/sokol_desktop/build.zig", .{});
+        try staged.tmp.dir.access(io, "out/acme_callback_desktop/build.zig", .{});
     }
 };
 
@@ -216,12 +213,11 @@ pub const HOOK_TRACE_ENGINE_GATE = struct {
             \\pub const Something = struct {};
         );
 
-        const backend = try sokolFixtureAbs(allocator);
+        const backend = try backendFixtureAbs(allocator);
         defer allocator.free(backend.repo);
         const cfg = generate.ProjectConfig{
             .y_axis = .up,
             .name = "traced-game",
-            .backend = .sokol,
             .backend_package = backend,
             .ecs = .mock,
             .engine_version = "local:engine-fixture",
@@ -250,19 +246,18 @@ pub const HOOK_TRACE_ENGINE_GATE = struct {
             \\};
         );
 
-        const backend = try sokolFixtureAbs(allocator);
+        const backend = try backendFixtureAbs(allocator);
         defer allocator.free(backend.repo);
         const cfg = generate.ProjectConfig{
             .y_axis = .up,
             .name = "traced-game",
-            .backend = .sokol,
             .backend_package = backend,
             .ecs = .mock,
             .engine_version = "local:engine-fixture",
             .hooks = .{ .trace = .{} },
         };
         try generate.generate(allocator, cfg, staged.out_abs, staged.game_abs, .{ .is_tests_target = true });
-        try staged.tmp.dir.access(io, "out/sokol_desktop/build.zig", .{});
+        try staged.tmp.dir.access(io, "out/acme_callback_desktop/build.zig", .{});
     }
 
     test "an engine without HookTraceOptions is fine when tracing is OFF (#858)" {
@@ -280,18 +275,17 @@ pub const HOOK_TRACE_ENGINE_GATE = struct {
             \\pub const Something = struct {};
         );
 
-        const backend = try sokolFixtureAbs(allocator);
+        const backend = try backendFixtureAbs(allocator);
         defer allocator.free(backend.repo);
         const cfg = generate.ProjectConfig{
             .y_axis = .up,
             .name = "plain-game",
-            .backend = .sokol,
             .backend_package = backend,
             .ecs = .mock,
             .engine_version = "local:engine-fixture",
         };
         try generate.generate(allocator, cfg, staged.out_abs, staged.game_abs, .{ .is_tests_target = true });
-        try staged.tmp.dir.access(io, "out/sokol_desktop/build.zig", .{});
+        try staged.tmp.dir.access(io, "out/acme_callback_desktop/build.zig", .{});
     }
 };
 
@@ -332,12 +326,11 @@ pub const GENERATION_FRESHNESS = struct {
         defer game.close(io);
         try writeFileIn(game, "engine-fixture/codegen/main.zig.template", h.engine_template);
 
-        const backend = try sokolFixtureAbs(allocator);
+        const backend = try backendFixtureAbs(allocator);
         defer allocator.free(backend.repo);
         var cfg = generate.ProjectConfig{
             .y_axis = .up,
             .name = "freshness-game",
-            .backend = .sokol,
             .ecs = .mock,
             .engine_version = "local:engine-fixture",
         };
@@ -378,12 +371,12 @@ pub const CLEAN_PROJECT_BYTE_IDENTITY = struct {
         // declares `.params.language`, no language convention dirs exist. The unit
         // helper calls `generateBuildZig` directly and NEVER runs the gate,
         // and its output is pinned to the committed pre-#584 golden by
-        // MANIFEST_V2_DESKTOP_ANCHOR — so byte-equality here proves the gate
+        // the committed bgfx_v2 desktop golden — so byte-equality here proves the gate
         // (and the new manifest/config fields) changed nothing in generation.
-        const cfg = generate.ProjectConfig{ .name = "noop-game", .backend = .sokol, .ecs = .mock };
-        const via_generate = try h.generateAndReadBuildZig(std.testing.allocator, cfg, h.sokol_fixture_package);
+        const cfg = generate.ProjectConfig{ .name = "noop-game", .backend = .bgfx, .ecs = .mock };
+        const via_generate = try h.generateAndReadBuildZig(std.testing.allocator, cfg, h.bgfx_v2_fixture_package);
         defer std.testing.allocator.free(via_generate);
-        const unit = try h.genSokolBuildZigV2(std.testing.allocator, cfg, .{ .is_tests_target = true });
+        const unit = try h.genBgfxV2BuildZig(std.testing.allocator, cfg, .{ .is_tests_target = true });
         defer std.testing.allocator.free(unit);
         try std.testing.expectEqualStrings(unit, via_generate);
         // Belt-and-braces: no language wiring leaks into the emitted build.

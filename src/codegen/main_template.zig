@@ -548,7 +548,7 @@ pub fn generateMainZigWithAnimations(
 
     // ── Lifecycle section (rendered from backend template, same as procedural path) ──
     // Extracted to codegen/lifecycle/render.zig — the stateful per-backend
-    // dispatch (sokol / raylib-wasm / bgfx-android callback paths + the loop
+    // dispatch (raylib-wasm / bgfx-android callback paths + the loop
     // path for raylib-desktop / sdl / bgfx-desktop / wgpu). `hooks_init` is
     // the already-rendered `hooks_init_block` scalar the lifecycle templates
     // re-embed; the manifest-driven `loop_style_override` is read here and

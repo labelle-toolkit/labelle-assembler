@@ -61,8 +61,7 @@ standard `drawTexturePro` call every backend implements. The tilemap
 capability is pinned by **gfx 1.28.1**, not the backend.
 
 On the fully-released `labelle` path this game builds on assembler
-`0.94.0` (raylib takes the generic desktop `unifyCoreDiamond` codegen,
-unaffected by the sokol-desktop gap #611 fixes).
+`0.94.0` (raylib takes the generic desktop `unifyCoreDiamond` codegen).
 
 ## Build & run
 

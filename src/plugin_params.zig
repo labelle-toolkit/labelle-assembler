@@ -77,6 +77,7 @@ const config = @import("config.zig");
 const provider_settings = @import("provider_settings.zig");
 const android_moved_keys = @import("android_moved_keys.zig");
 const ios_moved_keys = @import("ios_moved_keys.zig");
+const removed_backends = @import("removed_backends.zig");
 const target_keys = @import("target_keys.zig");
 
 // ============================================================================
@@ -494,6 +495,9 @@ fn parseTypedDiag(
     // Likewise the whole `.ios` block moved to providers/ios.json
     // (labelle-ios provider, labelle-cli#471 I4).
     try ios_moved_keys.check(gpa, source);
+    // A removed backend (`.backend = .sokol`, labelle-assembler#914): say it
+    // was removed instead of the typed parse's bare unknown-enum-tag error.
+    try removed_backends.check(gpa, source);
     const cfg = try zon_owned.fromSliceAlloc(config.ProjectConfig, gpa, source, diag, .{});
     // Defensive: the pre-pass only ever drops a ParseZon the typed parse
     // reproduces, so a source that reaches here has already passed the

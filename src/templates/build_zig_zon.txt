@@ -28,11 +28,6 @@
             .path = "{{backend_path}}",
         },
 
-.dep_sokol_path
-        .labelle_sokol = .{
-            .path = "{{backend_path}}",
-        },
-
 .dep_sdl_path
         .labelle_sdl = .{
             .path = "{{backend_path}}",

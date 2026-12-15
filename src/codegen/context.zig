@@ -234,7 +234,6 @@ pub const Codegen = struct {
     pub const buildSetupCode = LifecycleLoopMixin.buildSetupCode;
     pub const buildGuiDrawCode = LifecycleLoopMixin.buildGuiDrawCode;
     pub const buildCallbackInitCode = LifecycleCallbackMixin.buildCallbackInitCode;
-    pub const buildImmersiveEntryCode = LifecycleCallbackMixin.buildImmersiveEntryCode;
     pub const buildCallbackCleanupCode = LifecycleCallbackMixin.buildCallbackCleanupCode;
 
     // Lifecycle section render (codegen/lifecycle/render.zig)

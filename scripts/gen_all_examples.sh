@@ -9,8 +9,6 @@ mkdir -p "$OUT"
 
 EXAMPLES=(
   raylib
-  sokol
-  sokol_imgui
   null
   plugin-controllers
   flows-smoke

@@ -40,15 +40,15 @@ fn writeFileIn(dir: std.Io.Dir, rel: []const u8, body: []const u8) !void {
     try f.writeStreamingAll(io, body);
 }
 
-/// The in-tree sokol backend fixture as an ABSOLUTE `local:` package —
+/// The in-tree `acme_callback` backend fixture as an ABSOLUTE `local:` package —
 /// staged game projects live in tmp dirs, so the repo-relative spelling
 /// can't resolve. Caller frees `repo`. (Same shape as the #584 policy
 /// suite's helper.)
-fn sokolFixtureAbs(allocator: std.mem.Allocator) !generate.PluginDep {
-    const abs = try std.Io.Dir.cwd().realPathFileAlloc(io, "backends/sokol", allocator);
+fn backendFixtureAbs(allocator: std.mem.Allocator) !generate.PluginDep {
+    const abs = try std.Io.Dir.cwd().realPathFileAlloc(io, "backends/acme_callback", allocator);
     defer allocator.free(abs);
     const repo = try allocator.print("local:{s}", .{abs});
-    return .{ .name = "sokol", .repo = repo };
+    return .{ .name = "acme_callback", .repo = repo };
 }
 
 /// The in-tree third-party `acme_callback` backend fixture (v2 manifest +
@@ -331,7 +331,7 @@ pub const BYTE_IDENTITY = struct {
         const out_abs = try tmp.dir.realPathFileAlloc(io, "out", allocator);
         defer allocator.free(out_abs);
 
-        const backend = try sokolFixtureAbs(allocator);
+        const backend = try backendFixtureAbs(allocator);
         defer allocator.free(backend.repo);
 
         const plugins = [_]generate.PluginDep{
@@ -339,21 +339,20 @@ pub const BYTE_IDENTITY = struct {
         };
         const cfg = generate.ProjectConfig{
             .name = "lua-game",
-            .backend = .sokol,
             .backend_package = backend,
             .ecs = .mock,
             .plugins = &plugins,
         };
         try generate.generate(allocator, cfg, out_abs, game_abs, .{ .is_tests_target = true });
 
-        const build_zig = try tmp.dir.readFileAlloc(io, "out/sokol_desktop/build.zig", allocator, .limited(1 << 20));
+        const build_zig = try tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/build.zig", allocator, .limited(1 << 20));
         defer allocator.free(build_zig);
         try std.testing.expect(std.mem.indexOf(u8, build_zig, "plugin_params") == null);
         try std.testing.expect(std.mem.indexOf(u8, build_zig, "params_mod") == null);
         // No params module staged either.
         try std.testing.expectError(
             error.FileNotFound,
-            tmp.dir.access(io, "out/sokol_desktop/plugin_labelle-scripting_params.zig", .{}),
+            tmp.dir.access(io, "out/acme_callback_desktop/plugin_labelle-scripting_params.zig", .{}),
         );
     }
 
@@ -409,7 +408,7 @@ pub const ENUM_LITERAL_LANGUAGE = struct {
         const out_abs = try tmp.dir.realPathFileAlloc(io, "out", allocator);
         defer allocator.free(out_abs);
 
-        const backend = try sokolFixtureAbs(allocator);
+        const backend = try backendFixtureAbs(allocator);
         defer allocator.free(backend.repo);
 
         const source: [:0]const u8 =
@@ -423,7 +422,6 @@ pub const ENUM_LITERAL_LANGUAGE = struct {
         var arena = std.heap.ArenaAllocator.init(allocator);
         defer arena.deinit();
         var cfg = try generate.plugin_params.parseProjectConfig(arena.allocator(), source);
-        cfg.backend = .sokol;
         cfg.backend_package = backend;
         cfg.ecs = .mock;
 
@@ -432,12 +430,12 @@ pub const ENUM_LITERAL_LANGUAGE = struct {
         // The splice fired: the scripting plugin's b.dependency args carry
         // the `-Dlanguage` option — absent exactly when detect() silently
         // skipped (the pre-fix behavior).
-        const build_zig = try tmp.dir.readFileAlloc(io, "out/sokol_desktop/build.zig", allocator, .limited(1 << 20));
+        const build_zig = try tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/build.zig", allocator, .limited(1 << 20));
         defer allocator.free(build_zig);
         try std.testing.expect(std.mem.indexOf(u8, build_zig, ".language = .lua") != null);
 
         // And the schema path still delivers the enum comptime.
-        const module = try tmp.dir.readFileAlloc(io, "out/sokol_desktop/plugin_scripting_params.zig", allocator, .limited(1 << 20));
+        const module = try tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/plugin_scripting_params.zig", allocator, .limited(1 << 20));
         defer allocator.free(module);
         try std.testing.expect(std.mem.indexOf(u8, module, "pub const Language = enum { lua, typescript };") != null);
         try std.testing.expect(std.mem.indexOf(u8, module, "pub const language: Language = .lua;") != null);
@@ -468,7 +466,7 @@ pub const ENUM_LITERAL_LANGUAGE = struct {
         const out_abs = try tmp.dir.realPathFileAlloc(io, "out", allocator);
         defer allocator.free(out_abs);
 
-        const backend = try sokolFixtureAbs(allocator);
+        const backend = try backendFixtureAbs(allocator);
         defer allocator.free(backend.repo);
 
         const bag = [_]generate.plugin_params.Param{
@@ -479,7 +477,6 @@ pub const ENUM_LITERAL_LANGUAGE = struct {
         };
         const cfg = generate.ProjectConfig{
             .name = "klingon-game",
-            .backend = .sokol,
             .backend_package = backend,
             .ecs = .mock,
             .plugins = &plugins,
@@ -490,7 +487,7 @@ pub const ENUM_LITERAL_LANGUAGE = struct {
         );
         try std.testing.expectError(
             error.FileNotFound,
-            tmp.dir.access(io, "out/sokol_desktop", .{}),
+            tmp.dir.access(io, "out/acme_callback_desktop", .{}),
         );
     }
 };

@@ -10,7 +10,7 @@
 //!
 //! ## Ownership is decided on the RENDERED main.zig
 //!
-//! A backend entry template (labelle-sokol v0.8.1's `mobile.txt`) or the
+//! A backend entry template or the
 //! engine template may already declare a root `debug`, and a second one is
 //! a compile error. Deciding from the raw templates was wrong (a decl inside
 //! a `{{#if}}` block that renders away still "counted"), so the codegen

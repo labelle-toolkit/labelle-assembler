@@ -1,7 +1,7 @@
 //! When a build honours `LABELLE_SDL2_LIB`, the dir holding the SDL2 MinGW
 //! import lib (`libSDL2.dll.a`) that `labelle` provisions on a Windows host.
-//! One rule for every SDL2 reader in this repo: the sokol backend's
-//! build.zig and the gamepad sim's build.zig both reach it through
+//! One rule for every SDL2 reader in this repo: the gamepad sim's
+//! build.zig reaches it through
 //! `@import("labelle_sdl_gamepad").sdl2_env`. Same rule as labelle-sdl#20,
 //! labelle-raylib#27 and labelle-bgfx#263 (Epic labelle-sdl#21).
 const std = @import("std");

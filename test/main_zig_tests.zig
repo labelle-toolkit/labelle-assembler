@@ -5,11 +5,8 @@ const h = @import("helpers.zig");
 
 const engine_template = h.engine_template;
 const raylib_lifecycle = h.raylib_lifecycle;
-const sokol_lifecycle = h.sokol_lifecycle;
 const bgfx_android_lifecycle = h.bgfx_android_lifecycle;
-const sokol_mobile_lifecycle = h.sokol_mobile_lifecycle;
 const null_lifecycle = h.null_lifecycle;
-const sokol_alloc_lifecycle = h.sokol_alloc_lifecycle;
 const empty_names = h.empty_names;
 const ScriptEntry = h.ScriptEntry;
 const empty_entries = h.empty_entries;
@@ -239,7 +236,7 @@ pub const MAIN_ZIG = struct {
         try std.testing.expect(run_idx != null);
         try std.testing.expect(reg_idx.? < run_idx.?);
 
-        // bgfx must NOT call the no-op sokol hook path. (The emitted comment
+        // bgfx must NOT call the engine immersive hook. (The emitted comment
         // mentions enableImmersiveMode by name, so match the CALL form.)
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "engine.android.enableImmersiveMode(") == null);
     }
@@ -270,30 +267,10 @@ pub const MAIN_ZIG = struct {
     // longer an enum baseline to compare against — the manifest declaration is
     // now the ONLY path. Each test drives that path (via `set*Lifecycle`, the
     // same values production resolves from the v2 manifest) and asserts the real
-    // callback SHAPE fired: the sokol-private readback / bgfx-shell markers plus
+    // callback SHAPE fired: the bgfx-shell markers plus
     // the exported callback entry points. (The output equals the pre-#461 enum
     // bytes — the deleted differential proved that; the committed goldens /
     // acme_callback golden lock the byte shape going forward.)
-
-    test "sokol desktop: manifest-declared lifecycle drives the sokol callback shape (#461)" {
-        h.setSokolLifecycle();
-        defer h.clearLifecycleOverrides();
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
-            .y_axis = .up,
-            .name = "test-game",
-            .backend = .sokol,
-            .ecs = .mock,
-        }, sokol_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
-        defer std.testing.allocator.free(main_zig);
-
-        // The sokol callback shape fired: exported C callbacks + the module-scope
-        // runner + the sokol-private GL/D3D11/Metal readback seam.
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "export fn init() callconv(.c)") != null);
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "export fn frame() callconv(.c)") != null);
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "export fn cleanup() callconv(.c)") != null);
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "var runner: Runner = undefined;") != null);
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "_sokol_preview") != null);
-    }
 
     test "bgfx android: manifest-declared lifecycle drives the bgfx-shell callback shape (#461)" {
         h.setBgfxAndroidLifecycle();
@@ -314,87 +291,16 @@ pub const MAIN_ZIG = struct {
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "var runner: Runner = undefined;") != null);
     }
 
-    test "sokol android registers the core Android backend seam before immersive (labelle-core#310)" {
-        h.setSokolLifecycle();
-        defer h.clearLifecycleOverrides();
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
-            .y_axis = .up,
-            .name = "test-game",
-            .backend = .sokol,
-            .platform = .android,
-            .ecs = .mock,
-            .android = .{ .immersive_mode = true },
-        }, sokol_mobile_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
-        defer std.testing.allocator.free(main_zig);
-
-        // Stage 3 (labelle-core#310): the generated `sokol_main()` registers the
-        // sokol backend's AndroidBackendContext with core, sourced from the
-        // backend adapter (`backend_input.android.backendContext()`), via the
-        // engine's core re-export.
-        const reg = "engine.core.registerAndroidBackend(@import(\"backend_input\").android.backendContext());";
-        const reg_idx = std.mem.indexOf(u8, main_zig, reg);
-        try std.testing.expect(reg_idx != null);
-
-        // The immersive call is still emitted (immersive_mode = true)...
-        const imm_idx = std.mem.indexOf(u8, main_zig, "engine.android.enableImmersiveMode();");
-        try std.testing.expect(imm_idx != null);
-
-        // ...and registration MUST precede it — core's immersive path reads the
-        // registered context's `get_native_activity`, so registering after would
-        // make it a no-op. Both run inside `sokol_main()` (the UI thread, before
-        // sokol registers its own ANativeActivity callbacks), so this textual
-        // ordering is also the runtime ordering. Core's gamepad source likewise
-        // reads the context lazily at first poll (well after `sokol_main()`), so
-        // registering at the top of `sokol_main()` precedes every consumer.
-        try std.testing.expect(reg_idx.? < imm_idx.?);
-    }
-
-    test "sokol android registers the backend seam even when immersive mode is off" {
-        // Gamepad detection needs the context regardless of immersive mode, so
-        // the registration is emitted on every sokol-Android build; only the
-        // immersive call is gated on `.android.immersive_mode`.
-        h.setSokolLifecycle();
-        defer h.clearLifecycleOverrides();
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
-            .y_axis = .up,
-            .name = "test-game",
-            .backend = .sokol,
-            .platform = .android,
-            .ecs = .mock,
-        }, sokol_mobile_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
-        defer std.testing.allocator.free(main_zig);
-
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "engine.core.registerAndroidBackend(") != null);
-        // No immersive call without the opt-in.
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "engine.android.enableImmersiveMode();") == null);
-    }
-
-    test "non-android sokol does NOT emit the Android backend registration" {
-        // Desktop sokol must not reference the Android seam — the registration
-        // is gated to sokol + Android in `buildImmersiveEntryCode`.
-        h.setSokolLifecycle();
-        defer h.clearLifecycleOverrides();
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
-            .y_axis = .up,
-            .name = "test-game",
-            .backend = .sokol,
-            .ecs = .mock,
-        }, sokol_mobile_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
-        defer std.testing.allocator.free(main_zig);
-
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "registerAndroidBackend") == null);
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "enableImmersiveMode") == null);
-    }
-
     // ── iOS: Zig 0.16 SelfInfo override (#774) ──────────────────────────
+    // Generic iOS codegen (`ios_selfinfo.zig`), driven through the neutral
+    // acme_callback lifecycle now that no in-tree backend fixture targets iOS.
 
-    fn genSokolMain(platform: generate.Platform, lifecycle: []const u8) ![]const u8 {
-        h.setSokolLifecycle();
+    fn genIosCallbackMain(platform: generate.Platform, lifecycle: []const u8) ![]const u8 {
+        h.setAcmeCallbackLifecycle();
         defer h.clearLifecycleOverrides();
         return generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .sokol,
             .platform = platform,
             .ecs = .mock,
         }, lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
@@ -403,26 +309,23 @@ pub const MAIN_ZIG = struct {
     const selfinfo_decl = "pub const debug = if (@import(\"builtin\").target.os.tag == .ios) struct {\n    pub const SelfInfo = void;\n} else struct {};";
 
     test "ios main.zig carries the root debug.SelfInfo = void override (#774)" {
-        const main_zig = try genSokolMain(.ios, sokol_mobile_lifecycle);
+        const main_zig = try genIosCallbackMain(.ios, h.acme_callback_lifecycle);
         defer std.testing.allocator.free(main_zig);
         try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, main_zig, selfinfo_decl));
         try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, main_zig, "pub const debug ="));
-        // Golden: the whole iOS main.zig, so the override's placement (module
-        // root, next to the imports) is reviewed, not just its presence.
-        try std.testing.expectEqualStrings(@embedFile("goldens/sokol_ios_main.zig"), main_zig);
     }
 
     test "ios main.zig: a backend template that already declares root `debug` keeps the only copy (#774)" {
-        // labelle-sokol v0.8.1's mobile.txt ships its own override; emitting
-        // ours too would be a duplicate root decl (a compile error).
-        const with_own = sokol_mobile_lifecycle ++
+        // A backend template may ship its own override; emitting ours too
+        // would be a duplicate root decl (a compile error).
+        const with_own = h.acme_callback_lifecycle ++
             \\// backend-owned override
             \\pub const debug = if (@import("builtin").target.os.tag == .ios) struct {
             \\    pub const SelfInfo = void;
             \\} else struct {};
             \\
         ;
-        const main_zig = try genSokolMain(.ios, with_own);
+        const main_zig = try genIosCallbackMain(.ios, with_own);
         defer std.testing.allocator.free(main_zig);
         try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, main_zig, "pub const debug ="));
         // ...and it is the backend's (the assembler's comment is absent).
@@ -430,27 +333,18 @@ pub const MAIN_ZIG = struct {
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "labelle-assembler#774") == null);
     }
 
-    test "ios main.zig with labelle-sokol v0.8.1's real mobile.txt (own override) has exactly one root debug (#774)" {
-        // Verbatim copy of labelle-sokol v0.8.1 `templates/mobile.txt`: the
-        // released template that already carries the override. No duplicate.
-        const main_zig = try genSokolMain(.ios, @embedFile("fixtures/sokol_v0.8.1_mobile.txt"));
-        defer std.testing.allocator.free(main_zig);
-        try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, main_zig, "pub const debug ="));
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "labelle-assembler#774") == null);
-    }
-
     test "ios main.zig: a template root `debug` WITHOUT SelfInfo fails generate with a clear error (#774)" {
         // The assembler cannot add a second root `debug`, and skipping its
         // override would leave the iOS link broken — so it refuses.
-        const without = sokol_mobile_lifecycle ++
+        const without = h.acme_callback_lifecycle ++
             \\pub const debug = struct {
             \\    pub const log_level = 3;
             \\};
             \\
         ;
-        try std.testing.expectError(error.IosRootDebugWithoutSelfInfo, genSokolMain(.ios, without));
+        try std.testing.expectError(error.IosRootDebugWithoutSelfInfo, genIosCallbackMain(.ios, without));
         // Off iOS the same template is not judged (the override is iOS-only).
-        const desktop = try genSokolMain(.desktop, without);
+        const desktop = try genIosCallbackMain(.desktop, without);
         defer std.testing.allocator.free(desktop);
         try std.testing.expect(std.mem.indexOf(u8, desktop, "SelfInfo") == null);
     }
@@ -458,7 +352,7 @@ pub const MAIN_ZIG = struct {
     test "ios main.zig: SelfInfo in a nested type or private does not count — generate fails (#774)" {
         // `root.debug.SelfInfo` must be a DIRECT `pub` member; these root
         // `debug`s have none, and a second root `debug` cannot be added.
-        const nested = sokol_mobile_lifecycle ++
+        const nested = h.acme_callback_lifecycle ++
             \\pub const debug = struct {
             \\    pub const Inner = struct {
             \\        pub const SelfInfo = void;
@@ -466,14 +360,14 @@ pub const MAIN_ZIG = struct {
             \\};
             \\
         ;
-        try std.testing.expectError(error.IosRootDebugWithoutSelfInfo, genSokolMain(.ios, nested));
-        const private = sokol_mobile_lifecycle ++
+        try std.testing.expectError(error.IosRootDebugWithoutSelfInfo, genIosCallbackMain(.ios, nested));
+        const private = h.acme_callback_lifecycle ++
             \\pub const debug = struct {
             \\    const SelfInfo = void;
             \\};
             \\
         ;
-        try std.testing.expectError(error.IosRootDebugWithoutSelfInfo, genSokolMain(.ios, private));
+        try std.testing.expectError(error.IosRootDebugWithoutSelfInfo, genIosCallbackMain(.ios, private));
     }
 
     test "ios main.zig: backend AND engine templates both owning root debug.SelfInfo fail as duplicate owners (#774)" {
@@ -483,35 +377,32 @@ pub const MAIN_ZIG = struct {
             \\} else struct {};
             \\
         ;
-        h.setSokolLifecycle();
+        h.setAcmeCallbackLifecycle();
         defer h.clearLifecycleOverrides();
         try std.testing.expectError(error.IosDuplicateRootDebug, generate.generateMainZigFromTemplate(std.testing.allocator, engine_template ++ owner, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .sokol,
             .platform = .ios,
             .ecs = .mock,
-        }, sokol_mobile_lifecycle ++ owner, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions));
+        }, h.acme_callback_lifecycle ++ owner, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions));
         // One owner (the engine's) is fine: the assembler emits none.
         const one = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template ++ owner, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .sokol,
             .platform = .ios,
             .ecs = .mock,
-        }, sokol_mobile_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, h.acme_callback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(one);
         try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, one, "pub const debug ="));
         try std.testing.expect(std.mem.indexOf(u8, one, "labelle-assembler#774") == null);
     }
 
     fn genIosMainWith(engine_tmpl: []const u8, lifecycle: []const u8) ![]const u8 {
-        h.setSokolLifecycle();
+        h.setAcmeCallbackLifecycle();
         defer h.clearLifecycleOverrides();
         return generate.generateMainZigFromTemplate(std.testing.allocator, engine_tmpl, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .sokol,
             .platform = .ios,
             .ecs = .mock,
         }, lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
@@ -527,7 +418,7 @@ pub const MAIN_ZIG = struct {
             \\};
             \\{{/if}}
         ;
-        const main_zig = try genIosMainWith(engine_with_gated_debug, sokol_mobile_lifecycle);
+        const main_zig = try genIosMainWith(engine_with_gated_debug, h.acme_callback_lifecycle);
         defer std.testing.allocator.free(main_zig);
         try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, main_zig, "pub const debug ="));
         try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, main_zig, selfinfo_decl));
@@ -537,28 +428,28 @@ pub const MAIN_ZIG = struct {
     }
 
     test "ios main.zig: SelfInfo only in the branch iOS does NOT take fails generate (#774)" {
-        const wrong_branch = sokol_mobile_lifecycle ++
+        const wrong_branch = h.acme_callback_lifecycle ++
             \\pub const debug = if (@import("builtin").target.os.tag == .ios) struct {} else struct {
             \\    pub const SelfInfo = void;
             \\};
             \\
         ;
-        try std.testing.expectError(error.IosRootDebugWithoutSelfInfo, genSokolMain(.ios, wrong_branch));
+        try std.testing.expectError(error.IosRootDebugWithoutSelfInfo, genIosCallbackMain(.ios, wrong_branch));
     }
 
     test "ios main.zig: a private root `debug` fails generate, even with SelfInfo (#774)" {
-        const private_debug = sokol_mobile_lifecycle ++
+        const private_debug = h.acme_callback_lifecycle ++
             \\const debug = struct {
             \\    pub const SelfInfo = void;
             \\};
             \\
         ;
-        try std.testing.expectError(error.IosRootDebugWithoutSelfInfo, genSokolMain(.ios, private_debug));
+        try std.testing.expectError(error.IosRootDebugWithoutSelfInfo, genIosCallbackMain(.ios, private_debug));
     }
 
     test "non-iOS main.zig has no SelfInfo override (#774)" {
         inline for (.{ generate.Platform.android, generate.Platform.desktop }) |p| {
-            const main_zig = try genSokolMain(p, sokol_mobile_lifecycle);
+            const main_zig = try genIosCallbackMain(p, h.acme_callback_lifecycle);
             defer std.testing.allocator.free(main_zig);
             try std.testing.expect(std.mem.indexOf(u8, main_zig, "SelfInfo") == null);
         }
@@ -613,7 +504,7 @@ pub const MAIN_ZIG = struct {
 };
 
 pub const NULL_BACKEND = struct {
-    test "null backend generates headless main with no sokol_app.run" {
+    test "null backend generates a headless loop main, not exported callbacks" {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
@@ -622,8 +513,8 @@ pub const NULL_BACKEND = struct {
         }, null_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
-        // Real `pub fn main()` orchestrates the lifecycle — not a sokol
-        // export-fn triple driven by `sapp_run`.
+        // Real `pub fn main()` orchestrates the lifecycle — not an
+        // exported init/frame/cleanup callback triple.
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "pub fn main()") != null);
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "export fn init() callconv(.c) void") == null);
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "sapp_run") == null);
@@ -662,7 +553,7 @@ pub const NULL_BACKEND = struct {
         defer std.testing.allocator.free(main_zig);
 
         // No GPU → no GL/D3D11/Metal readback helpers, no publishFrame
-        // path. The raylib desktop branch (and the three sokol slices)
+        // path. The raylib desktop branch
         // own those; null must stay clear of every one of them.
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "_preview_pbos") == null);
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "_gl_read_pixels") == null);
@@ -770,7 +661,7 @@ pub const NULL_BACKEND = struct {
     test "external backend with a callback run-loop is rejected (not yet wired, #386)" {
         // `.platform = .wasm` forces `use_callback_lifecycle = true`; paired with
         // an external `backend_package` this must fail FAST rather than fall
-        // through the `cfg.backend == .sokol` checks into the raylib-wasm callback
+        // through the backend-specific checks into the raylib-wasm callback
         // branch (cfg.backend sits at its `.raylib` default for an external
         // backend). Callback-style external backends aren't wired through codegen
         // yet — only loop-style are.
@@ -807,32 +698,6 @@ pub const NULL_BACKEND = struct {
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "export fn android_main(") != null);
     }
 
-    test "external sokol-desktop is NOT rejected — it has a real callback dispatch path (#454)" {
-        // Regression-lock for the #454 re-check: sokol is a fully EXTERNAL
-        // backend (`builtinProvider(.sokol)` resolves to labelle-sokol) that
-        // declares a `.callback` run-loop + its lifecycle blocks in its v2
-        // manifest (modeled here by the overrides). The callback-external guard
-        // must NOT reject it — `lifecycle_ovr != null` makes
-        // `callback_dispatch_handled` true and the sokol callback dispatch has a
-        // real shape. This must generate the sokol callback main (export
-        // init/frame/cleanup), not `error.ExternalCallbackBackendUnsupported`.
-        h.setSokolLifecycle();
-        defer h.clearLifecycleOverrides();
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
-            .y_axis = .up,
-            .name = "test-game",
-            .backend = .sokol,
-            .platform = .desktop,
-            .backend_package = .{ .name = "sokol", .repo = "local:../sokol" },
-            .ecs = .mock,
-        }, sokol_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
-        defer std.testing.allocator.free(main_zig);
-
-        // Took the sokol callback path (exported init/frame/cleanup callbacks),
-        // not the error and not the raylib-wasm fallback.
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "export fn frame() callconv(.c) void") != null);
-    }
-
     test "third-party callback backend with a declared lifecycle GENERATES (assembler#501)" {
         // The end goal: a STRING-NAMED callback backend (no enum tag, `cfg.backend`
         // at its `.raylib` default) that declares its callback-lifecycle blocks in
@@ -866,9 +731,8 @@ pub const NULL_BACKEND = struct {
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "runner.deinit();") != null);
         // NOT the loop shape — no `while (!shouldQuit())` marker.
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "shouldQuit") == null);
-        // NO backend-private holes leaked in: no sokol readback, no imgui bridge.
+        // NO backend-private holes leaked in: no readback, no imgui bridge.
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "imgui_bridge_handle_event") == null);
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "_sokol_preview") == null);
     }
 
     test "third-party callback main.zig matches its reviewed golden (assembler#501)" {
@@ -1349,60 +1213,6 @@ pub const CALLBACK_LIFECYCLE = struct {
     }
 };
 
-// sokol-only `allocator_holes` lifecycle flag (labelle-cli#198). Removed with
-// the sokol backend (labelle-assembler#914).
-pub const SOKOL_ALLOCATOR_HOLES = struct {
-    // Regression: labelle-cli#198. The generator used to emit
-    // `const allocator = std.heap.c_allocator;` at module scope AND
-    // `const allocator = std.heap.c_allocator;` inside `initInner`, so
-    // Zig rejected the sokol+wasm build with a "local constant shadows
-    // declaration" error before any of the game code could compile.
-    // For wasm, the inner declaration must be omitted (allocator is
-    // already in scope from the module-level `{{allocator_decl}}`).
-    test "wasm: no duplicate const allocator declaration in main.zig" {
-        h.setSokolLifecycle();
-        defer h.clearLifecycleOverrides();
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
-            .y_axis = .up,
-            .name = "test-game",
-            .backend = .sokol,
-            .platform = .wasm,
-            .ecs = .mock,
-        }, sokol_alloc_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
-        defer std.testing.allocator.free(main_zig);
-
-        // The module-scope decl must still be emitted — that's where
-        // `allocator` lives for the whole generated file on wasm.
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "const allocator = std.heap.c_allocator;") != null);
-
-        // But there must be only one such declaration anywhere in the
-        // file — the inner one inside `initInner` would shadow it.
-        const needle = "const allocator = std.heap.c_allocator;";
-        const first = std.mem.indexOf(u8, main_zig, needle) orelse return error.NotFound;
-        const after = main_zig[first + needle.len ..];
-        try std.testing.expect(std.mem.indexOf(u8, after, needle) == null);
-    }
-
-    // Counter-test: desktop sokol must still emit the inner alias so
-    // `initInner` can refer to `allocator` (the module scope only has
-    // `var gpa = ...`, not `const allocator = ...`).
-    test "desktop: initInner declares allocator from gpa" {
-        h.setSokolLifecycle();
-        defer h.clearLifecycleOverrides();
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
-            .y_axis = .up,
-            .name = "test-game",
-            .backend = .sokol,
-            .platform = .desktop,
-            .ecs = .mock,
-        }, sokol_alloc_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
-        defer std.testing.allocator.free(main_zig);
-
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "var gpa = std.heap.DebugAllocator") != null);
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "const allocator = gpa.allocator();") != null);
-    }
-};
-
 pub const EMBED_SCENES = struct {
     test "scenes are always embedded via @embedFile" {
         const jsonc_scenes = &[_][]const u8{ "intro", "gameplay" };
@@ -1662,7 +1472,7 @@ pub const EDITOR_PREVIEW = struct {
 // pattern as pack_scans / loop_style_override) and asserts the generated
 // `init()` registers the `.tmx` and its tileset image through the engine's
 // `addEmbeddedTilemapAsset` API — the `.try_style` (loop backends) and
-// `.catch_panic_style` (sokol/wasm callback) spellings.
+// `.catch_panic_style` (callback / wasm) spellings.
 pub const TILEMAP_EMBED = struct {
     const Registration = generate.tilemap_scan.Registration;
 

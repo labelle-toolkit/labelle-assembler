@@ -65,7 +65,7 @@ jobs:
         with:
           version: 0.17.1
 
-      - name: Install sokol + SDL2 system libs (Linux)
+      - name: Install GL/X11 + SDL2 system libs (Linux)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
@@ -90,9 +90,8 @@ jobs:
   # zig-ecs + deps_linker pipeline produces a project that actually
   # compiles, not just resolves paths.
   #
-  # The pure-raylib and pure-sokol examples were migrated into their
-  # backend packages (labelle-raylib#7 / labelle-sokol#5), which now
-  # own their own generate+build CI, so the assembler no longer owns
+  # The pure-raylib examples were migrated into their backend package
+  # (labelle-raylib#7), which now owns its own generate+build CI, so the assembler no longer owns
   # them. The assembler tests its generate→build path against the
   # backend-AGNOSTIC null backend (the `null` / `plugin-controllers`
   # steps below) plus the still-in-tree feature smokes.
@@ -248,7 +247,7 @@ jobs:
         with:
           version: 0.17.1
 
-      - name: Install raylib + sokol system libs
+      - name: Install raylib system libs
         run: |
           sudo apt-get update
           sudo apt-get install -y \
@@ -376,7 +375,7 @@ jobs:
       # canonical lines. Catches "headless main compiles but doesn't
       # behave" regressions that the codegen-snapshot tests in tests.zig
       # can't surface — e.g. a future refactor accidentally routing null
-      # through the sokol-callback branch, or the frame counter going
+      # through a callback branch, or the frame counter going
       # unbounded.
       # THE #727 INTEGRATION PROOF. The unit tests show the assembler emits
       # an index-aligned `hook_receiver_ids` table, and the engine harnesses
@@ -916,19 +915,17 @@ jobs:
       # gfx 1.28.1 / cli 1.58.0) + released backends, and — like every sibling
       # example — pin the ASSEMBLER at `local:../../` (in-tree source). So this
       # step fetches the published runtime tarballs (`install`) and generates
-      # against them with the in-tree assembler binary, which (a) carries the
-      # #611 sokol backend_gfx core-unify fix that released 0.94.0 lacks, and
-      # (b) provides the bundled `ecs/zig-ecs` adapter a numbered assembler pin
+      # against them with the in-tree assembler binary, which provides the
+      # bundled `ecs/zig-ecs` adapter a numbered assembler pin
       # would instead stage from ~/.labelle/packages/assembler/<ver>/ (only a
       # released `labelle` populates that; this CI does not). On the
       # fully-released `labelle` path the bgfx/raylib games build on assembler
-      # 0.94.0 and the sokol game needs >= 0.95.0 (post-#611) — see the READMEs.
+      # 0.94.0 — see the READMEs.
       #
       # generate is run for all four (the released-runtime codegen path); zig
-      # build is run for the raylib + sokol games (their system libs are
-      # installed above, and sprite-runner is the regression guard for the #611
-      # sokol-desktop material-seam fix). The two bgfx games (pack-city,
-      # material-demo) stay generate-only IN THIS LANE on purpose: here their
+      # build is run for the two raylib games (their system libs are installed
+      # above; sprite-runner moved from sokol to raylib in #914). The two
+      # bgfx games (pack-city, material-demo) stay generate-only IN THIS LANE on purpose: here their
       # pins are overridden by the sibling `main` checkouts, so a build would
       # be a moving target. They are BUILT — not just generated — against their
       # DECLARED pins in the `bgfx examples (PINNED resolution)` job below
@@ -960,14 +957,14 @@ jobs:
               $ASM generate --project-root . )
           done
 
-          # Full build for the raylib + sokol games (libs present above).
+          # Full build for the raylib games (libs present above).
           echo "== tile-explorer: zig build (raylib) =="
           ( cd labelle-assembler/examples/tile-explorer/.labelle/raylib_desktop && fix_and_build )
 
-          echo "== sprite-runner: zig build (sokol; #611 backend_gfx fix regression guard) =="
-          ( cd labelle-assembler/examples/sprite-runner/.labelle/sokol_desktop && fix_and_build )
+          echo "== sprite-runner: zig build (raylib) =="
+          ( cd labelle-assembler/examples/sprite-runner/.labelle/raylib_desktop && fix_and_build )
 
-          echo "PASS: #611 showcase games — 4 generated on released pins, raylib+sokol built"
+          echo "PASS: #611 showcase games — 4 generated on released pins, raylib games built"
 
   # C# EMBED-path end-to-end (labelle-assembler#617). The csharp
   # counterpart of the rust/crystal native-language splices: proves THIS
@@ -1278,7 +1275,7 @@ jobs:
         with:
           dotnet-version: "7.0.x"
 
-      - name: Install sokol/null system libs
+      - name: Install GL/X11 system libs
         run: |
           sudo apt-get update
           sudo apt-get install -y \
@@ -1372,9 +1369,8 @@ jobs:
   # Windows gate for the local-slot cache machinery (#688 review).
   #
   # Why a dedicated job rather than `windows-latest` in the matrix above:
-  # that job installs SDL2/sokol system libs, builds the sokol + raylib +
-  # bgfx backends and the zig-ecs adapter, and verifies the binary through
-  # a POSIX `./zig-out/bin/...` path. None of that ports to a Windows
+  # that job installs SDL2 system libs, builds the zig-ecs adapter, and
+  # verifies the binary through a POSIX `./zig-out/bin/...` path. None of that ports to a Windows
   # runner as written, so widening the matrix would go red for reasons
   # that have nothing to do with the cache.
   #
@@ -1416,7 +1412,7 @@ jobs:
   #
   # Still NOT covered here (deliberately): the backends. Unlike the
   # `build-and-test` matrix this job does not install SDL2 or build the
-  # sokol/raylib/bgfx backends or the zig-ecs adapter — none of that ports
+  # zig-ecs adapter — none of that ports
   # to a Windows runner as written. This job covers the assembler and its
   # test suite, which is where the portability defects live.
 
@@ -1431,7 +1427,7 @@ jobs:
   #    pinned a bgfx whose exhaustive switches had no arm for it. Both were
   #    broken and CI said nothing, because `generate` succeeds — the error is
   #    in backend source that only a real build compiles. The signal read as
-  #    "one backend (sokol) is broken" rather than "three examples are broken,
+  #    "one backend is broken" rather than "three examples are broken,
   #    two of them untested" (#731).
   #
   # 2. The examples lane clones core/engine/gfx/null at `main` as SIBLINGS,

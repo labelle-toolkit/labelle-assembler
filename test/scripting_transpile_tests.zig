@@ -362,8 +362,7 @@ const StagedTranspileProject = struct {
         _ = self;
         return .{
             .name = "transpile-game",
-            .backend = .sokol,
-            .backend_package = .{ .name = "sokol", .repo = backend_repo },
+            .backend_package = .{ .name = "acme_callback", .repo = backend_repo },
             .ecs = .mock,
             .engine_version = "local:engine-fixture",
             .y_axis = .up,
@@ -388,10 +387,10 @@ const type_error_stdout =
 /// The poison fake: reaching the tool AT ALL is the failure.
 const poison_stderr = "poison fake tsc MUST NOT RUN\n";
 
-/// The in-tree sokol backend fixture as an ABSOLUTE `local:` repo (staged
+/// The in-tree `acme_callback` backend fixture as an ABSOLUTE `local:` repo (staged
 /// games live in tmp dirs, so the repo-relative spelling can't resolve).
-fn sokolFixtureRepoAbs(allocator: std.mem.Allocator) ![]const u8 {
-    const abs = try std.Io.Dir.cwd().realPathFileAlloc(io, "backends/sokol", allocator);
+fn backendFixtureRepoAbs(allocator: std.mem.Allocator) ![]const u8 {
+    const abs = try std.Io.Dir.cwd().realPathFileAlloc(io, "backends/acme_callback", allocator);
     defer allocator.free(abs);
     return allocator.print("local:{s}", .{abs});
 }
@@ -399,7 +398,7 @@ fn sokolFixtureRepoAbs(allocator: std.mem.Allocator) ![]const u8 {
 /// Read the generated tsconfig's `files` array back as parsed JSON —
 /// the assertion surface for the contract-row tests.
 fn readTsconfigFiles(allocator: std.mem.Allocator, tmp: *std.testing.TmpDir, parsed_out: *std.json.Parsed(std.json.Value)) !std.json.Array {
-    const bytes = try tmp.dir.readFileAlloc(io, "out/sokol_desktop/tsconfig.json", allocator, .limited(1 << 20));
+    const bytes = try tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/tsconfig.json", allocator, .limited(1 << 20));
     defer allocator.free(bytes);
     parsed_out.* = try std.json.parseFromSlice(std.json.Value, allocator, bytes, .{});
     return parsed_out.value.object.get("files").?.array;
@@ -431,7 +430,7 @@ pub const TRANSPILE_E2E = struct {
         generate.scripting_transpile.tsc_tool_override = fake;
         defer generate.scripting_transpile.tsc_tool_override = null;
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         try generate.generate(allocator, staged.config(backend_repo), staged.out_abs, staged.game_abs, .{ .is_tests_target = false });
 
@@ -440,28 +439,28 @@ pub const TRANSPILE_E2E = struct {
         var link_buf: [std.fs.max_path_bytes]u8 = undefined;
         try std.testing.expectError(
             error.NotLink,
-            staged.tmp.dir.readLink(io, "out/sokol_desktop/scripts", &link_buf),
+            staged.tmp.dir.readLink(io, "out/acme_callback_desktop/scripts", &link_buf),
         );
 
         // THE SHARED-DIR PIN (#237 over #745): the game's ZIG scripts —
         // top-level AND state-subdir — survived the materialization, so
         // the generated `@import("scripts/…")`s still resolve in the
         // target tree.
-        try staged.tmp.dir.access(io, "out/sokol_desktop/scripts/01_move.zig", .{});
-        try staged.tmp.dir.access(io, "out/sokol_desktop/scripts/playing/02_hud.zig", .{});
+        try staged.tmp.dir.access(io, "out/acme_callback_desktop/scripts/01_move.zig", .{});
+        try staged.tmp.dir.access(io, "out/acme_callback_desktop/scripts/playing/02_hud.zig", .{});
 
         // Copied plain script + fake-emitted transpile output, side by side.
-        const behavior = try staged.tmp.dir.readFileAlloc(io, "out/sokol_desktop/scripts/behavior.js", allocator, .limited(4096));
+        const behavior = try staged.tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/scripts/behavior.js", allocator, .limited(4096));
         defer allocator.free(behavior);
         _ = try indexOfOrFail(behavior, "// @ts-check");
-        const enemy = try staged.tmp.dir.readFileAlloc(io, "out/sokol_desktop/scripts/enemy.js", allocator, .limited(4096));
+        const enemy = try staged.tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/scripts/enemy.js", allocator, .limited(4096));
         defer allocator.free(enemy);
         _ = try indexOfOrFail(enemy, "emitted-by-fake-tsc");
 
         // The generated main registers BOTH (collection order), embedding
         // from the materialized dir — no `.ts` embed anywhere, and the
         // Zig scripts never leak into the language layer.
-        const main_zig = try staged.tmp.dir.readFileAlloc(io, "out/sokol_desktop/main.zig", allocator, .limited(1 << 20));
+        const main_zig = try staged.tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/main.zig", allocator, .limited(1 << 20));
         defer allocator.free(main_zig);
         const reg_behavior = try indexOfOrFail(main_zig, "scripting.registerScript(\"behavior\", @embedFile(\"scripts/behavior.js\"));");
         const reg_enemy = try indexOfOrFail(main_zig, "scripting.registerScript(\"enemy\", @embedFile(\"scripts/enemy.js\"));");
@@ -482,7 +481,7 @@ pub const TRANSPILE_E2E = struct {
         // game component's REAL field shapes (bigint ids, `| null`
         // optionals, vec2 object, string, number, boolean) under the
         // quoted registry key, plus the Entity class-merge overloads.
-        const dts = try staged.tmp.dir.readFileAlloc(io, "out/sokol_desktop/scripts/labelle-components.d.ts", allocator, .limited(64 * 1024));
+        const dts = try staged.tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/scripts/labelle-components.d.ts", allocator, .limited(64 * 1024));
         defer allocator.free(dts);
         _ = try indexOfOrFail(dts, "\"Ship\": { owner: bigint; target: bigint | null; pos: { x: number; y: number }; label: string; hp: number; docked: boolean };");
         _ = try indexOfOrFail(dts, "interface Entity {");
@@ -511,7 +510,7 @@ pub const TRANSPILE_E2E = struct {
         generate.scripting_transpile.tsc_tool_override = fake;
         defer generate.scripting_transpile.tsc_tool_override = null;
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         try generate.generate(allocator, staged.config(backend_repo), staged.out_abs, staged.game_abs, .{ .is_tests_target = false });
 
@@ -538,7 +537,7 @@ pub const TRANSPILE_E2E = struct {
         generate.scripting_transpile.tsc_tool_override = fake;
         defer generate.scripting_transpile.tsc_tool_override = null;
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         try std.testing.expectError(
             error.ScriptTypecheckFailed,
@@ -548,7 +547,7 @@ pub const TRANSPILE_E2E = struct {
         // materialized dir (only the copied plain script is there).
         try std.testing.expectError(
             error.FileNotFound,
-            staged.tmp.dir.access(io, "out/sokol_desktop/scripts/enemy.js", .{}),
+            staged.tmp.dir.access(io, "out/acme_callback_desktop/scripts/enemy.js", .{}),
         );
     }
 
@@ -570,7 +569,7 @@ pub const TRANSPILE_E2E = struct {
         generate.scripting_transpile.tsc_tool_override = fake;
         defer generate.scripting_transpile.tsc_tool_override = null;
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         try generate.generate(allocator, staged.config(backend_repo), staged.out_abs, staged.game_abs, .{ .is_tests_target = false });
 
@@ -579,16 +578,16 @@ pub const TRANSPILE_E2E = struct {
         // transpile artifacts exist — in the target OR through the link
         // into the game tree.
         var link_buf: [std.fs.max_path_bytes]u8 = undefined;
-        _ = try staged.tmp.dir.readLink(io, "out/sokol_desktop/scripts", &link_buf);
+        _ = try staged.tmp.dir.readLink(io, "out/acme_callback_desktop/scripts", &link_buf);
         try std.testing.expectError(
             error.FileNotFound,
-            staged.tmp.dir.access(io, "out/sokol_desktop/tsconfig.json", .{}),
+            staged.tmp.dir.access(io, "out/acme_callback_desktop/tsconfig.json", .{}),
         );
         try std.testing.expectError(
             error.FileNotFound,
             staged.tmp.dir.access(io, "game/scripts/labelle-components.d.ts", .{}),
         );
-        const main_zig = try staged.tmp.dir.readFileAlloc(io, "out/sokol_desktop/main.zig", allocator, .limited(1 << 20));
+        const main_zig = try staged.tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/main.zig", allocator, .limited(1 << 20));
         defer allocator.free(main_zig);
         _ = try indexOfOrFail(main_zig, "scripting.registerScript(\"behavior\", @embedFile(\"scripts/behavior.js\"));");
     }
@@ -607,7 +606,7 @@ pub const TRANSPILE_E2E = struct {
         generate.scripting_transpile.tsc_tool_override = fake;
         defer generate.scripting_transpile.tsc_tool_override = null;
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         try std.testing.expectError(
             error.ScriptTranspileCollision,
@@ -628,13 +627,13 @@ pub const TRANSPILE_E2E = struct {
         generate.scripting_transpile.tsc_tool_override = fake;
         defer generate.scripting_transpile.tsc_tool_override = null;
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
 
         // Pass 1: transpiling state — materialized dir + tsconfig.
         try generate.generate(allocator, staged.config(backend_repo), staged.out_abs, staged.game_abs, .{ .is_tests_target = false });
-        try staged.tmp.dir.access(io, "out/sokol_desktop/tsconfig.json", .{});
-        try staged.tmp.dir.access(io, "out/sokol_desktop/scripts/enemy.js", .{});
+        try staged.tmp.dir.access(io, "out/acme_callback_desktop/tsconfig.json", .{});
+        try staged.tmp.dir.access(io, "out/acme_callback_desktop/scripts/enemy.js", .{});
 
         // Pass 2: the author deletes the .ts — the phase skips, the
         // script-dir link reconciles back, the stale tsconfig is dropped,
@@ -644,16 +643,16 @@ pub const TRANSPILE_E2E = struct {
         try generate.generate(allocator, staged.config(backend_repo), staged.out_abs, staged.game_abs, .{ .is_tests_target = false });
 
         var link_buf: [std.fs.max_path_bytes]u8 = undefined;
-        _ = try staged.tmp.dir.readLink(io, "out/sokol_desktop/scripts", &link_buf);
+        _ = try staged.tmp.dir.readLink(io, "out/acme_callback_desktop/scripts", &link_buf);
         try std.testing.expectError(
             error.FileNotFound,
-            staged.tmp.dir.access(io, "out/sokol_desktop/tsconfig.json", .{}),
+            staged.tmp.dir.access(io, "out/acme_callback_desktop/tsconfig.json", .{}),
         );
         try std.testing.expectError(
             error.FileNotFound,
-            staged.tmp.dir.access(io, "out/sokol_desktop/scripts/enemy.js", .{}),
+            staged.tmp.dir.access(io, "out/acme_callback_desktop/scripts/enemy.js", .{}),
         );
-        const main_zig = try staged.tmp.dir.readFileAlloc(io, "out/sokol_desktop/main.zig", allocator, .limited(1 << 20));
+        const main_zig = try staged.tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/main.zig", allocator, .limited(1 << 20));
         defer allocator.free(main_zig);
         _ = try indexOfOrFail(main_zig, "scripting.registerScript(\"behavior\", @embedFile(\"scripts/behavior.js\"));");
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "registerScript(\"enemy\"") == null);
@@ -683,11 +682,11 @@ pub const TRANSPILE_E2E = struct {
         generate.scripting_transpile.tsc_tool_override = fake;
         defer generate.scripting_transpile.tsc_tool_override = null;
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         try generate.generate(allocator, staged.config(backend_repo), staged.out_abs, staged.game_abs, .{ .is_tests_target = false });
 
-        const main_zig = try staged.tmp.dir.readFileAlloc(io, "out/sokol_desktop/main.zig", allocator, .limited(1 << 20));
+        const main_zig = try staged.tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/main.zig", allocator, .limited(1 << 20));
         defer allocator.free(main_zig);
         const reg_a = try indexOfOrFail(main_zig, "scripting.registerScript(\"a\", @embedFile(\"scripts/10_a.js\"));");
         const reg_b = try indexOfOrFail(main_zig, "scripting.registerScript(\"b\", @embedFile(\"scripts/20_b.js\"));");
@@ -717,7 +716,7 @@ pub const TRANSPILE_E2E = struct {
         generate.scripting_transpile.tsc_tool_override = fake;
         defer generate.scripting_transpile.tsc_tool_override = null;
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         try generate.generate(allocator, staged.config(backend_repo), staged.out_abs, staged.game_abs, .{ .is_tests_target = false });
 
@@ -725,16 +724,16 @@ pub const TRANSPILE_E2E = struct {
         // there — plain stems, byte-compatible with the pre-#237 release;
         // the shared scripts/ link stays a symlink (untouched by the
         // phase — it materializes only the RESOLVED dir).
-        try staged.tmp.dir.access(io, "out/sokol_desktop/ts/enemy.js", .{});
+        try staged.tmp.dir.access(io, "out/acme_callback_desktop/ts/enemy.js", .{});
         var link_buf: [std.fs.max_path_bytes]u8 = undefined;
-        _ = try staged.tmp.dir.readLink(io, "out/sokol_desktop/scripts", &link_buf);
-        const main_zig = try staged.tmp.dir.readFileAlloc(io, "out/sokol_desktop/main.zig", allocator, .limited(1 << 20));
+        _ = try staged.tmp.dir.readLink(io, "out/acme_callback_desktop/scripts", &link_buf);
+        const main_zig = try staged.tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/main.zig", allocator, .limited(1 << 20));
         defer allocator.free(main_zig);
         _ = try indexOfOrFail(main_zig, "scripting.registerScript(\"behavior\", @embedFile(\"ts/behavior.js\"));");
         _ = try indexOfOrFail(main_zig, "scripting.registerScript(\"enemy\", @embedFile(\"ts/enemy.js\"));");
         // The generated d.ts landed in the materialized LEGACY dir and —
         // as everywhere — never registered.
-        try staged.tmp.dir.access(io, "out/sokol_desktop/ts/labelle-components.d.ts", .{});
+        try staged.tmp.dir.access(io, "out/acme_callback_desktop/ts/labelle-components.d.ts", .{});
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "labelle-components") == null);
     }
 };
@@ -831,12 +830,11 @@ pub const DECL_TRANSPILE_E2E = struct {
         generate.scripting_declare.declare_tool_override = fake_declare;
         defer generate.scripting_declare.declare_tool_override = null;
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         const cfg = generate.ProjectConfig{
             .name = "ts-decl-game",
-            .backend = .sokol,
-            .backend_package = .{ .name = "sokol", .repo = backend_repo },
+            .backend_package = .{ .name = "acme_callback", .repo = backend_repo },
             .ecs = .mock,
             .engine_version = "local:engine-fixture",
             .y_axis = .up,
@@ -851,8 +849,8 @@ pub const DECL_TRANSPILE_E2E = struct {
 
         // (2) The declaration dirs transpiled into the target BEFORE declare:
         // the emitted `.js` exist where the declare tool + @embedFile read them.
-        try tmp.dir.access(io, "out/sokol_desktop/components/hunger.js", .{});
-        try tmp.dir.access(io, "out/sokol_desktop/events/feed.js", .{});
+        try tmp.dir.access(io, "out/acme_callback_desktop/components/hunger.js", .{});
+        try tmp.dir.access(io, "out/acme_callback_desktop/events/feed.js", .{});
 
         // (3) The declare tool saw ONLY the emitted declaration `.js`
         // (components ++ events) — never the gameplay script, never a `.ts`.
@@ -864,10 +862,10 @@ pub const DECL_TRANSPILE_E2E = struct {
         try std.testing.expect(std.mem.indexOf(u8, recorded, ".ts") == null);
 
         // (4) The schema flowed into the generated component + event files.
-        const comps = try tmp.dir.readFileAlloc(io, "out/sokol_desktop/scripting_components.zig", allocator, .limited(1 << 20));
+        const comps = try tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/scripting_components.zig", allocator, .limited(1 << 20));
         defer allocator.free(comps);
         _ = try indexOfOrFail(comps, "Hunger");
-        const events = try tmp.dir.readFileAlloc(io, "out/sokol_desktop/scripting_events.zig", allocator, .limited(1 << 20));
+        const events = try tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/scripting_events.zig", allocator, .limited(1 << 20));
         defer allocator.free(events);
         // The generated event type is PascalCase (`hunger__feed` ->
         // `HungerFeed`); the raw union-variant name lives in main.zig's
@@ -876,7 +874,7 @@ pub const DECL_TRANSPILE_E2E = struct {
 
         // (5) The generated main registers the emitted declaration `.js` from
         // the materialized dirs (components-first), plus the transpiled script.
-        const main_zig = try tmp.dir.readFileAlloc(io, "out/sokol_desktop/main.zig", allocator, .limited(1 << 20));
+        const main_zig = try tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/main.zig", allocator, .limited(1 << 20));
         defer allocator.free(main_zig);
         const reg_hunger = try indexOfOrFail(main_zig, "scripting.registerScript(\"hunger\", @embedFile(\"components/hunger.js\"));");
         const reg_feed = try indexOfOrFail(main_zig, "scripting.registerScript(\"feed\", @embedFile(\"events/feed.js\"));");

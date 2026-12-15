@@ -3,7 +3,7 @@
 //!
 //! Extracted from `main_template.zig`'s orchestrator (labelle-assembler
 //! file-size refactor). This is the stateful block: it renders the
-//! per-backend lifecycle (sokol / raylib-wasm / bgfx-android callback
+//! per-backend lifecycle (raylib-wasm / bgfx-android / wasm callback
 //! paths + the loop path for raylib-desktop / sdl / bgfx-desktop / wgpu)
 //! by feeding the backend `lifecycle_tmpl` to `tpl.render` with the
 //! per-target hole set. Preview-mode wiring (GL/D3D11/Metal readback,
@@ -19,8 +19,7 @@
 //!     from the orchestrator's `threadlocal` (avoids an import cycle).
 //!
 //! The lifecycle builders this calls (`buildGuiDrawCode`,
-//! `buildCallbackInitCode`, `buildCallbackCleanupCode`,
-//! `buildImmersiveEntryCode`, `buildSetupCode`) are themselves mixin
+//! `buildCallbackInitCode`, `buildCallbackCleanupCode`, `buildSetupCode`) are themselves mixin
 //! methods on the same `Codegen`, dispatched through `self`. Pure move:
 //! every `tpl.render` hole set + concat order is byte-identical to the
 //! inline section it replaces.
@@ -35,16 +34,15 @@ const immersive = @import("immersive.zig");
 
 /// Which preview-mode wiring a callback lifecycle emits (assembler#501). The
 /// three callback branches used to hard-code this; it is now a computed value.
-///   - `sokol_readback`: sokol's full GL/D3D11/Metal readback superset (#122).
 ///   - `callback_basic`: the generic emscripten INIT/HEARTBEAT callbacks the
 ///     raylib/bgfx wasm else-path fills (backend-agnostic).
 ///   - `none`: no preview wiring (bgfx-android, declared third-party callback).
-const CallbackPreview = enum { none, sokol_readback, callback_basic };
+const CallbackPreview = enum { none, callback_basic };
 
 /// Which Android registration seam a callback lifecycle wires (assembler#501).
 ///   - `bgfx_shell`: the bgfx NativeActivity shell register + immersive hook.
-///   - `none`: no Android registration (sokol routes its own via
-///     `immersive_entry`; third-party desktop callbacks have none).
+///   - `none`: no Android registration (third-party desktop callbacks have
+///     none).
 const AndroidRegister = enum { none, bgfx_shell };
 
 /// The fixed, assembler-computed shape of a callback lifecycle (assembler#501).
@@ -58,12 +56,8 @@ const LifecycleShape = struct {
     runner: bool,
     /// Emit the `{{cleanup_code}}` callback body (`buildCallbackCleanupCode`).
     cleanup: bool,
-    /// Emit the `{{allocator_decl/expr/local_decl/cleanup}}` holes (sokol).
-    allocator: bool,
-    /// Emit the imgui `{{gui_event_extern}}`/`{{gui_event_forward}}` holes.
-    gui_event: bool,
     /// `{{module_vars}}` input dispatch is the imgui-conditional variant
-    /// (else the safe no-op stub). sokol/bgfx-android use the conditional
+    /// (else the safe no-op stub). bgfx-android uses the conditional
     /// variant; wasm/third-party use the stub.
     imgui_dispatch: bool,
     preview: CallbackPreview,
@@ -79,21 +73,7 @@ const PREVIEW_INPUT_DISPATCH = preview.PREVIEW_INPUT_DISPATCH;
 const PREVIEW_INPUT_DISPATCH_STUB = preview.PREVIEW_INPUT_DISPATCH_STUB;
 const PREVIEW_READBACK_LOOP = preview.PREVIEW_READBACK_LOOP;
 const PREVIEW_INIT_CALLBACK = preview.PREVIEW_INIT_CALLBACK;
-const PREVIEW_CLEANUP_CALLBACK = preview.PREVIEW_CLEANUP_CALLBACK;
 const PREVIEW_HEARTBEAT_CALLBACK = preview.PREVIEW_HEARTBEAT_CALLBACK;
-const PREVIEW_READBACK_INIT_SOKOL = preview.PREVIEW_READBACK_INIT_SOKOL;
-const PREVIEW_READBACK_FRAME_SOKOL = preview.PREVIEW_READBACK_FRAME_SOKOL;
-const PREVIEW_READBACK_CLEANUP_SOKOL = preview.PREVIEW_READBACK_CLEANUP_SOKOL;
-const PREVIEW_READBACK_HELPERS_SOKOL = preview.PREVIEW_READBACK_HELPERS_SOKOL;
-const PREVIEW_READBACK_HELPERS_SOKOL_D3D11 = preview.PREVIEW_READBACK_HELPERS_SOKOL_D3D11;
-const PREVIEW_READBACK_HELPERS_METAL_SOKOL = preview.PREVIEW_READBACK_HELPERS_METAL_SOKOL;
-const PREVIEW_READBACK_INIT_SOKOL_D3D11 = preview.PREVIEW_READBACK_INIT_SOKOL_D3D11;
-const PREVIEW_READBACK_INIT_METAL_SOKOL = preview.PREVIEW_READBACK_INIT_METAL_SOKOL;
-const PREVIEW_READBACK_FRAME_SOKOL_D3D11 = preview.PREVIEW_READBACK_FRAME_SOKOL_D3D11;
-const PREVIEW_PRE_RENDER_METAL_SOKOL = preview.PREVIEW_PRE_RENDER_METAL_SOKOL;
-const PREVIEW_READBACK_FRAME_METAL_SOKOL = preview.PREVIEW_READBACK_FRAME_METAL_SOKOL;
-const PREVIEW_READBACK_CLEANUP_SOKOL_D3D11 = preview.PREVIEW_READBACK_CLEANUP_SOKOL_D3D11;
-const PREVIEW_READBACK_CLEANUP_METAL_SOKOL = preview.PREVIEW_READBACK_CLEANUP_METAL_SOKOL;
 
 /// `{{android_backend_register}}` body for the bgfx-Android `android_main`
 /// hole (#310 Stage 4). Registers the bgfx backend's Android JNI seam with
@@ -108,7 +88,7 @@ const PREVIEW_READBACK_CLEANUP_METAL_SOKOL = preview.PREVIEW_READBACK_CLEANUP_ME
 /// running ANativeActivity / InputManager through the bgfx adapter's
 /// `AndroidBackendContext` instead of linking any backend symbol directly.
 /// Emitted unconditionally on bgfx-Android (gamepad detection needs it even
-/// when immersive mode is off). Replaces the removed sokol-compat shims.
+/// when immersive mode is off).
 const BGFX_ANDROID_BACKEND_REGISTER =
     \\    // Register the bgfx Android backend seam with core (labelle-core#310):
     \\    // core's gamepad source and the engine's immersive mode reach the
@@ -354,13 +334,13 @@ pub fn Mixin(comptime Self: type) type {
             // loop is resolved from the backend manifest's `loop_style` (DATA), not
             // a `cfg.backend` enum branch. For bgfx-desktop the manifest declares
             // `.loop` → callback false (the desktop `while (!shouldQuit())` path);
-            // for sokol-desktop / bgfx-android it declares `.callback` → true.
+            // for bgfx-android it declares `.callback` → true.
             // WASM is the one platform that ALWAYS forces the callback lifecycle
             // (Emscripten owns the main loop), independent of any backend: it is
             // the fall-through when no manifest `loop_style` is supplied.
             //
             // bgfx-on-Android (#303) inverts its desktop loop into the same
-            // init/frame callback shape sokol/wasm use — its NativeActivity shell
+            // init/frame callback shape wasm uses — its NativeActivity shell
             // (`backends/bgfx/src/android_app.zig`) owns the event+frame loop and
             // calls back into the game per-frame — so its manifest declares
             // `.callback`; the resulting callback shape uses a module-scope
@@ -386,7 +366,7 @@ pub fn Mixin(comptime Self: type) type {
             // it fills only backend-agnostic template holes, and the wasm shape
             // (loop callback, `g.tick`, no module-scope runner) is shipped by the
             // backend's OWN `templates/wasm.txt`. So any FIRST-PARTY (enum-tag-
-            // backed) external backend on wasm — raylib, sokol, bgfx — is safe
+            // backed) external backend on wasm — raylib, bgfx — is safe
             // through it. What stays rejected is a genuine THIRD-PARTY callback
             // backend named only by string (`cfg.backend` at its `.raylib`
             // default, `backendName()` != the tag): `isEnumTagBacked()` is false
@@ -398,7 +378,7 @@ pub fn Mixin(comptime Self: type) type {
             // `lifecycle_ovr`) names the assembler-known blocks its entry template
             // consumes, so the shape below has a real value to render. This is the
             // primary signal for a built-in callback backend too, now that
-            // production sokol/bgfx declare their shape in their v2 manifests.
+            // production bgfx declares its shape in its v2 manifest.
             // An UNDECLARED callback external stays rejected — the fail-fast is the
             // safety property.
             const callback_dispatch_handled =
@@ -425,15 +405,15 @@ pub fn Mixin(comptime Self: type) type {
             if (use_callback_lifecycle) {
                 // The fixed shape of this callback lifecycle (assembler#501/#461).
                 // For production the shape is selected by DATA — the manifest
-                // `.platforms.<p>.lifecycle` declaration (`lifecycle_ovr`): a
-                // built-in sokol/bgfx v2 manifest declares its FULL shape (including
-                // the privileged `preview = .sokol_readback` / `android_register =
-                // .bgfx_shell`), and an unprivileged third-party callback backend
-                // declares only the safe flags (its preview/android default to
-                // none). The privileged values are namespace-gated at manifest
-                // validation (`backend_registry.assertLifecyclePrivilege`), so a
+                // `.platforms.<p>.lifecycle` declaration (`lifecycle_ovr`): the
+                // built-in bgfx v2 manifest declares its FULL shape (including the
+                // privileged `android_register = .bgfx_shell`), and an
+                // unprivileged third-party callback backend declares only the safe
+                // flags (its preview/android default to none). The privileged value
+                // is namespace-gated at manifest validation
+                // (`backend_registry.assertLifecyclePrivilege`), so a
                 // non-`labelle.*` provider can never reach the backend-private
-                // readback/shell blocks here. The first-party WASM fall-through (no
+                // shell block here. The first-party WASM fall-through (no
                 // manifest `.lifecycle` — the generic emscripten
                 // `emscripten_set_main_loop` else-path) has a hard-coded shape:
                 // module-scope runner, INIT/HEARTBEAT preview callbacks, no
@@ -443,13 +423,10 @@ pub fn Mixin(comptime Self: type) type {
                     .{
                         .runner = decl.runner_module_var,
                         .cleanup = decl.cleanup_callback,
-                        .allocator = decl.allocator_holes,
-                        .gui_event = decl.gui_events,
                         .imgui_dispatch = decl.imgui_dispatch,
                         .preview = switch (decl.preview) {
                             .none => .none,
                             .callback_basic => .callback_basic,
-                            .sokol_readback => .sokol_readback,
                         },
                         .android = switch (decl.android_register) {
                             .none => .none,
@@ -460,7 +437,7 @@ pub fn Mixin(comptime Self: type) type {
                     // First-party wasm (no manifest `.lifecycle`): the generic
                     // emscripten callback else-path — module-scope runner,
                     // INIT/HEARTBEAT preview callbacks, no backend-specific holes.
-                    .{ .runner = true, .cleanup = false, .allocator = false, .gui_event = false, .imgui_dispatch = false, .preview = .callback_basic, .android = .none };
+                    .{ .runner = true, .cleanup = false, .imgui_dispatch = false, .preview = .callback_basic, .android = .none };
 
                 // The bgfx-Android NativeActivity shell shape (formerly a
                 // per-backend enum predicate): now a fact of the resolved shape
@@ -472,47 +449,22 @@ pub fn Mixin(comptime Self: type) type {
 
                 // Module-scope `runner` decl — needed by every callback-path
                 // backend whose `init_code` ASSIGNS `runner = Runner.init(...)`
-                // (sokol mobile/desktop and bgfx-android both split init from
-                // the per-frame tick, so the runner can't be an init-scope
+                // (bgfx-android splits init from the per-frame tick, so the runner can't be an init-scope
                 // local like the loop path).
                 const runner_decl: []const u8 = if (shape.runner) "var runner: Runner = undefined;\n" else "";
-                // Sokol-backend builds get ALL THREE readback helper blocks
-                // emitted side-by-side:
-                //   - GL PBO ring (labelle-assembler#122 slice 1, #124) —
-                //     fires on Linux/Android via `_sokol_preview_gl_enabled`.
-                //   - D3D11 staging-texture ring (labelle-assembler#126,
-                //     slice 2 of #122) — fires on Windows via
-                //     `_sokol_preview_d3d11_enabled`.
-                //   - Metal/IOSurface ring (labelle-assembler#125, slice 3
-                //     of #122) — fires on macOS/iOS via
-                //     `_sokol_preview_metal_enabled`.
-                // The three gates are mutually exclusive (Linux vs Windows
-                // vs Darwin), so only one block's runtime code path is
-                // reachable per target. The `else struct {}` branches in
-                // each helper namespace keep unresolved-symbol references
-                // off the link line on the inactive targets.
-                const sokol_readback_helpers: []const u8 = if (shape.preview == .sokol_readback)
-                    try std.mem.concat(allocator, u8, &.{
-                        PREVIEW_READBACK_HELPERS_SOKOL,
-                        PREVIEW_READBACK_HELPERS_SOKOL_D3D11,
-                        PREVIEW_READBACK_HELPERS_METAL_SOKOL,
-                    })
-                else
-                    "";
-                defer if (shape.preview == .sokol_readback) allocator.free(sokol_readback_helpers);
                 // PREVIEW_INPUT_DISPATCH emits `extern fn imgui_bridge_mouse_*`
                 // symbols, which only exist when the gui plugin is imgui. Gate
                 // narrowly on plugin name — other gui plugins (clay, simple-raylib,
-                // simple-sokol, …) would link-fail on these externs. The stub
+                // …) would link-fail on these externs. The stub
                 // variant provides safe no-ops for those projects. Only the
-                // sokol/bgfx-android shapes take the imgui-conditional dispatch;
+                // bgfx-android shape takes the imgui-conditional dispatch;
                 // wasm/third-party always take the safe stub.
                 const input_dispatch_cb: []const u8 = if (cfg.resolved_gui) |gui|
                     (if (std.mem.eql(u8, gui.name, "imgui")) PREVIEW_INPUT_DISPATCH else PREVIEW_INPUT_DISPATCH_STUB)
                 else
                     PREVIEW_INPUT_DISPATCH_STUB;
                 const input_dispatch: []const u8 = if (shape.imgui_dispatch) input_dispatch_cb else PREVIEW_INPUT_DISPATCH_STUB;
-                const module_vars = try std.mem.concat(allocator, u8, &.{ runner_decl, PREVIEW_HELPERS, sokol_readback_helpers, input_dispatch, scripting_decls });
+                const module_vars = try std.mem.concat(allocator, u8, &.{ runner_decl, PREVIEW_HELPERS, input_dispatch, scripting_decls });
                 defer allocator.free(module_vars);
                 const init_code = try self.buildCallbackInitCode();
                 defer allocator.free(init_code);
@@ -520,18 +472,14 @@ pub fn Mixin(comptime Self: type) type {
                 const platform_comment: []const u8 = if (is_bgfx_shell)
                     "Android: the bgfx NativeActivity shell (android_app.zig) drives the lifecycle"
                 else switch (cfg.platform) {
-                    .ios => "iOS: sokol bindings accessed through engine.sokol (no direct sokol import)",
-                    .android => "Android: sokol handles the app lifecycle via NativeActivity",
                     .wasm => "WASM: Emscripten drives the main loop via callbacks",
-                    .desktop => "",
+                    .ios, .android, .desktop => "",
                 };
                 const entry_comment: []const u8 = if (is_bgfx_shell)
                     "Android entry — the game owns android_main; the bgfx shell runs the loop"
                 else switch (cfg.platform) {
-                    .ios => "iOS entry — no main(), sokol handles the app lifecycle",
-                    .android => "Android entry — no main(), sokol handles the NativeActivity lifecycle",
                     .wasm => "WASM entry — Emscripten drives the main loop via callbacks",
-                    .desktop => "",
+                    .ios, .android, .desktop => "",
                 };
 
                 // ── Callback lifecycle holes (assembler#501) ──────────────
@@ -544,96 +492,14 @@ pub fn Mixin(comptime Self: type) type {
                 const cleanup_code: []const u8 = if (shape.cleanup) try self.buildCallbackCleanupCode() else "";
                 defer if (shape.cleanup) allocator.free(cleanup_code);
 
-                // Allocator holes (sokol shape): module-scope decl + inner
-                // alias + init expr + cleanup. wasm uses c_allocator (GPA is
-                // incompatible with wasm32-emscripten); the inner alias is empty
-                // on wasm to avoid shadowing the module-scope decl
-                // (labelle-cli#198). Empty for every non-allocator shape.
-                const allocator_decl: []const u8 = if (!shape.allocator)
-                    ""
-                else if (is_wasm)
-                    "// Use c_allocator for Emscripten — delegates to emscripten's malloc/free\n// which respects ALLOW_MEMORY_GROWTH. GPA is incompatible with wasm32-emscripten.\nconst allocator = std.heap.c_allocator;"
-                else
-                    "var gpa = std.heap.DebugAllocator(.{}).init;";
-                const allocator_expr: []const u8 = if (!shape.allocator) "" else if (is_wasm) "std.heap.c_allocator" else "gpa.allocator()";
-                const allocator_cleanup: []const u8 = if (!shape.allocator) "" else if (is_wasm) "" else "    _ = gpa.deinit();\n";
-                const allocator_local_decl: []const u8 = if (!shape.allocator) "" else if (is_wasm) "" else "    const allocator = gpa.allocator();\n";
-
-                // Wire the GUI bridge into sokol's event callback so widgets see
-                // mouse / keyboard input. labelle-imgui's sokol bridge exports
-                // `imgui_bridge_handle_event`; only the sokol shape declares the
-                // holes, and only when a GUI plugin is configured.
-                const gui_event_extern: []const u8 = if (shape.gui_event and cfg.hasGui())
-                    "extern fn imgui_bridge_handle_event(ev: [*c]const @import(\"backend_input\").Event) bool;\n\n"
-                else
-                    "";
-                const gui_event_forward: []const u8 = if (shape.gui_event and cfg.hasGui())
-                    "    _ = imgui_bridge_handle_event(ev);\n"
-                else
-                    "";
-
-                // Preview-mode wiring. The sokol shape emits ALL THREE readback
-                // helper slots (GL slice 1 #124, D3D11 slice 2 #126, Metal slice
-                // 3 #125), each keyed on `_sokol_preview_{gl,d3d11,metal}_enabled`
-                // so exactly one path is live per target. The wasm callback-basic
-                // shape emits only the generic emscripten INIT/HEARTBEAT
-                // callbacks; every other shape emits nothing.
-                //
-                // Wasm-emscripten gate (labelle-assembler#141): sokol's preview
-                // slots reference `std.Io.Threaded` (broken under wasm32-
-                // emscripten, Threaded.zig:15315 / emscripten.zig:215), so they
-                // go empty on wasm. See ziglang/zig#31849 + PR #31850.
-                const sokol_preview = shape.preview == .sokol_readback;
-                const preview_setup: []const u8 = blk: {
-                    if (sokol_preview) break :blk if (is_wasm) "" else try std.mem.concat(allocator, u8, &.{
-                        PREVIEW_INIT_CALLBACK,
-                        PREVIEW_READBACK_INIT_SOKOL,
-                        PREVIEW_READBACK_INIT_SOKOL_D3D11,
-                        PREVIEW_READBACK_INIT_METAL_SOKOL,
-                    });
-                    if (shape.preview == .callback_basic) break :blk if (is_wasm) "" else PREVIEW_INIT_CALLBACK;
-                    break :blk "";
-                };
-                defer if (sokol_preview and !is_wasm) allocator.free(preview_setup);
-                const preview_readback: []const u8 = blk: {
-                    if (sokol_preview) break :blk if (is_wasm) "" else try std.mem.concat(allocator, u8, &.{
-                        PREVIEW_READBACK_FRAME_SOKOL,
-                        PREVIEW_READBACK_FRAME_SOKOL_D3D11,
-                        // Path A (#131): the Metal block runs in the pre-endFrame
-                        // slot alongside GL / D3D11; the `{{preview_readback_post}}`
-                        // hole below is empty (kept so scaffolding expands cleanly).
-                        PREVIEW_READBACK_FRAME_METAL_SOKOL,
-                    });
-                    break :blk "";
-                };
-                defer if (sokol_preview and !is_wasm) allocator.free(preview_readback);
-                const preview_cleanup: []const u8 = blk: {
-                    if (sokol_preview) break :blk if (is_wasm) "" else try std.mem.concat(allocator, u8, &.{
-                        PREVIEW_READBACK_CLEANUP_SOKOL,
-                        PREVIEW_READBACK_CLEANUP_SOKOL_D3D11,
-                        PREVIEW_READBACK_CLEANUP_METAL_SOKOL,
-                        PREVIEW_CLEANUP_CALLBACK,
-                    });
-                    break :blk "";
-                };
-                defer if (sokol_preview and !is_wasm) allocator.free(preview_cleanup);
+                // Preview-mode wiring. The wasm callback-basic shape emits only
+                // the generic emscripten INIT/HEARTBEAT callbacks; every other
+                // shape emits nothing.
+                const preview_setup: []const u8 = if (shape.preview == .callback_basic and !is_wasm) PREVIEW_INIT_CALLBACK else "";
                 const preview_heartbeat: []const u8 = switch (shape.preview) {
-                    .sokol_readback, .callback_basic => if (is_wasm) "" else PREVIEW_HEARTBEAT_CALLBACK,
+                    .callback_basic => if (is_wasm) "" else PREVIEW_HEARTBEAT_CALLBACK,
                     .none => "",
                 };
-                // Path A render-target wiring (#133) — sokol only, comptime-gated
-                // on `_sokol_preview_metal_enabled` (empty on non-Darwin targets).
-                const preview_pre_render: []const u8 = if (sokol_preview) PREVIEW_PRE_RENDER_METAL_SOKOL else "";
-                // Path A (#131): the Metal readback moved to the pre-endFrame
-                // slot, so this hole is always empty.
-                const preview_readback_post: []const u8 = "";
-
-                // `{{immersive_entry}}` — sokol Android immersive-mode call +
-                // backend-context registration, emitted into `sokol_main()`
-                // (UI thread, pre-callback registration). Empty (but allocated)
-                // off Android; only the sokol shape emits it.
-                const immersive_entry: []const u8 = if (sokol_preview) try self.buildImmersiveEntryCode() else "";
-                defer if (sokol_preview) allocator.free(immersive_entry);
 
                 // bgfx-on-Android registration seam (#310 Stage 4) + immersive
                 // hook — only the bgfx_shell android shape emits them. The bgfx
@@ -664,24 +530,13 @@ pub fn Mixin(comptime Self: type) type {
                     .setup_code = init_code,
                     .tick_code = tick_code_final,
                     .gui_draw_code = gui_draw_code,
-                    .gui_event_extern = gui_event_extern,
-                    .gui_event_forward = gui_event_forward,
                     .cleanup_code = cleanup_code,
                     .platform_comment = platform_comment,
                     .entry_comment = entry_comment,
                     .hidden_setup = hidden_setup,
                     .hooks_init_block = hooks_init,
-                    .allocator_decl = allocator_decl,
-                    .allocator_expr = allocator_expr,
-                    .allocator_local_decl = allocator_local_decl,
-                    .allocator_cleanup = allocator_cleanup,
                     .preview_setup = preview_setup,
                     .preview_heartbeat = preview_heartbeat,
-                    .preview_pre_render = preview_pre_render,
-                    .preview_readback = preview_readback,
-                    .preview_readback_post = preview_readback_post,
-                    .preview_cleanup = preview_cleanup,
-                    .immersive_entry = immersive_entry,
                     .android_backend_register = android_backend_register,
                     .immersive_register = immersive_register,
                     // Editor-preview holes (labelle-studio Play mode). Empty
@@ -701,8 +556,7 @@ pub fn Mixin(comptime Self: type) type {
                 // externs that drive it (labelle-engine#544). The PoC at
                 // imgui-preview-poc/src/game.zig is the reference shape.
                 // Other loop backends (sdl/bgfx/wgpu) keep an empty readback
-                // slot until their per-backend tickets land — sokol's readback
-                // already runs through its own callback path. raylib WASM
+                // slot until their per-backend tickets land. raylib WASM
                 // takes the callback branch above, so this only fires for
                 // raylib desktop.
                 // Match on the RESOLVED backend NAME, not `!isExternal()`.
@@ -722,17 +576,16 @@ pub fn Mixin(comptime Self: type) type {
                 // #409 intent: don't emit raylib's PBO readback against a window
                 // module with no `preview_pbo`), same as null/sdl/bgfx/wgpu.
                 const is_raylib_desktop = std.mem.eql(u8, cfg.backendName(), "raylib");
-                // Preview mouse-input forwarding is sokol-only: the
-                // `imgui_bridge_mouse_*` externs `PREVIEW_INPUT_DISPATCH`
-                // declares are exported solely by the *sokol* imgui bridge
-                // (`bridges/sokol`). The raylib imgui bridge (`bridges/raylib`,
-                // rlImGui) does NOT export them — rlImGui reads raylib's own
+                // Preview mouse-input forwarding never runs on a loop backend:
+                // the raylib imgui bridge (`bridges/raylib`, rlImGui) does NOT
+                // export the `imgui_bridge_mouse_*` externs
+                // `PREVIEW_INPUT_DISPATCH` declares — rlImGui reads raylib's own
                 // input each frame — so a raylib+imgui build that emitted the
                 // imgui dispatch failed to link with
                 // `undefined symbol: _imgui_bridge_mouse_button`. This loop
                 // lifecycle path is reached by raylib desktop (and other loop
                 // backends), so it must always take the STUB; the imgui
-                // dispatch lives on the sokol-callback site above.
+                // dispatch lives on the callback site above.
                 const input_dispatch: []const u8 = PREVIEW_INPUT_DISPATCH_STUB;
                 const module_vars_loop = if (is_raylib_desktop)
                     try std.mem.concat(allocator, u8, &.{ PREVIEW_HELPERS, PREVIEW_READBACK_HELPERS, input_dispatch, scripting_decls })

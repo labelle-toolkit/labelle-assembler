@@ -197,7 +197,7 @@ pub const IMAGE_BACKEND_WIRING = struct {
         defer std.testing.allocator.free(main_zig);
 
         // The side-table is the load-bearing bit — without it we'd
-        // lose the sokol/bgfx/wgpu/sdl aux handles on every unload.
+        // lose the bgfx/wgpu/sdl aux handles on every unload.
         // Assert the storage shape (optional BackendGfx.Texture per
         // slot) and that the upload/unload paths both go through it.
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "var slots: [MAX_IMAGE_ASSETS]?BackendGfx.Texture") != null);

@@ -8,7 +8,7 @@
 //! Renderer-agnostic: it only touches ECS + the engine's Position API
 //! (`getPosition` / `setPosition`), so it compiles and RUNS identically
 //! on the headless `.null` backend (deterministic fixed dt, frame-capped
-//! by `LABELLE_NULL_FRAMES`) and on raylib / sokol / bgfx. Mirrors the
+//! by `LABELLE_NULL_FRAMES`) and on raylib / bgfx. Mirrors the
 //! proven `view(...)` + per-entity pattern from
 //! examples/asset-streaming-smoke's `jump_animator.zig`.
 

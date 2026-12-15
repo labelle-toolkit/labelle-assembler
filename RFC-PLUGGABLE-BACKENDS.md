@@ -4,6 +4,10 @@
 
 **All six open questions answered**, plus three ecosystem concerns added by the rev-12 review: Q#1 (lifecycle ABI), Q#2 (contract home + versioning), Q#3 (monorepo — resolved rev 3), Q#4 (gamepad as input-extension), Q#5 (build-graph manifest), Q#6 (GUI-bridge compatibility), and (rev 13) provider identity, capability negotiation, and conformance suites — see *Opening the ecosystem*. Residuals are migration-gated, not design-blockers — and the **bgfx-Android pilot** (migration step 4) has now **VALIDATED the `surfaceLost`/`surfaceRestored` re-upload story on real hardware** (Tab A7 / Adreno 610, 2026-06-29 — see the rev-16 Status note), so the RFC is **Accepted**. The audio pilot (step 2) and sokol-desktop conversion (step 3) validated extraction mechanics but had zero surface-loss cycle to exercise; the GPU-context gate is what the Android pilot closed.
 
+> **Note (labelle-assembler#914):** the sokol backend has since been removed
+> from labelle. The sokol references below are the historical record of the
+> design and its pilots; sokol is no longer a supported backend.
+
 **Tracking:** labelle-toolkit/labelle-assembler#377
 
 **POC:** runnable Zig 0.16 prototypes on #377 — the runtime contracts (window / render / context handoff) and the codegen-splice (`Game`-lifecycle hooks vs entry-point shapes). Referenced throughout; together they de-risk both the runtime contract and the code-splice.

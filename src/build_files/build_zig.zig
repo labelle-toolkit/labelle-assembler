@@ -916,29 +916,24 @@ fn takesIosSdkPath(opts: BuildZigOptions, plugin_name: []const u8) bool {
     return false;
 }
 
-/// True when the DESKTOP build should take the manifest-v2 GENERIC declarative
-/// path (loop-form `unifyCoreDiamond` walk + manifest-driven artifact/framework
-/// link, design §7 golden cells like null/wgpu) rather than the sokol byte-anchor
-/// unroll. Only fires for a v2 desktop build whose backend is NOT the sokol
-/// byte-anchor fixture (`manifest_v2_splice.isDesktopByteAnchor`), so the
-/// sokol-desktop 0-diff anchor is untouched (epic #453 item 3, PR 8).
+/// True when the DESKTOP build takes the manifest-v2 GENERIC declarative path
+/// (loop-form `unifyCoreDiamond` walk + manifest-driven artifact/framework link,
+/// design §7 golden cells like bgfx/null/wgpu) — every v2 desktop build since the
+/// sokol byte-anchor unroll was removed (labelle-assembler#914).
 fn desktopUsesGenericV2(v2_manifest: ?manifest_v2.BackendManifestV2, cfg: ProjectConfig) bool {
-    if (cfg.platform != .desktop) return false;
-    const m = v2_manifest orelse return false;
-    return !manifest_v2_splice.isDesktopByteAnchor(m);
+    return cfg.platform == .desktop and v2_manifest != null;
 }
 
 /// Whether the Android exe's root module must import the NativeActivity shell
 /// module (published under the `backend_app` root alias). bgfx owns the
 /// `android_main` entry and needs the shell to register its init/tick callbacks
-/// + drive `run`; sokol's C runtime provides the entry and needs no such import.
+/// + drive `run`.
 ///
 /// Manifest-driven (assembler#461): the bgfx-Android platform entry declares the
 /// shell as an `extra_module` aliased to `backend_app`
 /// (`.{ .name = "android_app", .root_alias = "backend_app" }`), so this keys off
 /// THAT declaration. Any v2 backend (including a name-only third party) that
-/// declares such an extra module gets the import; one that does not (sokol-Android)
-/// does not. Takes the resolved v2 manifest directly — the enum/v1 path is gone,
+/// declares such an extra module gets the import; one that does not, does not. Takes the resolved v2 manifest directly — the enum/v1 path is gone,
 /// so an Android build always carries one.
 fn androidNeedsAppImport(m: manifest_v2.BackendManifestV2, cfg: ProjectConfig) bool {
     const entry = manifest_v2_splice.platformEntry(m, cfg.platform) orelse return false;
@@ -1105,8 +1100,7 @@ pub fn generateBuildZig(allocator: std.mem.Allocator, cfg: ProjectConfig, opts: 
         // manifest-v2 GENERIC desktop (PR 8, e.g. null/wgpu): emit the core/gfx/
         // engine dep decls WITHOUT the unrolled overrideImport diamond — the
         // generic `unifyCoreDiamond` walk (emitted after the backend-dep section)
-        // replaces it (design §5/§7). The sokol byte-anchor desktop cell keeps the
-        // enum `deps` (unrolled) so its 0-diff holds — hence the anchor guard.
+        // replaces it (design §5/§7).
         if (desktopUsesGenericV2(v2_manifest, cfg)) {
             try manifest_v2_splice.renderDesktopDepsDeclsV2(w);
         } else {
@@ -1155,8 +1149,8 @@ pub fn generateBuildZig(allocator: std.mem.Allocator, cfg: ProjectConfig, opts: 
 
     // Backend dep — always the standard backend (never a merged GUI+backend
     // package). manifest-v2 codegen (design §3/§5/§7): render the b.dependency
-    // literal + modules + artifacts from typed manifest data. Desktop is the sokol
-    // byte-anchor / generic-declarative golden; android/ios/wasm are golden cells —
+    // literal + modules + artifacts from typed manifest data. Desktop is the
+    // generic-declarative golden; android/ios/wasm are golden cells —
     // the backend-dep emitter also appends the generic core-diamond walk calls.
     try manifest_v2_splice.renderBackendDepSectionV2(allocator, manifest, cfg, w);
 
@@ -1324,11 +1318,11 @@ pub fn generateBuildZig(allocator: std.mem.Allocator, cfg: ProjectConfig, opts: 
         try emitPluginBuildSteps(allocator, w, "wasm", opts.plugin_build_steps);
 
         // Link bridge artifact for WASM (raw_backend GUIs) BEFORE the
-        // backend-specific link step. sokol-zig's `emLinkStep` snapshots
+        // backend-specific link step. An `emLinkStep` snapshots
         // `lib_main.getCompileDependencies(false)` to assemble the emcc
         // command line — libraries linked AFTER `emLinkStep` returned
         // don't always end up on the emcc cmdline reliably (observed
-        // missing `libsokol_imgui_bridge.a` despite `linkLibrary`
+        // missing imgui bridge archive despite `linkLibrary`
         // running before `make()`, labelle-assembler#141). Moving the
         // bridge link to BEFORE the backend's emLinkStep call ensures
         // the dep list is complete when emcc args are gathered.
@@ -1442,9 +1436,7 @@ pub fn generateBuildZig(allocator: std.mem.Allocator, cfg: ProjectConfig, opts: 
 
         // bgfx owns the NativeActivity `android_main` entry, so the
         // generated `main.zig` imports the `android_app` shell module under
-        // `backend_app` (registers init/tick callbacks, drives `run`). The
-        // sokol Android path has no such import — sokol's C runtime
-        // provides the entry. Keyed off the v2 manifest's `backend_app`
+        // `backend_app` (registers init/tick callbacks, drives `run`). Keyed off the v2 manifest's `backend_app`
         // extra-module declaration (assembler#461), not the backend enum.
         if (androidNeedsAppImport(manifest, cfg)) {
             try tpl.writeSection(build_zig_tmpl, "android_exe_app_import", w);
@@ -1545,7 +1537,7 @@ pub fn generateBuildZig(allocator: std.mem.Allocator, cfg: ProjectConfig, opts: 
 
             // Link backend artifact. manifest-v2 desktop codegen: linkLibrary from
             // manifest artifacts + the per-OS framework/system-lib wiring (design
-            // §3/§5/§7). null emits nothing (no artifact); sokol is the byte anchor.
+            // §3/§5/§7). null emits nothing (no artifact).
             try manifest_v2_splice.renderLinkSectionV2(allocator, manifest, cfg, w);
 
             // Bridge artifact (raw_backend GUIs) — declare + link
@@ -1591,8 +1583,7 @@ pub fn generateBuildZig(allocator: std.mem.Allocator, cfg: ProjectConfig, opts: 
         // wgpu-backed project's `zig build test` links against symbols in
         // `glfw` + the macOS Metal/Foundation/QuartzCore frameworks; the
         // exe-only link above left the test binary unresolved (review #469
-        // coderabbit). The enum/sokol byte-anchor path links only the exe, so
-        // this is generic-desktop-only. null emits nothing (no artifact/fw).
+        // coderabbit). Generic-desktop-only. null emits nothing (no artifact/fw).
         if (desktopUsesGenericV2(v2_manifest, cfg)) {
             try manifest_v2_splice.renderDesktopTestLinkGenericV2(v2_manifest.?, w);
         }
@@ -1618,8 +1609,7 @@ pub fn generateBuildZig(allocator: std.mem.Allocator, cfg: ProjectConfig, opts: 
 
         // manifest-v2 packaging seam (epic #453 item 3, PR 4): delegate this
         // platform's packaging to the shared packager off the typed
-        // `PlatformEntry.package` recipe. Desktop's `.binary` is a NO-OP, so this
-        // does not disturb the PR-3 desktop byte anchor; the apk/web recipes
+        // `PlatformEntry.package` recipe. Desktop's `.binary` is a NO-OP; the apk/web recipes
         // (Android/wasm, PRs 5/7) emit their packaging block here.
         if (v2_manifest) |m| {
             try manifest_v2_splice.renderPackageV2(m, cfg.platform, w);
@@ -1647,9 +1637,8 @@ pub fn generateBuildZig(allocator: std.mem.Allocator, cfg: ProjectConfig, opts: 
 
         // manifest-v2 GENERIC desktop (PR 8) emits the generic `unifyCoreDiamond`
         // walk (design §5) as a top-level helper AFTER the build fn + the footer's
-        // `overrideImport` def it calls — same footer→walk shape as android/ios.
-        // The sokol byte-anchor desktop cell unrolls the overrides instead, so this
-        // is generic-desktop-only (guarded by `desktopUsesGenericV2`).
+        // `overrideImport` def it calls — same footer→walk shape as android/ios
+        // (guarded by `desktopUsesGenericV2`).
         if (desktopUsesGenericV2(v2_manifest, cfg)) {
             try w.writeByte('\n');
             try manifest_v2_splice.emitCoreDiamondWalk(w);
@@ -2112,13 +2101,14 @@ test "generateBuildZig footer (codex #644 round 2): the C# run env + InstallDir 
         .stage_runtime_outputs = true,
         .steps = &.{.{ .name = "dotnet-publish-scripts", .command = &.{ "dotnet", "publish", "-o", "{cache}" } }},
     };
-    // Desktop exe path against the in-tree sokol v2 fixture (cwd = repo root
+    // Desktop exe path against the in-tree bgfx v2 fixture (cwd = repo root
     // under `zig build test`); is_tests_target = false so the run footer is
     // emitted. generateBuildZig emits only build.zig, so no engine template
-    // is needed (same shape as the helpers' `genSokolBuildZigV2`).
+    // is needed.
     const cfg = ProjectConfig{
         .name = "two-plugin-game",
-        .backend_package = .{ .name = "sokol", .repo = "local:backends/sokol" },
+        .backend = .bgfx,
+        .backend_package = .{ .name = "bgfx_v2", .repo = "local:backends/bgfx_v2" },
         .ecs = .mock,
     };
     const out = try generateBuildZig(allocator, cfg, .{
@@ -2140,7 +2130,7 @@ test "generateBuildZig footer (codex #644 round 2): the C# run env + InstallDir 
     try testing.expect(std.mem.indexOf(u8, out, "plugin_helper_build_step_0") != null);
 }
 
-test "generateBuildZig: a materials-only iOS/Android game defines `target` before material_build.zig consumes it (#733 review)" {
+test "generateBuildZig: a materials-only Android game defines `target` before material_build.zig consumes it (#733 review)" {
     // The cross-compile headers define only `ios_target`/`android_target`; the
     // bare `target` name exists solely via the guarded alias section. A game
     // with NO plugins/ECS/GUI/promoted scripts but a `materials/` directory
@@ -2150,7 +2140,6 @@ test "generateBuildZig: a materials-only iOS/Android game defines `target` befor
     const allocator = testing.allocator;
     const cases = [_]struct { platform: config.Platform, pkg: config.PluginDep, alias: []const u8 }{
         .{ .platform = .android, .pkg = .{ .name = "bgfx_v2", .repo = "local:backends/bgfx_v2" }, .alias = "    const target = android_target;\n" },
-        .{ .platform = .ios, .pkg = .{ .name = "sokol", .repo = "local:backends/sokol" }, .alias = "    const target = ios_target;\n" },
     };
     for (cases) |c| {
         // `.backend = .bgfx` + a package NOT literally named "bgfx" doubles as the
@@ -2158,7 +2147,7 @@ test "generateBuildZig: a materials-only iOS/Android game defines `target` befor
         // not run the materials backend gate (that is `material_pipeline.stage`).
         const cfg = ProjectConfig{
             .name = "materials-only",
-            .backend = if (c.platform == .android) .bgfx else .sokol,
+            .backend = .bgfx,
             .backend_package = c.pkg,
             .platform = c.platform,
             .ecs = .mock,

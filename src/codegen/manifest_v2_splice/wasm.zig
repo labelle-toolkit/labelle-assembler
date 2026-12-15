@@ -11,8 +11,7 @@
 //! `RootBuildDep`, review #459 finding 2). Like android/ios this is a GOLDEN cell
 //! (§7): the residual moved into the imported hook and the unrolled core-diamond
 //! overrides became the generic `unifyCoreDiamond` loop, so the text legitimately
-//! DIFFERS from the enum
-//! `header_wasm`/`backend_sokol_wasm`/`link_sokol_wasm`/`wasm_footer` path.
+//! DIFFERS from the deleted enum wasm path.
 
 const std = @import("std");
 const manifest_v2 = @import("../manifest_v2.zig");

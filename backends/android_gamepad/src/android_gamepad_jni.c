@@ -1,6 +1,6 @@
 // Android gamepad DETECTION glue (labelle-assembler#248).
 //
-// Bridges sokol's running ANativeActivity to Android's InputManager via JNI so
+// Bridges the backend's running ANativeActivity to Android's InputManager via JNI so
 // labelle-core's `gamepad_source/android.zig` can emit hotplug/identity events.
 // DETECTION / REMOVAL / IDENTITY only — button/axis state is #250.
 //

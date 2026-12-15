@@ -9,7 +9,7 @@
 //! ## Why a header-first parse (the critical correction, design §3/§6)
 //!
 //! A v2 struct that makes `manifest_version` *mandatory* cannot be used to
-//! route v1 manifests: the retained `backends/sokol/backend.manifest.zon` has
+//! route v1 manifests: a legacy `backend.manifest.zon` has
 //! NO `manifest_version` field, and `.ignore_unknown_fields = true` only skips
 //! *extra* fields — it does not supply a *missing required* one. A direct
 //! `fromSliceAlloc(BackendManifestV2, …)` on a v1 manifest therefore fails to
@@ -67,7 +67,7 @@ pub const BackendManifestV2 = struct {
     dir_name: []const u8,
     dep_name: []const u8,
     /// Canonical namespaced ID checked for collisions (RFC "Provider identity").
-    /// e.g. "labelle.sokol". Optional for back-compat (derived for built-ins).
+    /// e.g. "labelle.bgfx". Optional for back-compat (derived for built-ins).
     id: ?[]const u8 = null,
 
     /// Capabilities this provider advertises — CARRIED FORWARD FROM v1, not
@@ -118,7 +118,7 @@ pub const BackendManifestV2 = struct {
     ///
     /// This MUST point at a DEDICATED hook file (convention `backend.hook.zig`),
     /// NOT the provider's own `build.zig` — the latter carries top-level imports
-    /// (e.g. `@import("sokol")`) resolvable only in the provider's build context,
+    /// (e.g. `@import("zbgfx")`) resolvable only in the provider's build context,
     /// absent from the generated ROOT package the assembler imports the hook
     /// into. The dedicated hook file makes no package-local import assumptions;
     /// anything it needs from the provider package it takes through
@@ -179,7 +179,7 @@ pub const BackendManifestV2 = struct {
     };
 
     /// Per-OS lists so the `switch (target.result.os.tag)` blocks in
-    /// `.link_raylib`/`.link_sokol`/`.link_wgpu` become data.
+    /// `.link_raylib`/`.link_wgpu` become data.
     pub const OsLibs = struct {
         macos: []const []const u8 = &.{},
         linux: []const []const u8 = &.{},
@@ -213,7 +213,7 @@ pub const BackendManifestV2 = struct {
         binary,
         /// Android. Generates NO packaging step (labelle-cli#405): the
         /// labelle-android provider packages the APK. `.manifest` is still
-        /// ACCEPTED — released labelle-bgfx / labelle-sokol manifests carry
+        /// ACCEPTED — released labelle-bgfx manifests carry
         /// it, and rejecting it would break every pinned backend — but it is
         /// never read. It defaults to "" so a backend can drop it
         /// (`.package = .{ .apk = .{} }`).
@@ -318,18 +318,17 @@ pub const BackendManifestV2 = struct {
         /// the assembler (`lifecycle/render.zig`), not the manifest. Selecting a
         /// block is data; its Zig source is assembler-owned.
         ///
-        /// Two of the controls are PRIVILEGED — `preview = .sokol_readback` and
-        /// `android_register = .bgfx_shell` emit blocks that reference
-        /// backend-private symbols (sokol's GL/D3D11/Metal readback externs; the
-        /// bgfx NativeActivity-shell register). A backend outside the reserved
-        /// `labelle.*` namespace that declares either is rejected at manifest
+        /// One control is PRIVILEGED — `android_register = .bgfx_shell` emits a
+        /// block that references backend-private symbols (the bgfx
+        /// NativeActivity-shell register). A backend outside the reserved
+        /// `labelle.*` namespace that declares it is rejected at manifest
         /// validation (`assertLifecyclePrivilege`), preserving the third-party
         /// foot-gun protection from the original #501 design while letting the
-        /// built-in sokol/bgfx backends express their shape as DATA instead of a
+        /// built-in bgfx backend express its shape as DATA instead of a
         /// `cfg.backend` enum branch (#461). An unprivileged callback backend
         /// still gets `PREVIEW_HELPERS` + the input-dispatch stub in
         /// `module_vars`, empty preview holes, and no Android registers (the
-        /// enum-, imgui-, readback-, shell-free defaults below).
+        /// enum-, imgui-, shell-free defaults below).
         pub const Lifecycle = struct {
             /// Emit `var runner: Runner = undefined;` at module scope (the
             /// callback `init_code` assigns it; the per-frame `tick_code` reads
@@ -338,19 +337,11 @@ pub const BackendManifestV2 = struct {
             /// Emit the `{{cleanup_code}}` callback body (runner/plugin/GUI
             /// teardown) — callback backends have no `defer` scope to hang it on.
             cleanup_callback: bool = false,
-            /// Emit the `{{allocator_decl/expr/local_decl/cleanup}}` holes (a
-            /// module-scope allocator the split init/frame/cleanup callbacks
-            /// share).
-            allocator_holes: bool = false,
-            /// Emit the imgui `{{gui_event_extern}}`/`{{gui_event_forward}}`
-            /// holes (only meaningful with a configured imgui GUI plugin).
-            gui_events: bool = false,
             /// Use the imgui-conditional input-dispatch variant in
-            /// `{{module_vars}}` (sokol / bgfx-android) rather than the safe
+            /// `{{module_vars}}` (bgfx-android) rather than the safe
             /// no-op stub (wasm / unprivileged third-party). #461.
             imgui_dispatch: bool = false,
-            /// Which preview-readback block set the lifecycle wires.
-            /// `sokol_readback` is PRIVILEGED (`labelle.*` only). #461.
+            /// Which preview block set the lifecycle wires. #461.
             preview: Preview = .none,
             /// Which Android registration seam the lifecycle wires. `bgfx_shell`
             /// is PRIVILEGED (`labelle.*` only). #461.
@@ -358,9 +349,8 @@ pub const BackendManifestV2 = struct {
 
             /// Preview-readback wiring, mirrors `lifecycle/render.zig`'s
             /// `CallbackPreview`. `callback_basic` is the generic emscripten
-            /// INIT/HEARTBEAT pair (any first-party wasm callback); only
-            /// `sokol_readback` is privileged.
-            pub const Preview = enum { none, callback_basic, sokol_readback };
+            /// INIT/HEARTBEAT pair (any first-party wasm callback).
+            pub const Preview = enum { none, callback_basic };
             /// Android registration seam, mirrors `lifecycle/render.zig`'s
             /// `AndroidRegister`. `bgfx_shell` is privileged.
             pub const AndroidRegister = enum { none, bgfx_shell };
@@ -374,10 +364,9 @@ pub const BackendManifestV2 = struct {
         wasm: ?PlatformEntry = null,
     };
 
-    /// True if ANY platform's `.lifecycle` selects a PRIVILEGED block — the
-    /// sokol GL/D3D11/Metal readback (`preview = .sokol_readback`) or the bgfx
-    /// NativeActivity-shell register (`android_register = .bgfx_shell`). These
-    /// emit backend-private Zig, so only a reserved `labelle.*` provider may
+    /// True if ANY platform's `.lifecycle` selects a PRIVILEGED block — the bgfx
+    /// NativeActivity-shell register (`android_register = .bgfx_shell`). It
+    /// emits backend-private Zig, so only a reserved `labelle.*` provider may
     /// declare them (`backend_registry.assertLifecyclePrivilege`, #461).
     pub fn declaresPrivilegedLifecycle(self: BackendManifestV2) bool {
         for ([_]?PlatformEntry{
@@ -388,7 +377,7 @@ pub const BackendManifestV2 = struct {
         }) |maybe_p| {
             const p = maybe_p orelse continue;
             const lc = p.lifecycle orelse continue;
-            if (lc.preview == .sokol_readback or lc.android_register == .bgfx_shell) return true;
+            if (lc.android_register == .bgfx_shell) return true;
         }
         return false;
     }
@@ -551,9 +540,9 @@ const testing = std.testing;
 const synthetic_v2 =
     \\.{
     \\    .manifest_version = 2,
-    \\    .dir_name = "sokol",
-    \\    .dep_name = "labelle_sokol",
-    \\    .id = "labelle.sokol",
+    \\    .dir_name = "demo",
+    \\    .dep_name = "labelle_demo",
+    \\    .id = "labelle.demo",
     \\    .capabilities = .{ .screenshots, .raw_gui_adapter, .audio_ogg },
     \\    .modules = .{
     \\        .{ .name = "gfx", .source = "src/gfx.zig" },
@@ -573,9 +562,9 @@ const synthetic_v2 =
     \\        .desktop = .{
     \\            .entry = "templates/desktop.txt",
     \\            .loop_style = .callback,
-    \\            .lifecycle = .{ .runner_module_var = true, .cleanup_callback = true, .allocator_holes = true, .gui_events = true },
+    \\            .lifecycle = .{ .runner_module_var = true, .cleanup_callback = true, .imgui_dispatch = true },
     \\            .target = .native,
-    \\            .artifacts = .{ .{ .name = "sokol_clib" } },
+    \\            .artifacts = .{ .{ .name = "demo_clib" } },
     \\            .dep_options = .{
     \\                .{ .name = "gamepad_enabled", .value = .gamepad_enabled },
     \\                .{ .name = "gamepad_hidapi", .value = .gamepad_hidapi },
@@ -588,7 +577,7 @@ const synthetic_v2 =
     \\            .target = .resolved,
     \\            .pic = true,
     \\            .link_libc = true,
-    \\            .artifacts = .{ .{ .name = "sokol_clib", .pic = true } },
+    \\            .artifacts = .{ .{ .name = "demo_clib", .pic = true } },
     \\            .dep_options = .{ .{ .name = "dont_link_system_libs", .value = .true_literal } },
     \\            .package = .{ .apk = .{ .manifest = "AndroidManifest.xml.tmpl" } },
     \\        },
@@ -596,7 +585,7 @@ const synthetic_v2 =
     \\            .entry = "templates/wasm.txt",
     \\            .loop_style = .callback,
     \\            .target = .{ .triple = "wasm32-emscripten" },
-    \\            .artifacts = .{ .{ .name = "sokol_clib" } },
+    \\            .artifacts = .{ .{ .name = "demo_clib" } },
     \\            .root_build_deps = .{ .{ .name = "emsdk", .resolution = .builtin } },
     \\            .package = .{ .web = .{ .shell = null } },
     \\        },
@@ -606,16 +595,16 @@ const synthetic_v2 =
 ;
 
 /// An existing-style v1 manifest — NO `manifest_version` field, exactly the
-/// shape `backends/sokol/backend.manifest.zon` ships.
+/// shape a legacy `backend.manifest.zon` has.
 const legacy_v1 =
     \\.{
-    \\    .dir_name = "sokol",
-    \\    .dep_name = "labelle_sokol",
+    \\    .dir_name = "demo",
+    \\    .dep_name = "labelle_demo",
     \\    .loop_style = .callback,
     \\    .main_loop_template = "templates/desktop.txt",
     \\    .build_fragments = .{ .backend_dep = "build_fragments/backend_dep.txt", .link = "build_fragments/link.txt" },
     \\    .params = .{ .backend_dep = .{ "with_imgui" }, .link = .{} },
-    \\    .id = "labelle.sokol",
+    \\    .id = "labelle.demo",
     \\    .capabilities = .{ .screenshots, .wasm },
     \\}
 ;
@@ -634,9 +623,9 @@ test "BackendManifestV2: a synthetic v2 manifest parses with the right fields" {
     defer zon_owned.free(testing.allocator, m);
 
     try testing.expectEqual(@as(u8, 2), m.manifest_version);
-    try testing.expectEqualStrings("sokol", m.dir_name);
-    try testing.expectEqualStrings("labelle_sokol", m.dep_name);
-    try testing.expectEqualStrings("labelle.sokol", m.id.?);
+    try testing.expectEqualStrings("demo", m.dir_name);
+    try testing.expectEqualStrings("labelle_demo", m.dep_name);
+    try testing.expectEqualStrings("labelle.demo", m.id.?);
 
     // capabilities carried forward (v1 negotiation retained in v2)
     try testing.expectEqual(@as(usize, 3), m.capabilities.len);
@@ -664,7 +653,7 @@ test "BackendManifestV2: a synthetic v2 manifest parses with the right fields" {
     try testing.expectEqual(BackendManifestV2.Target.native, desktop.target);
     try testing.expectEqual(BackendManifestV2.PlatformEntry.LoopStyle.callback, desktop.loop_style);
     try testing.expectEqual(@as(usize, 1), desktop.artifacts.len);
-    try testing.expectEqualStrings("sokol_clib", desktop.artifacts[0].name);
+    try testing.expectEqualStrings("demo_clib", desktop.artifacts[0].name);
     try testing.expectEqual(@as(usize, 2), desktop.dep_options.len);
     try testing.expectEqual(BackendManifestV2.DepOption.ValueSource.gamepad_hidapi, desktop.dep_options[1].value);
     try testing.expect(desktop.package == .binary);
@@ -674,8 +663,7 @@ test "BackendManifestV2: a synthetic v2 manifest parses with the right fields" {
     const desktop_lifecycle = desktop.lifecycle.?;
     try testing.expect(desktop_lifecycle.runner_module_var);
     try testing.expect(desktop_lifecycle.cleanup_callback);
-    try testing.expect(desktop_lifecycle.allocator_holes);
-    try testing.expect(desktop_lifecycle.gui_events);
+    try testing.expect(desktop_lifecycle.imgui_dispatch);
 
     // android platform entry: resolved target, pic + link_libc, apk package
     const android = m.platforms.android.?;
@@ -739,12 +727,12 @@ test "parseManifest: a v2 manifest parses into BackendManifestV2" {
     defer zon_owned.free(testing.allocator, m);
 
     try testing.expectEqual(@as(u8, 2), m.manifest_version);
-    try testing.expectEqualStrings("labelle.sokol", m.id.?);
+    try testing.expectEqualStrings("labelle.demo", m.id.?);
     try testing.expect(m.platforms.desktop != null);
 }
 
 test "parseManifest: the .apk recipe is accepted with or without .manifest (labelle-cli#405)" {
-    // Released bgfx/sokol pins carry `.apk = .{ .manifest = ... }`; a backend
+    // Released bgfx pins carry `.apk = .{ .manifest = ... }`; a backend
     // that drops the (never-read) field must parse too. Neither form reaches
     // the generated build.zig — `packager.emitPackage(.apk)` emits nothing.
     const without = try std.mem.replaceOwned(

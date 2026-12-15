@@ -7,6 +7,7 @@ const builtin = @import("builtin");
 const config = @import("config.zig");
 pub const material_pipeline = @import("material_pipeline.zig");
 pub const version_floors = @import("version_floors.zig");
+pub const removed_backends = @import("removed_backends.zig");
 pub const component_collisions = @import("component_collisions.zig");
 const cache = @import("cache.zig");
 const backend_registry = @import("backend_registry.zig");
@@ -103,6 +104,7 @@ test {
     _ = @import("plugin_params.zig");
     _ = @import("android_moved_keys.zig");
     _ = @import("ios_moved_keys.zig");
+    _ = @import("removed_backends.zig");
     _ = @import("target_keys.zig");
     _ = @import("scripting_splice.zig");
     _ = @import("scripting_declare.zig");
@@ -461,7 +463,7 @@ pub fn generate(
 
     const cwd = std.Io.Dir.cwd();
 
-    // Target subfolder: .labelle/raylib_desktop/, .labelle/sokol_ios/, etc.
+    // Target subfolder: .labelle/raylib_desktop/, .labelle/bgfx_android/, etc.
     // Override is used for the `.labelle/tests/` target where the name
     // shouldn't reflect the backend (issue #83). Resolved HERE — ahead of the
     // validation gates rather than after them — because the grid-expansion
@@ -2719,10 +2721,10 @@ pub fn generate(
         // Manifest-driven run-loop splice (assembler#378): when the manifest
         // path is enabled (desktop + a backend that ships a manifest), resolve
         // the lifecycle style (callback vs loop) from the backend manifest and
-        // stash it where `generateMainZigFromTemplate` reads it — instead of the
-        // `cfg.backend == .sokol` enum branch inside that function. Scoped to this
-        // one call; cleared right after. Null override = enum path (bgfx-android,
-        // sokol-wasm, etc. unchanged).
+        // stash it where `generateMainZigFromTemplate` reads it — instead of a
+        // `cfg.backend` enum branch inside that function. Scoped to this
+        // one call; cleared right after. Null override = the wasm fall-through
+        // (Emscripten owns the main loop).
         //
         // manifest-v2 cutover (epic #453): a v2-detected backend reads the
         // PER-PLATFORM `.platforms[<platform>].loop_style` (bgfx-desktop is `.loop`,
@@ -2932,7 +2934,7 @@ fn testsTargetConfig(cfg_in: ProjectConfig) ProjectConfig {
     // for its GAME targets, but the tests target sees backend `.null` → `.auto`
     // → the staged backend dep gets `gamepad_enabled = true` and links SDL2 —
     // failing `zig build test` on any host without libsdl2 (bit FP's CI).
-    // Applies to every backend: raylib/sokol tests shouldn't link SDL either.
+    // Applies to every backend: raylib tests shouldn't link SDL either.
     cfg.gamepad = .none;
     return cfg;
 }
@@ -2953,9 +2955,9 @@ test "tests target must take the GAME's material toolchain, not its own (.null b
 }
 
 test "testsTargetConfig: never resolves gamepad .auto — tests must not link SDL (any backend)" {
-    // bgfx (defaults .none) AND raylib/sokol (default .auto) all pin to .none
+    // bgfx (defaults .none) AND raylib/sdl (default .auto) all pin to .none
     // for the tests target; an explicit project-level .auto is overridden too.
-    const backends = [_]config.Backend{ .bgfx, .raylib, .sokol };
+    const backends = [_]config.Backend{ .bgfx, .raylib, .sdl };
     for (backends) |b| {
         const implicit = testsTargetConfig(.{ .name = "g", .backend = b });
         try std.testing.expectEqual(config.GamepadSource.none, implicit.effectiveGamepad());

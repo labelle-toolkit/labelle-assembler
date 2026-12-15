@@ -72,10 +72,10 @@ fn indexOfOrFail(haystack: []const u8, needle: []const u8) !usize {
     };
 }
 
-/// The in-tree sokol backend fixture as an ABSOLUTE `local:` repo (staged
+/// The in-tree `acme_callback` backend fixture as an ABSOLUTE `local:` repo (staged
 /// games live in tmp dirs, so the repo-relative spelling can't resolve).
-fn sokolFixtureRepoAbs(allocator: std.mem.Allocator) ![]const u8 {
-    const abs = try std.Io.Dir.cwd().realPathFileAlloc(io, "backends/sokol", allocator);
+fn backendFixtureRepoAbs(allocator: std.mem.Allocator) ![]const u8 {
+    const abs = try std.Io.Dir.cwd().realPathFileAlloc(io, "backends/acme_callback", allocator);
     defer allocator.free(abs);
     return allocator.print("local:{s}", .{abs});
 }
@@ -211,8 +211,7 @@ const StagedRustProject = struct {
         _ = self;
         return .{
             .name = "rust-game",
-            .backend = .sokol,
-            .backend_package = .{ .name = "sokol", .repo = backend_repo },
+            .backend_package = .{ .name = "acme_callback", .repo = backend_repo },
             .ecs = .mock,
             .engine_version = "local:engine-fixture",
             .y_axis = .up,
@@ -237,12 +236,12 @@ pub const NATIVE_SPLICE_E2E = struct {
         var staged = try StagedRustProject.init(allocator, .{});
         defer staged.deinit(allocator);
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         try generate.generate(allocator, staged.config(backend_repo), staged.out_abs, staged.game_abs, .{ .is_tests_target = false });
 
         // ── Generated main: the family-SHARED touchpoints ──
-        const main_zig = try staged.tmp.dir.readFileAlloc(io, "out/sokol_desktop/main.zig", allocator, .limited(1 << 20));
+        const main_zig = try staged.tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/main.zig", allocator, .limited(1 << 20));
         defer allocator.free(main_zig);
         _ = try indexOfOrFail(main_zig, "const scripting = @import(\"scripting\");");
         _ = try indexOfOrFail(main_zig, "const scripting_enabled = true;");
@@ -257,7 +256,7 @@ pub const NATIVE_SPLICE_E2E = struct {
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "@embedFile(\"rust/") == null);
 
         // ── Generated build.zig: dep language + the language-build step ──
-        const build_zig = try staged.tmp.dir.readFileAlloc(io, "out/sokol_desktop/build.zig", allocator, .limited(1 << 20));
+        const build_zig = try staged.tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/build.zig", allocator, .limited(1 << 20));
         defer allocator.free(build_zig);
         _ = try indexOfOrFail(build_zig, "const plugin_scripting_dep = b.dependency(\"labelle_scripting\", .{ .target = target, .optimize = optimize, .language = .rust });");
         // The .language_builds step rides the #586 wiring verbatim.
@@ -280,7 +279,7 @@ pub const NATIVE_SPLICE_E2E = struct {
             "    }\n");
         // The {cache} work dir exists (a command's first write must not
         // hit a missing parent).
-        try staged.tmp.dir.access(io, "out/sokol_desktop/plugin-build/scripting", .{});
+        try staged.tmp.dir.access(io, "out/acme_callback_desktop/plugin-build/scripting", .{});
 
         // ── Game-source staging: placeholder replaced by the dir link ──
         const staged_mod = try staged.tmp.dir.readFileAlloc(io, "out/deps/labelle-scripting/native/src/game/mod.rs", allocator, .limited(4096));
@@ -297,7 +296,7 @@ pub const NATIVE_SPLICE_E2E = struct {
         // ── Declare phase skipped (native family embeds nothing) ──
         try std.testing.expectError(
             error.FileNotFound,
-            staged.tmp.dir.access(io, "out/sokol_desktop/scripting_components.zig", .{}),
+            staged.tmp.dir.access(io, "out/acme_callback_desktop/scripting_components.zig", .{}),
         );
 
         // ── The runnable proof (#586 splice-run): the EMITTED lines,
@@ -394,7 +393,7 @@ pub const NATIVE_SPLICE_E2E = struct {
         var staged = try StagedRustProject.init(allocator, .{});
         defer staged.deinit(allocator);
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         try generate.generate(allocator, staged.config(backend_repo), staged.out_abs, staged.game_abs, .{ .is_tests_target = false });
 
@@ -424,7 +423,7 @@ pub const NATIVE_SPLICE_E2E = struct {
 
         var game_root = try staged.tmp.dir.openDir(io, "game", .{});
         defer game_root.close(io);
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
 
         // A first generate places the live link; the checkout appears AFTER,
@@ -473,11 +472,11 @@ pub const NATIVE_SPLICE_E2E = struct {
         var staged = try StagedRustProject.init(allocator, .{ .manifest = manifest });
         defer staged.deinit(allocator);
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         try generate.generate(allocator, staged.config(backend_repo), staged.out_abs, staged.game_abs, .{ .is_tests_target = false });
 
-        const build_zig = try staged.tmp.dir.readFileAlloc(io, "out/sokol_desktop/build.zig", allocator, .limited(1 << 20));
+        const build_zig = try staged.tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/build.zig", allocator, .limited(1 << 20));
         defer allocator.free(build_zig);
 
         // .build's step is index 0, the language step index 1 — and the
@@ -502,11 +501,11 @@ pub const NATIVE_SPLICE_E2E = struct {
         defer game_root.close(io);
         try writeFileIn(game_root, "scripts/01_move.zig", "pub fn tick() void {}\n");
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         try generate.generate(allocator, staged.config(backend_repo), staged.out_abs, staged.game_abs, .{ .is_tests_target = false });
 
-        const main_zig = try staged.tmp.dir.readFileAlloc(io, "out/sokol_desktop/main.zig", allocator, .limited(1 << 20));
+        const main_zig = try staged.tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/main.zig", allocator, .limited(1 << 20));
         defer allocator.free(main_zig);
         _ = try indexOfOrFail(main_zig, "const scripting_enabled = true;");
         _ = try indexOfOrFail(main_zig, "scripting.Controller.tick(&g, scaled_dt);");
@@ -526,7 +525,7 @@ pub const NATIVE_SPLICE_E2E = struct {
         defer game_root.close(io);
         try writeFileIn(game_root, "rust/.gitkeep", "");
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         try std.testing.expectError(
             error.NativeScriptDirEmpty,
@@ -552,7 +551,7 @@ pub const NATIVE_SPLICE_E2E = struct {
         try writeFileIn(game_root, "rust/player.rs", "pub struct Player;\n");
         try writeFileIn(game_root, "rust/ai/brain.rs", "pub fn think() {}\n");
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         try generate.generate(allocator, staged.config(backend_repo), staged.out_abs, staged.game_abs, .{ .is_tests_target = false });
 
@@ -582,7 +581,7 @@ pub const NATIVE_SPLICE_E2E = struct {
         var staged = try StagedRustProject.init(allocator, .{ .manifest = manifest });
         defer staged.deinit(allocator);
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         try std.testing.expectError(
             error.PluginBuildUnsupportedPlatform,
@@ -612,16 +611,16 @@ pub const NATIVE_SPLICE_E2E = struct {
         var staged = try StagedRustProject.init(allocator, .{ .manifest = manifest, .with_rust_dir = false });
         defer staged.deinit(allocator);
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         try generate.generate(allocator, staged.configWithLanguage(backend_repo, null), staged.out_abs, staged.game_abs, .{ .is_tests_target = false });
 
-        const build_zig = try staged.tmp.dir.readFileAlloc(io, "out/sokol_desktop/build.zig", allocator, .limited(1 << 20));
+        const build_zig = try staged.tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/build.zig", allocator, .limited(1 << 20));
         defer allocator.free(build_zig);
         try std.testing.expect(std.mem.indexOf(u8, build_zig, "plugin_scripting_build") == null);
         try std.testing.expect(std.mem.indexOf(u8, build_zig, ".language") == null);
 
-        const main_zig = try staged.tmp.dir.readFileAlloc(io, "out/sokol_desktop/main.zig", allocator, .limited(1 << 20));
+        const main_zig = try staged.tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/main.zig", allocator, .limited(1 << 20));
         defer allocator.free(main_zig);
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "scripting_enabled") == null);
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "Controller.tick") == null);
@@ -638,18 +637,18 @@ pub const NATIVE_SPLICE_E2E = struct {
         defer game_root.close(io);
         try writeFileIn(game_root, "lua/player.lua", "-- lua script\n");
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         try generate.generate(allocator, staged.configWithLanguage(backend_repo, "lua"), staged.out_abs, staged.game_abs, .{ .is_tests_target = false });
 
-        const build_zig = try staged.tmp.dir.readFileAlloc(io, "out/sokol_desktop/build.zig", allocator, .limited(1 << 20));
+        const build_zig = try staged.tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/build.zig", allocator, .limited(1 << 20));
         defer allocator.free(build_zig);
         // The rust entry is IGNORED for a lua project — no step wiring…
         try std.testing.expect(std.mem.indexOf(u8, build_zig, "plugin_scripting_build") == null);
         // …while the embed splice works exactly as before (#593).
         _ = try indexOfOrFail(build_zig, "const plugin_scripting_dep = b.dependency(\"labelle_scripting\", .{ .target = target, .optimize = optimize, .language = .lua });");
 
-        const main_zig = try staged.tmp.dir.readFileAlloc(io, "out/sokol_desktop/main.zig", allocator, .limited(1 << 20));
+        const main_zig = try staged.tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/main.zig", allocator, .limited(1 << 20));
         defer allocator.free(main_zig);
         _ = try indexOfOrFail(main_zig, "scripting.registerScript(\"player\", @embedFile(\"lua/player.lua\"));");
         // The lua project's staged plugin keeps its placeholder — native

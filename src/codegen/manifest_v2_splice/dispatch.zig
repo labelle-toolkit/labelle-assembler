@@ -16,8 +16,8 @@ const ProjectConfig = common.ProjectConfig;
 
 /// Renders the backend-dep section from typed v2 manifest data (the sole
 /// backend-dep codegen path since the enum/v1 branch was removed in #461).
-/// Dispatches on the target platform: DESKTOP (sokol byte anchor / generic
-/// declarative), ANDROID, IOS, WASM golden cells.
+/// Dispatches on the target platform: DESKTOP (generic declarative), ANDROID,
+/// IOS, WASM golden cells.
 pub fn renderBackendDepSectionV2(
     allocator: std.mem.Allocator,
     m: BackendManifestV2,
@@ -25,13 +25,9 @@ pub fn renderBackendDepSectionV2(
     w: anytype,
 ) !void {
     switch (cfg.platform) {
-        // Desktop has TWO shapes: the sokol byte anchor (unrolled sokol residual,
-        // §7) vs the fully-declarative generic path (loop-form walk, golden cells
-        // like null/wgpu, PR 8). See `isDesktopByteAnchor`.
-        .desktop => if (common.isDesktopByteAnchor(m))
-            try desktop.renderDesktopBackendDepV2(allocator, m, cfg, w)
-        else
-            try desktop.renderDesktopBackendDepGenericV2(allocator, m, cfg, w),
+        // The fully-declarative generic path (loop-form walk, golden cells like
+        // null/wgpu, PR 8).
+        .desktop => try desktop.renderDesktopBackendDepGenericV2(allocator, m, cfg, w),
         .android => try android.renderAndroidBackendDepV2(allocator, m, cfg, w),
         .ios => try ios.renderIosBackendDepV2(allocator, m, cfg, w),
         .wasm => try wasm.renderWasmBackendDepV2(allocator, m, cfg, w),
@@ -40,7 +36,7 @@ pub fn renderBackendDepSectionV2(
 
 /// Renders the link section from typed v2 manifest data (the sole link codegen
 /// path since the enum/v1 branch was removed in #461). Dispatches on the target
-/// platform: DESKTOP (byte anchor), ANDROID, IOS, WASM golden cells.
+/// platform: DESKTOP, ANDROID, IOS, WASM golden cells.
 pub fn renderLinkSectionV2(
     allocator: std.mem.Allocator,
     m: BackendManifestV2,
@@ -48,12 +44,9 @@ pub fn renderLinkSectionV2(
     w: anytype,
 ) !void {
     switch (cfg.platform) {
-        // Desktop: the sokol byte anchor (unrolled residual) vs the generic
-        // declarative link (manifest-driven artifact + per-OS framework/syslib).
-        .desktop => if (common.isDesktopByteAnchor(m))
-            try desktop.renderDesktopLinkV2(m, w)
-        else
-            try desktop.renderDesktopLinkGenericV2(m, w),
+        // Desktop: the generic declarative link (manifest-driven artifact +
+        // per-OS framework/syslib).
+        .desktop => try desktop.renderDesktopLinkGenericV2(m, w),
         .android => try android.renderAndroidLinkV2(m, cfg, w),
         .ios => try ios.renderIosLinkV2(m, w),
         .wasm => try wasm.renderWasmLinkV2(m, cfg, w),

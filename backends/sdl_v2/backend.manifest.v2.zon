@@ -6,8 +6,7 @@
     //
     // sdl is a DESKTOP-ONLY backend (no wasm/android/ios templates — see the v1
     // manifest's narrow capability set). It exercises the v2 codegen's
-    // FULLY-DECLARATIVE desktop path (design §7 golden cell, NOT the sokol byte
-    // anchor), and is HOOKLESS:
+    // FULLY-DECLARATIVE desktop path (design §7 golden cell), and is HOOKLESS:
     //   - NO `build_hook` — the generated build.zig imports no
     //     `backend_build_hook.zig` and calls no `resolve_target`/`post_wire`.
     //   - NO artifacts and NO system_libs on the CONSUMER side. This mirrors the

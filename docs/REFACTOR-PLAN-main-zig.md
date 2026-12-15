@@ -1,5 +1,9 @@
 # Refactor plan: split `src/main_zig.zig`
 
+> **Note (labelle-assembler#914):** the sokol backend (and its preview
+> readback variants) has since been removed; sokol references below are
+> historical.
+
 **Status:** RFC. One PoC submodule (`src/codegen/scan.zig`) is extracted in this
 PR. The rest of the cuts below are proposals, not commitments — the point of
 landing this draft is to vet the approach before touching the orchestrator any

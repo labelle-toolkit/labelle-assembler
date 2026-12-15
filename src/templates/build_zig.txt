@@ -255,7 +255,7 @@ fn unifyGfxSubpackageCore(gfx_mod: *std.Build.Module, core_mod: *std.Build.Modul
                 .{ .name = "backend_app", .module = backend_app },
 
 .android_link_gui_bridge
-    // Same -fPIC requirement as sokol_clib — see labelle-assembler#147.
+    // -fPIC: the Android shared library links it — see labelle-assembler#147.
     gui_bridge_artifact.root_module.pic = true;
     lib.root_module.linkLibrary(gui_bridge_artifact);
 

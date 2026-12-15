@@ -70,10 +70,10 @@ fn indexOfOrFail(haystack: []const u8, needle: []const u8) !usize {
     };
 }
 
-/// The in-tree sokol backend fixture as an ABSOLUTE `local:` repo (staged
+/// The in-tree `acme_callback` backend fixture as an ABSOLUTE `local:` repo (staged
 /// games live in tmp dirs, so the repo-relative spelling can't resolve).
-fn sokolFixtureRepoAbs(allocator: std.mem.Allocator) ![]const u8 {
-    const abs = try std.Io.Dir.cwd().realPathFileAlloc(io, "backends/sokol", allocator);
+fn backendFixtureRepoAbs(allocator: std.mem.Allocator) ![]const u8 {
+    const abs = try std.Io.Dir.cwd().realPathFileAlloc(io, "backends/acme_callback", allocator);
     defer allocator.free(abs);
     return allocator.print("local:{s}", .{abs});
 }
@@ -135,8 +135,7 @@ const StagedQuokkaProject = struct {
         _ = self;
         return .{
             .name = "quokka-game",
-            .backend = .sokol,
-            .backend_package = .{ .name = "sokol", .repo = backend_repo },
+            .backend_package = .{ .name = "acme_callback", .repo = backend_repo },
             .ecs = .mock,
             .engine_version = "local:engine-fixture",
             .y_axis = .up,
@@ -156,12 +155,12 @@ pub const QUOKKA_LITMUS_GENERATE = struct {
         var staged = try StagedQuokkaProject.init(allocator);
         defer staged.deinit(allocator);
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         try generate.generate(allocator, staged.config(backend_repo), staged.out_abs, staged.game_abs, .{ .is_tests_target = false });
 
         // ── Generated main: the embed registration + family-shared touchpoints ──
-        const main_zig = try staged.tmp.dir.readFileAlloc(io, "out/sokol_desktop/main.zig", allocator, .limited(1 << 20));
+        const main_zig = try staged.tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/main.zig", allocator, .limited(1 << 20));
         defer allocator.free(main_zig);
         // The quokka source is embedded and registered — driven by the
         // row's `.kind = .embedded` + `.extensions = .{".qk"}`.
@@ -173,12 +172,12 @@ pub const QUOKKA_LITMUS_GENERATE = struct {
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "registerScript(\"01_move\"") == null);
 
         // The embedded source is staged where @embedFile resolves it.
-        try staged.tmp.dir.access(io, "out/sokol_desktop/scripts/behavior.qk", .{});
+        try staged.tmp.dir.access(io, "out/acme_callback_desktop/scripts/behavior.qk", .{});
 
         // ── Generated build: the plugin dep selects the quokka sub-module ──
         // `.language = .quokka` — the enum-literal arg, from the identifier
         // the row admitted, with NO assembler enum/switch naming quokka.
-        const build_zig = try staged.tmp.dir.readFileAlloc(io, "out/sokol_desktop/build.zig", allocator, .limited(1 << 20));
+        const build_zig = try staged.tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/build.zig", allocator, .limited(1 << 20));
         defer allocator.free(build_zig);
         _ = try indexOfOrFail(build_zig, ".language = .quokka");
 
@@ -186,7 +185,7 @@ pub const QUOKKA_LITMUS_GENERATE = struct {
         // silently, exactly like a runner-less embedded language).
         try std.testing.expectError(
             error.FileNotFound,
-            staged.tmp.dir.access(io, "out/sokol_desktop/scripting_components.zig", .{}),
+            staged.tmp.dir.access(io, "out/acme_callback_desktop/scripting_components.zig", .{}),
         );
     }
 
@@ -202,7 +201,7 @@ pub const QUOKKA_LITMUS_GENERATE = struct {
         defer game_root.close(io);
         try writeFileIn(game_root, "scripts/intruder.rb", "class Intruder; end\n");
 
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
         try std.testing.expectError(
             error.ScriptLanguageMismatch,
@@ -255,15 +254,14 @@ fn stageLuaProject(allocator: std.mem.Allocator, out_root: []const u8, with_row:
 pub const LUA_ROW_BACKCOMPAT = struct {
     test "byte-identity: a lua project generates the SAME main.zig + build.zig whether it rides the frozen fallback or an equivalent `.languages` row (#619 migration safety)" {
         const allocator = std.testing.allocator;
-        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        const backend_repo = try backendFixtureRepoAbs(allocator);
         defer allocator.free(backend_repo);
 
         const luaConfig = struct {
             fn make(backend: []const u8) generate.ProjectConfig {
                 return .{
                     .name = "lua-game",
-                    .backend = .sokol,
-                    .backend_package = .{ .name = "sokol", .repo = backend },
+                    .backend_package = .{ .name = "acme_callback", .repo = backend },
                     .ecs = .mock,
                     .engine_version = "local:engine-fixture",
                     .y_axis = .up,
@@ -282,9 +280,9 @@ pub const LUA_ROW_BACKCOMPAT = struct {
             frozen.tmp.cleanup();
         }
         try generate.generate(allocator, luaConfig.make(backend_repo), frozen.out_abs, frozen.game_abs, .{ .is_tests_target = false });
-        const frozen_main = try frozen.tmp.dir.readFileAlloc(io, "out/sokol_desktop/main.zig", allocator, .limited(1 << 20));
+        const frozen_main = try frozen.tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/main.zig", allocator, .limited(1 << 20));
         defer allocator.free(frozen_main);
-        const frozen_build = try frozen.tmp.dir.readFileAlloc(io, "out/sokol_desktop/build.zig", allocator, .limited(1 << 20));
+        const frozen_build = try frozen.tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/build.zig", allocator, .limited(1 << 20));
         defer allocator.free(frozen_build);
 
         // Row-driven generate (equivalent `.languages` row).
@@ -295,9 +293,9 @@ pub const LUA_ROW_BACKCOMPAT = struct {
             rowed.tmp.cleanup();
         }
         try generate.generate(allocator, luaConfig.make(backend_repo), rowed.out_abs, rowed.game_abs, .{ .is_tests_target = false });
-        const rowed_main = try rowed.tmp.dir.readFileAlloc(io, "out/sokol_desktop/main.zig", allocator, .limited(1 << 20));
+        const rowed_main = try rowed.tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/main.zig", allocator, .limited(1 << 20));
         defer allocator.free(rowed_main);
-        const rowed_build = try rowed.tmp.dir.readFileAlloc(io, "out/sokol_desktop/build.zig", allocator, .limited(1 << 20));
+        const rowed_build = try rowed.tmp.dir.readFileAlloc(io, "out/acme_callback_desktop/build.zig", allocator, .limited(1 << 20));
         defer allocator.free(rowed_build);
 
         // The row path must be byte-identical to the frozen fallback:
