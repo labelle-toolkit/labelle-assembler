@@ -35,8 +35,19 @@ pub const R2_BASE_URL = "https://releases.labelle.games/cli";
 /// the same file (#792, `disk.purgePreTagBranchSlot`).
 const MARKER_FILE = disk.REF_MARKER_FILE;
 
+/// What to do when the cache slot already holds a complete fetch of the ref.
+pub const SlotPolicy = enum {
+    /// Keep it, drop our download. Implicit fetches (a cache miss during a
+    /// build) and concurrent racers: the first complete slot wins.
+    keep_complete,
+    /// Replace it with our download. An explicit `install <pkg> <version>`
+    /// must refresh a moving ref (`main`, a branch) and repair a damaged
+    /// slot, as the pre-#903 `deleteTree` + extract did.
+    replace,
+};
+
 /// Fetch a framework package from its source archive at a given version.
-pub fn fetchFrameworkPackage(allocator: std.mem.Allocator, package: []const u8, version: []const u8) !void {
+pub fn fetchFrameworkPackage(allocator: std.mem.Allocator, package: []const u8, version: []const u8, policy: SlotPolicy) !void {
     var repo: ?[]const u8 = null;
     for (FRAMEWORK_REPOS) |fw| {
         if (std.mem.eql(u8, fw.name, package)) {
@@ -62,7 +73,7 @@ pub fn fetchFrameworkPackage(allocator: std.mem.Allocator, package: []const u8, 
     const ref = try config.versionToGitRef(allocator, version);
     defer allocator.free(ref);
 
-    try archiveFetch(allocator, repo.?, ref, target);
+    try archiveFetchPolicy(allocator, repo.?, ref, target, policy);
 }
 
 /// Fetch a plugin from its source archive at a given version.
@@ -309,6 +320,10 @@ pub fn fetchAssemblerPackages(allocator: std.mem.Allocator, assembler_version: [
 /// `.url`); it is normalized either way. The slot's `.labelle-ref` marker
 /// records `ref` (see `extractIntoSlot` for how the slot is published).
 fn archiveFetch(allocator: std.mem.Allocator, repo: []const u8, ref: []const u8, target: []const u8) !void {
+    return archiveFetchPolicy(allocator, repo, ref, target, .keep_complete);
+}
+
+fn archiveFetchPolicy(allocator: std.mem.Allocator, repo: []const u8, ref: []const u8, target: []const u8, policy: SlotPolicy) !void {
     const hostpath = try repoHostPath(allocator, repo);
     defer allocator.free(hostpath);
 
@@ -326,7 +341,7 @@ fn archiveFetch(allocator: std.mem.Allocator, repo: []const u8, ref: []const u8,
     defer std.Io.Dir.cwd().deleteFile(io, archive) catch {};
 
     try downloadFile(allocator, url, archive);
-    try extractIntoSlot(allocator, archive, ref, target);
+    try extractIntoSlotWith(allocator, archive, ref, target, extractTarGz, policy);
 }
 
 /// Extract `archive` into the cache slot `target` so the slot only ever
@@ -341,7 +356,7 @@ fn archiveFetch(allocator: std.mem.Allocator, repo: []const u8, ref: []const u8,
 /// `publishSlot` for how an existing slot is handled. The staging dir is
 /// gone on every return: renamed into place, or deleted.
 fn extractIntoSlot(allocator: std.mem.Allocator, archive: []const u8, ref: []const u8, target: []const u8) !void {
-    return extractIntoSlotWith(allocator, archive, ref, target, extractTarGz);
+    return extractIntoSlotWith(allocator, archive, ref, target, extractTarGz, .keep_complete);
 }
 
 /// `extractIntoSlot` with the extractor as a seam, so tests can fail an
@@ -352,6 +367,7 @@ fn extractIntoSlotWith(
     ref: []const u8,
     target: []const u8,
     comptime extract: fn (std.mem.Allocator, []const u8, []const u8) anyerror!void,
+    policy: SlotPolicy,
 ) !void {
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
@@ -365,7 +381,7 @@ fn extractIntoSlotWith(
 
     try extract(allocator, archive, staging);
     disk.writeSlotRef(allocator, staging, ref);
-    try publishSlot(allocator, staging, target, ref);
+    try publishSlot(allocator, staging, target, ref, policy);
 }
 
 /// Whether `path` is a real directory holding a complete fetch of `ref`.
@@ -387,16 +403,19 @@ fn slotComplete(allocator: std.mem.Allocator, path: []const u8, ref: []const u8)
 ///      renaming it aside first, never deleting in place, then retry. Should
 ///      what we moved aside turn out to be a concurrent winner's complete
 ///      slot, it is put back.
+///   With `.replace` steps 2 and the put-back are skipped: even a complete
+///   slot is renamed aside and ours published.
 ///   4. It failed and `target` is absent (another process moved a stale
 ///      slot aside meanwhile) → retry the publish.
 ///   5. Still failing after a few rounds → the error.
-fn publishSlot(allocator: std.mem.Allocator, staging: []const u8, target: []const u8, ref: []const u8) !void {
+fn publishSlot(allocator: std.mem.Allocator, staging: []const u8, target: []const u8, ref: []const u8, policy: SlotPolicy) !void {
+    const keep = policy == .keep_complete;
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
     var attempts: usize = 0;
     while (true) : (attempts += 1) {
         cwd.rename(staging, cwd, target, io) catch |err| {
-            if (slotComplete(allocator, target, ref)) return;
+            if (keep and slotComplete(allocator, target, ref)) return;
             if (attempts >= 8) return err;
             // A concurrent publisher moved a stale slot aside between our
             // rename and this check: the path is free now, so retry the
@@ -409,7 +428,7 @@ fn publishSlot(allocator: std.mem.Allocator, staging: []const u8, target: []cons
             defer allocator.free(aside);
             // Someone else moved or replaced it first: look again.
             cwd.rename(target, cwd, aside, io) catch continue;
-            if (slotComplete(allocator, aside, ref)) {
+            if (keep and slotComplete(allocator, aside, ref)) {
                 // A winner published between our check and the move. If the
                 // put-back fails a third process has published; either way
                 // the next round finds a complete slot.
@@ -718,6 +737,12 @@ test "extractIntoSlot: keeps a complete slot, replaces a stale one (#903)" {
     try extractIntoSlot(alloc, archive, "v1.0.0", target);
     _ = try tmp.dir.statFile(io, "cache/1.0.0/winner.txt", .{});
     try std.testing.expectEqual(@as(usize, 0), try countOthers(parent, "1.0.0"));
+
+    // `.replace` (explicit `install`): even a complete slot is refreshed.
+    try extractIntoSlotWith(alloc, archive, "v1.0.0", target, extractTarGz, .replace);
+    try std.testing.expect(slotComplete(alloc, target, "v1.0.0"));
+    try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(io, "cache/1.0.0/winner.txt", .{}));
+    try std.testing.expectEqual(@as(usize, 0), try countOthers(parent, "1.0.0"));
 }
 
 test "extractIntoSlot: a failed extraction leaves no staging and the slot untouched (#903)" {
@@ -743,14 +768,14 @@ test "extractIntoSlot: a failed extraction leaves no staging and the slot untouc
     defer alloc.free(target);
 
     // No slot yet: none appears, and no staging dir is left.
-    try std.testing.expectError(error.FetchFailed, extractIntoSlotWith(alloc, "unused", "v1.0.0", target, Failing.extract));
+    try std.testing.expectError(error.FetchFailed, extractIntoSlotWith(alloc, "unused", "v1.0.0", target, Failing.extract, .keep_complete));
     try std.testing.expect(!pathExists(target));
     try std.testing.expectEqual(@as(usize, 0), try countOthers(parent, "1.0.0"));
 
     // An existing slot survives a failed re-fetch untouched.
     try tmp.dir.createDirPath(io, "cache/1.0.0");
     try tmp.dir.writeFile(io, .{ .sub_path = "cache/1.0.0/keep.txt", .data = "keep" });
-    try std.testing.expectError(error.FetchFailed, extractIntoSlotWith(alloc, "unused", "v1.0.0", target, Failing.extract));
+    try std.testing.expectError(error.FetchFailed, extractIntoSlotWith(alloc, "unused", "v1.0.0", target, Failing.extract, .keep_complete));
     _ = try tmp.dir.statFile(io, "cache/1.0.0/keep.txt", .{});
     try std.testing.expectEqual(@as(usize, 0), try countOthers(parent, "1.0.0"));
 }
