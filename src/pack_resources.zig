@@ -480,10 +480,17 @@ fn checkSourceFile(allocator: std.mem.Allocator, pack_src_dir: []const u8, rel: 
     const io = config.globalIo();
     const path = try std.fs.path.join(allocator, &.{ pack_src_dir, rel });
     defer allocator.free(path);
-    std.Io.Dir.cwd().access(io, path, .{}) catch |err| {
+    // `stat`, not `access`: a declared path that names a directory (or any
+    // other non-regular file) must fail the preflight too, not slip through
+    // to a copy that has no file to ship.
+    const st = std.Io.Dir.cwd().statFile(io, path, .{}) catch |err| {
         const why: ?anyerror = err;
         return why;
     };
+    if (st.kind != .file) {
+        const why: ?anyerror = error.NotAFile;
+        return why;
+    }
     return null;
 }
 
@@ -493,6 +500,7 @@ fn checkSourceFile(allocator: std.mem.Allocator, pack_src_dir: []const u8, rel: 
 fn sourceErrorReason(buf: []u8, err: anyerror) []const u8 {
     return switch (err) {
         error.FileNotFound => "not found",
+        error.NotAFile => "not a regular file",
         error.StreamTooLong => std.fmt.comptimePrint("over the {d} MiB read cap", .{source_atlas_max_bytes / (1024 * 1024)}),
         else => std.fmt.bufPrint(buf, "unreadable ({s})", .{@errorName(err)}) catch "unreadable",
     };
@@ -503,6 +511,7 @@ test "sourceErrorReason: tells not found and over the read cap apart (#885)" {
     try testing.expectEqualStrings("not found", sourceErrorReason(&buf, error.FileNotFound));
     try testing.expectEqualStrings("over the 16 MiB read cap", sourceErrorReason(&buf, error.StreamTooLong));
     try testing.expectEqualStrings("unreadable (AccessDenied)", sourceErrorReason(&buf, error.AccessDenied));
+    try testing.expectEqualStrings("not a regular file", sourceErrorReason(&buf, error.NotAFile));
 }
 
 /// The pack's OWN bare frame names, read from the SOURCE of each atlas JSON it
@@ -1948,6 +1957,40 @@ test "pack .resources: a font missing at the source fails generate instead of sh
 
 test "pack .resources: an image missing at the source with no earlier copy fails generate, not the runtime load (#886)" {
     try expectMissingOwnResource(.{ .name = "cursor", .image = "extra/cursor.png" }, null);
+}
+
+test "pack .resources: a declared image, sound or font that names a directory fails generate (#886)" {
+    const allocator = testing.allocator;
+    const tio = testing.io;
+    const cases = [_]struct { res: ResourceDef, rel: []const u8 }{
+        .{ .res = .{ .name = "cursor", .image = "assets/cursor.png" }, .rel = "assets/cursor.png" },
+        .{ .res = .{ .name = "click", .sound = "assets/click.wav" }, .rel = "assets/click.wav" },
+        .{ .res = .{ .name = "body", .font = "assets/body.ttf" }, .rel = "assets/body.ttf" },
+    };
+    for (cases) |case| {
+        const res = case.res;
+        const rel = case.rel;
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        const dir_path = try std.fs.path.join(allocator, &.{ "src/ui", rel });
+        defer allocator.free(dir_path);
+        try tmp.dir.createDirPath(tio, dir_path);
+        try tmp.dir.createDirPath(tio, "target");
+        const src_path = try tmp.dir.realPathFileAlloc(tio, "src/ui", allocator);
+        defer allocator.free(src_path);
+        const target_path = try tmp.dir.realPathFileAlloc(tio, "target", allocator);
+        defer allocator.free(target_path);
+        const resources = [_]ResourceDef{res};
+        const manifest = plugin_manifest.PackManifest{
+            .name = "ui",
+            .manifest_version = 1,
+            .convention_dirs = .copy_and_scan,
+            .resources = &resources,
+            .allocator = allocator,
+        };
+        const entry = PackEntry{ .plugin = .{ .name = "ui" }, .manifest = manifest };
+        try testing.expectError(error.MissingPackResource, processOnePack(allocator, entry, &.{}, src_path, target_path));
+    }
 }
 
 test "pack .resources: present image, sound and font at the source copy through (#886)" {
