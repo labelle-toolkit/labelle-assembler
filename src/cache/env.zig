@@ -98,3 +98,83 @@ pub fn getTempPath(allocator: std.mem.Allocator, prefix: []const u8, suffix: []c
 
     return try allocator.print("{s}" ++ std.fs.path.sep_str ++ "{s}-{s}", .{ tmp_base, prefix, suffix });
 }
+
+/// Create a fresh, empty temp file unique to this call and return its path:
+/// `<tmp>/<prefix>-<suffix>-<16 random hex>`. The file is created with
+/// `exclusive`, so the name is reserved before anyone writes to it; a name
+/// clash (vanishingly rare with 64 random bits) just draws a new suffix.
+///
+/// Use this, not `getTempPath`, for anything a parallel run could also be
+/// writing: two `install`s of the same version used to share
+/// `/tmp/labelle-archive-<version>` and delete each other's download (#894).
+/// The caller owns the file and must delete it.
+pub fn createUniqueTempFile(allocator: std.mem.Allocator, prefix: []const u8, suffix: []const u8) ![]const u8 {
+    const io = config.globalIo();
+    const base = try getTempPath(allocator, prefix, suffix);
+    defer allocator.free(base);
+
+    var attempts: usize = 0;
+    while (true) : (attempts += 1) {
+        var rnd: [8]u8 = undefined;
+        io.random(&rnd);
+        const path = try allocator.print("{s}-{x}", .{ base, &rnd });
+        const file = std.Io.Dir.cwd().createFile(io, path, .{ .exclusive = true }) catch |err| {
+            allocator.free(path);
+            if (err == error.PathAlreadyExists and attempts < 16) continue;
+            return err;
+        };
+        file.close(io);
+        return path;
+    }
+}
+
+test "createUniqueTempFile: two calls get distinct, existing paths (#894)" {
+    const allocator = std.testing.allocator;
+    const io = config.globalIo();
+
+    const a = try createUniqueTempFile(allocator, "labelle-archive", "v5-2-0");
+    defer allocator.free(a);
+    defer std.Io.Dir.cwd().deleteFile(io, a) catch {};
+    const b = try createUniqueTempFile(allocator, "labelle-archive", "v5-2-0");
+    defer allocator.free(b);
+    defer std.Io.Dir.cwd().deleteFile(io, b) catch {};
+
+    try std.testing.expect(!std.mem.eql(u8, a, b));
+    const base = try getTempPath(allocator, "labelle-archive", "v5-2-0");
+    defer allocator.free(base);
+    try std.testing.expect(std.mem.startsWith(u8, a, base));
+    try std.testing.expect(std.mem.startsWith(u8, b, base));
+
+    // Both reserved on disk, so neither caller can be handed the other's name.
+    (try std.Io.Dir.cwd().openFile(io, a, .{})).close(io);
+    (try std.Io.Dir.cwd().openFile(io, b, .{})).close(io);
+}
+
+test "createUniqueTempFile: concurrent callers never share a path (#894)" {
+    const allocator = std.testing.allocator;
+    const io = config.globalIo();
+    const n = 8;
+
+    const Worker = struct {
+        fn run(out: *?[]const u8) void {
+            out.* = createUniqueTempFile(std.testing.allocator, "labelle-archive", "v5-2-0") catch null;
+        }
+    };
+
+    var paths: [n]?[]const u8 = @splat(null);
+    var threads: [n]std.Thread = undefined;
+    for (&threads, &paths) |*t, *p| t.* = try std.Thread.spawn(.{}, Worker.run, .{p});
+    for (threads) |t| t.join();
+    defer for (paths) |p| if (p) |path| {
+        std.Io.Dir.cwd().deleteFile(io, path) catch {};
+        allocator.free(path);
+    };
+
+    for (paths, 0..) |p, i| {
+        const a = p orelse return error.TestUnexpectedResult;
+        for (paths[i + 1 ..]) |q| {
+            const b = q orelse return error.TestUnexpectedResult;
+            try std.testing.expect(!std.mem.eql(u8, a, b));
+        }
+    }
+}
