@@ -572,8 +572,9 @@ fn rewriteZonPaths(allocator: std.mem.Allocator, pkg_dir: []const u8, src_dir: [
             else => return err,
         };
 
-        // Write via temp file + rename for atomicity.
-        const tmp_path = try std.fs.path.join(allocator, &.{ dest_dir, "build.zig.zon.tmp" });
+        // Write via temp file + rename for atomicity. The temp file lives
+        // OUTSIDE the staged package (#862): see `zonTempPath`.
+        const tmp_path = try zonTempPath(allocator, dest_dir);
         defer allocator.free(tmp_path);
 
         cwd.deleteFile(io, tmp_path) catch |err| switch (err) {
@@ -581,12 +582,35 @@ fn rewriteZonPaths(allocator: std.mem.Allocator, pkg_dir: []const u8, src_dir: [
             else => return err,
         };
 
-        const file = try cwd.createFile(io, tmp_path, .{});
-        defer file.close(io);
-        try file.writeStreamingAll(io, result.items);
+        {
+            // Declared first so it runs after the close (Windows cannot
+            // delete an open file).
+            errdefer cwd.deleteFile(io, tmp_path) catch {};
+            const file = try cwd.createFile(io, tmp_path, .{});
+            defer file.close(io);
+            try file.writeStreamingAll(io, result.items);
+        }
 
-        try cwd.rename(tmp_path, cwd, zon_path, io);
+        cwd.rename(tmp_path, cwd, zon_path, io) catch |err| {
+            cwd.deleteFile(io, tmp_path) catch {};
+            return err;
+        };
     }
+}
+
+/// The scratch file `rewriteZonPaths` writes before renaming it over the
+/// staged `build.zig.zon` (#862): a sibling of the stage root, OUTSIDE the
+/// mirrored package namespace, as `deps_sync` does for its hardlink temp
+/// (#809). `<dest_dir>/build.zig.zon.tmp` could be a real file the package
+/// ships, and the rewrite would delete it. Same directory as the stage, so
+/// the rename stays on one filesystem. Hidden and named after the stage, so
+/// no package link name collides with it; a leftover from an interrupted run
+/// is not a staged name, so `pruneStaleDeps` sweeps it.
+fn zonTempPath(allocator: std.mem.Allocator, dest_dir: []const u8) ![]u8 {
+    const parent = std.fs.path.dirname(dest_dir) orelse ".";
+    const name = try allocator.print(".{s}.zon.tmp", .{std.fs.path.basename(dest_dir)});
+    defer allocator.free(name);
+    return std.fs.path.join(allocator, &.{ parent, name });
 }
 
 /// Compute a relative path from `from_dir` to `to_path`.
@@ -774,6 +798,49 @@ test "rewriteZonPaths: skips files without .path deps" {
     const after = try tmp.dir.statFile(std.testing.io, "dest/build.zig.zon", .{});
     try std.testing.expectEqual(before.inode, after.inode);
     try std.testing.expectEqual(before.mtime.nanoseconds, after.mtime.nanoseconds);
+}
+
+test "rewriteZonPaths: a package file named 'build.zig.zon.tmp' survives the rewrite (#862)" {
+    const alloc = std.testing.allocator;
+
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    try tmp.dir.createDirPath(std.testing.io, "project/libs/pkg");
+    try tmp.dir.createDirPath(std.testing.io, "project/.labelle/deps/labelle-pkg");
+    try tmp.dir.createDirPath(std.testing.io, "labelle-fsm");
+
+    const zon_content =
+        \\.{
+        \\    .name = .test_pkg,
+        \\    .dependencies = .{
+        \\        .@"labelle-fsm" = .{ .path = "../../../labelle-fsm" },
+        \\    },
+        \\}
+    ;
+    const sibling = "a real package file, not scratch";
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "project/libs/pkg/build.zig.zon", .data = zon_content });
+    // What syncTree stages: the package's zon AND its `build.zig.zon.tmp`.
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "project/.labelle/deps/labelle-pkg/build.zig.zon", .data = zon_content });
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "project/.labelle/deps/labelle-pkg/build.zig.zon.tmp", .data = sibling });
+
+    const src_abs = try tmp.dir.realPathFileAlloc(std.testing.io, "project/libs/pkg", alloc);
+    defer alloc.free(src_abs);
+    const dest_abs = try tmp.dir.realPathFileAlloc(std.testing.io, "project/.labelle/deps/labelle-pkg", alloc);
+    defer alloc.free(dest_abs);
+
+    try rewriteZonPaths(alloc, src_abs, src_abs, dest_abs);
+
+    // The zon was rewritten...
+    const zon = try tmp.dir.readFileAlloc(std.testing.io, "project/.labelle/deps/labelle-pkg/build.zig.zon", alloc, .limited(64 * 1024));
+    defer alloc.free(zon);
+    try std.testing.expect(std.mem.indexOf(u8, zon, "../../../../labelle-fsm") != null);
+    // ...and the package's own `build.zig.zon.tmp` is untouched.
+    const kept = try tmp.dir.readFileAlloc(std.testing.io, "project/.labelle/deps/labelle-pkg/build.zig.zon.tmp", alloc, .limited(64 * 1024));
+    defer alloc.free(kept);
+    try std.testing.expectEqualStrings(sibling, kept);
+    // No scratch file is left next to the stage.
+    try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(std.testing.io, "project/.labelle/deps/.labelle-pkg.zon.tmp", .{}));
 }
 
 // syncTree (the staging primitive) is tested in deps_sync.zig.
