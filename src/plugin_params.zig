@@ -1528,6 +1528,42 @@ test "parseProjectConfig: `.prebuild` is strict inside — an unknown step key s
     try testing.expectError(error.ParseZon, parseProjectConfig(arena.allocator(), src));
 }
 
+test "parseProjectConfig: a manifest carrying `.build_number` parses; the assembler never reads it (#686)" {
+    // SCHEMA ONLY on this side, like `.prebuild`: `labelle bundle` reads it
+    // (labelle-cli#363) as an optional string overriding the derived
+    // `CFBundleVersion`. Before #686 this manifest failed `generate` with
+    // `unexpected field 'build_number'`.
+    const src: [:0]const u8 =
+        \\.{ .name = "bundle-game", .version = "1.0.0", .build_number = "42" }
+    ;
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const cfg = try parseProjectConfig(arena.allocator(), src);
+    try testing.expectEqualStrings("bundle-game", cfg.name);
+    try testing.expectEqualStrings("42", cfg.build_number.?);
+}
+
+test "parseProjectConfig: a manifest WITHOUT `.build_number` is unchanged — the field defaults null (#686)" {
+    const src: [:0]const u8 =
+        \\.{ .name = "no-build-number-game" }
+    ;
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const cfg = try parseProjectConfig(arena.allocator(), src);
+    try testing.expect(cfg.build_number == null);
+}
+
+test "parseProjectConfig: `.build_number` must be a string — a bare integer still hard-fails (#686)" {
+    // The CLI field is `?[]const u8` (dotted `a.b.c` is allowed), so the two
+    // schemas must agree on the type, not just the name.
+    const src: [:0]const u8 =
+        \\.{ .name = "int-build-number", .build_number = 42 }
+    ;
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    try testing.expectError(error.ParseZon, parseProjectConfig(arena.allocator(), src));
+}
+
 test "parseProjectConfig: strictness outside `.params` is untouched — a typo'd key still hard-fails" {
     const src: [:0]const u8 =
         \\.{
