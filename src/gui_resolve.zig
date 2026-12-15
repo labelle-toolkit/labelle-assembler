@@ -23,6 +23,13 @@ fn logErr(comptime fmt: []const u8, args: anytype) void {
 pub fn resolveGuiPlugin(allocator: std.mem.Allocator, cfg: *config.ProjectConfig, project_dir: []const u8) !void {
     const gui_ref = cfg.gui orelse return; // null = no GUI
 
+    // The nuklear plugin was removed (labelle-assembler#917): say so before
+    // any resolve or fetch, for every reference form.
+    if (refersToRemovedNuklear(gui_ref, cfg.*)) {
+        std.debug.print("labelle: the nuklear GUI plugin was removed from labelle (labelle-assembler#917); switch `.gui` to clay or imgui\n", .{});
+        return error.GuiPluginRemoved;
+    }
+
     // Resolve plugin directory
     const plugin_dir = try resolvePluginDir(allocator, gui_ref, cfg.*, project_dir);
 
@@ -33,9 +40,6 @@ pub fn resolveGuiPlugin(allocator: std.mem.Allocator, cfg: *config.ProjectConfig
     const manifest_raw = std.Io.Dir.cwd().readFileAlloc(config.globalIo(), manifest_path, allocator, .limited(64 * 1024)) catch |err| {
         std.debug.print("labelle: could not read GUI manifest '{s}': {any}\n", .{ manifest_path, err });
         std.debug.print("  hint: GUI plugins must contain a gui.labelle manifest file\n", .{});
-        if (isRemovedNuklear(plugin_dir)) {
-            std.debug.print("  note: the nuklear GUI plugin was removed from labelle (labelle-assembler#917); use clay or imgui instead\n", .{});
-        }
         return error.GuiManifestNotFound;
     };
     defer allocator.free(manifest_raw);
@@ -97,22 +101,34 @@ pub fn resolveGuiPlugin(allocator: std.mem.Allocator, cfg: *config.ProjectConfig
     }
 }
 
-/// True when a GUI plugin dir that has no manifest is the removed nuklear
-/// plugin (`plugins/nuklear`, a `labelle-nuklear` package, …), so the
-/// missing-manifest error can say why (labelle-assembler#917).
-fn isRemovedNuklear(plugin_dir: []const u8) bool {
-    const trimmed = std.mem.trimEnd(u8, plugin_dir, "/\\");
-    const sep = std.mem.lastIndexOfAny(u8, trimmed, "/\\");
-    const last = if (sep) |i| trimmed[i + 1 ..] else trimmed;
-    return std.mem.eql(u8, last, "nuklear") or std.mem.eql(u8, last, "labelle-nuklear");
+/// True when `.gui` points at the removed nuklear plugin
+/// (labelle-assembler#917), in any reference form:
+///   .path    — a dir named `nuklear` / `labelle-nuklear` (`plugins/nuklear`);
+///   .package / .url — a repo whose last segment (after
+///              `config.normalizeRemote`) is `labelle-nuklear`;
+///   .plugin  — a declared `.plugins` entry whose `.subdir` or `.repo` ends
+///              that way.
+fn refersToRemovedNuklear(ref: config.GuiPlugin, cfg: config.ProjectConfig) bool {
+    if (ref.path) |p| return isNuklearSegment(p);
+    if (ref.package) |p| return isNuklearSegment(config.normalizeRemote(p));
+    if (ref.url) |u| return isNuklearSegment(config.normalizeRemote(u));
+    if (ref.plugin) |name| {
+        for (cfg.plugins) |plugin| {
+            if (!std.mem.eql(u8, plugin.name, name)) continue;
+            if (plugin.subdir.len != 0) return isNuklearSegment(plugin.subdir);
+            return isNuklearSegment(config.normalizeRemote(plugin.repo));
+        }
+    }
+    return false;
 }
 
-test "isRemovedNuklear: the in-tree dir and the package name match; others do not (#917)" {
-    try std.testing.expect(isRemovedNuklear("/abs/labelle-assembler/plugins/nuklear"));
-    try std.testing.expect(isRemovedNuklear("../plugins/nuklear/"));
-    try std.testing.expect(isRemovedNuklear("/cache/labelle-nuklear"));
-    try std.testing.expect(!isRemovedNuklear("/abs/plugins/imgui"));
-    try std.testing.expect(!isRemovedNuklear("/abs/nuklear-extras"));
+/// The last `/`- or `\`-separated segment of `s` is `nuklear` or
+/// `labelle-nuklear`.
+fn isNuklearSegment(s: []const u8) bool {
+    const trimmed = std.mem.trimEnd(u8, s, "/\\");
+    const sep = std.mem.lastIndexOfAny(u8, trimmed, "/\\:");
+    const last = if (sep) |i| trimmed[i + 1 ..] else trimmed;
+    return std.mem.eql(u8, last, "nuklear") or std.mem.eql(u8, last, "labelle-nuklear");
 }
 
 /// Resolve the plugin directory from a GuiPlugin reference.
@@ -491,4 +507,31 @@ test "gui.labelle: a released imgui manifest's .sokol bridge still parses but ne
     try std.testing.expect(bridges.sokol != null);
     try std.testing.expect(getBridgeForBackendName(bridges, "sokol") == null);
     try std.testing.expectEqualStrings("bgfx_imgui_bridge", getBridgeForBackendName(bridges, "bgfx").?.adapter);
+}
+
+test "refersToRemovedNuklear: every reference form is caught; others are not (#917)" {
+    const t = std.testing;
+    const none: config.ProjectConfig = .{ .name = "t" };
+    try t.expect(refersToRemovedNuklear(.{ .path = "../plugins/nuklear" }, none));
+    try t.expect(refersToRemovedNuklear(.{ .path = "vendor/labelle-nuklear/" }, none));
+    try t.expect(refersToRemovedNuklear(.{ .package = "github.com/labelle-toolkit/labelle-nuklear", .version = "1.0.0" }, none));
+    try t.expect(refersToRemovedNuklear(.{ .url = "https://github.com/labelle-toolkit/labelle-nuklear.git" }, none));
+
+    const plugins = [_]config.PluginDep{
+        .{ .name = "nk", .repo = "github.com/labelle-toolkit/labelle-assembler", .version = "0.137.0", .subdir = "plugins/nuklear" },
+        .{ .name = "nk2", .repo = "git+https://github.com/acme/labelle-nuklear?ref=v1" },
+        .{ .name = "ui", .repo = "github.com/labelle-toolkit/labelle-assembler", .version = "0.137.0", .subdir = "plugins/imgui" },
+    };
+    const cfg: config.ProjectConfig = .{ .name = "t", .plugins = &plugins };
+    try t.expect(refersToRemovedNuklear(.{ .plugin = "nk" }, cfg));
+    try t.expect(refersToRemovedNuklear(.{ .plugin = "nk2" }, cfg));
+    try t.expect(!refersToRemovedNuklear(.{ .plugin = "ui" }, cfg));
+    try t.expect(!refersToRemovedNuklear(.{ .path = "../plugins/imgui" }, none));
+    try t.expect(!refersToRemovedNuklear(.{ .path = "../nuklear-extras" }, none));
+    try t.expect(!refersToRemovedNuklear(.{ .package = "github.com/acme/labelle-clay", .version = "1.0.0" }, none));
+}
+
+test "resolveGuiPlugin: a nuklear reference fails with GuiPluginRemoved before any resolve (#917)" {
+    var cfg: config.ProjectConfig = .{ .name = "t", .gui = .{ .path = "../plugins/nuklear" } };
+    try std.testing.expectError(error.GuiPluginRemoved, resolveGuiPlugin(std.testing.allocator, &cfg, "/nonexistent/project"));
 }
