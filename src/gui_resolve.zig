@@ -33,6 +33,9 @@ pub fn resolveGuiPlugin(allocator: std.mem.Allocator, cfg: *config.ProjectConfig
     const manifest_raw = std.Io.Dir.cwd().readFileAlloc(config.globalIo(), manifest_path, allocator, .limited(64 * 1024)) catch |err| {
         std.debug.print("labelle: could not read GUI manifest '{s}': {any}\n", .{ manifest_path, err });
         std.debug.print("  hint: GUI plugins must contain a gui.labelle manifest file\n", .{});
+        if (isRemovedNuklear(plugin_dir)) {
+            std.debug.print("  note: the nuklear GUI plugin was removed from labelle (labelle-assembler#917); use clay or imgui instead\n", .{});
+        }
         return error.GuiManifestNotFound;
     };
     defer allocator.free(manifest_raw);
@@ -92,6 +95,24 @@ pub fn resolveGuiPlugin(allocator: std.mem.Allocator, cfg: *config.ProjectConfig
             .plugin_dir = plugin_dir,
         };
     }
+}
+
+/// True when a GUI plugin dir that has no manifest is the removed nuklear
+/// plugin (`plugins/nuklear`, a `labelle-nuklear` package, …), so the
+/// missing-manifest error can say why (labelle-assembler#917).
+fn isRemovedNuklear(plugin_dir: []const u8) bool {
+    const trimmed = std.mem.trimEnd(u8, plugin_dir, "/\\");
+    const sep = std.mem.lastIndexOfAny(u8, trimmed, "/\\");
+    const last = if (sep) |i| trimmed[i + 1 ..] else trimmed;
+    return std.mem.eql(u8, last, "nuklear") or std.mem.eql(u8, last, "labelle-nuklear");
+}
+
+test "isRemovedNuklear: the in-tree dir and the package name match; others do not (#917)" {
+    try std.testing.expect(isRemovedNuklear("/abs/labelle-assembler/plugins/nuklear"));
+    try std.testing.expect(isRemovedNuklear("../plugins/nuklear/"));
+    try std.testing.expect(isRemovedNuklear("/cache/labelle-nuklear"));
+    try std.testing.expect(!isRemovedNuklear("/abs/plugins/imgui"));
+    try std.testing.expect(!isRemovedNuklear("/abs/nuklear-extras"));
 }
 
 /// Resolve the plugin directory from a GuiPlugin reference.
