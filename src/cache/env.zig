@@ -109,7 +109,9 @@ pub fn getTempPath(allocator: std.mem.Allocator, prefix: []const u8, suffix: []c
 /// `/tmp/labelle-archive-<version>` and delete each other's download (#894).
 /// The caller owns the file and must delete it.
 pub fn createUniqueTempFile(allocator: std.mem.Allocator, prefix: []const u8, suffix: []const u8) ![]const u8 {
-    return createUniqueTemp(allocator, prefix, suffix, .file);
+    const base = try getTempPath(allocator, prefix, suffix);
+    defer allocator.free(base);
+    return createUnique(allocator, base, .file);
 }
 
 /// Directory twin of `createUniqueTempFile`: create a fresh, empty directory
@@ -120,14 +122,25 @@ pub fn createUniqueTempFile(allocator: std.mem.Allocator, prefix: []const u8, su
 /// other's half-extracted tree (#901). The caller owns the directory and must
 /// `deleteTree` it.
 pub fn createUniqueTempDir(allocator: std.mem.Allocator, prefix: []const u8, suffix: []const u8) ![]const u8 {
-    return createUniqueTemp(allocator, prefix, suffix, .dir);
-}
-
-fn createUniqueTemp(allocator: std.mem.Allocator, prefix: []const u8, suffix: []const u8, kind: enum { file, dir }) ![]const u8 {
-    const io = config.globalIo();
     const base = try getTempPath(allocator, prefix, suffix);
     defer allocator.free(base);
+    return createUnique(allocator, base, .dir);
+}
 
+/// Create a fresh, empty directory `<path>.tmp-<16 random hex>` BESIDE
+/// `path` (same parent, so same filesystem) and return its path. For
+/// staging a tree that is then published onto `path` with one atomic
+/// `rename` (#903). The parent must exist. The caller owns the directory
+/// and must rename it away or `deleteTree` it.
+pub fn createUniqueSiblingDir(allocator: std.mem.Allocator, path: []const u8) ![]const u8 {
+    const base = try allocator.print("{s}.tmp", .{path});
+    defer allocator.free(base);
+    return createUnique(allocator, base, .dir);
+}
+
+/// Reserve `<base>-<16 random hex>` exclusively as a file or a directory.
+fn createUnique(allocator: std.mem.Allocator, base: []const u8, kind: enum { file, dir }) ![]const u8 {
+    const io = config.globalIo();
     var attempts: usize = 0;
     while (true) : (attempts += 1) {
         var rnd: [8]u8 = undefined;
