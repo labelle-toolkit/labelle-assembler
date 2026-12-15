@@ -1822,14 +1822,34 @@ pub fn stageNativeSources(
         errdefer allocator.free(root_real);
         try seen.append(allocator, root_real);
     }
-    try collectNativeSources(allocator, io, src_dir, "", splice.extension, &rel_paths, &nested_checkouts, false, &seen);
+    // The game's own repository (null when the game is not in one): a
+    // symlinked source FILE may point anywhere in it, but not into another
+    // checkout (#871).
+    const own_repo = blk: {
+        const game_real = try cwd.realPathFileAlloc(io, game_dir, allocator);
+        defer allocator.free(game_real);
+        break :blk try enclosingRepoRoot(allocator, io, game_real);
+    };
+    defer if (own_repo) |p| allocator.free(p);
+    var refused_source_link = false;
+    const probe: NativeProbe = .{
+        .extension = splice.extension,
+        .own_repo = own_repo,
+        .seen = &seen,
+        .refused_source_link = &refused_source_link,
+    };
+    try collectNativeSources(allocator, io, src_dir, "", probe, &rel_paths, &nested_checkouts, false);
 
     if (rel_paths.items.len == 0) {
         // The shared scripts/ dir with zero native sources is a normal
         // Zig-only shape — no-op, the placeholder stays (module doc). The
         // pointed error is legacy-dir-only: a dedicated rust/ with no .rs
-        // can only be a half-finished setup.
-        if (!splice.legacy) return;
+        // can only be a half-finished setup. A refused source-file link is
+        // not "zero sources" though: the game DID declare one (e.g. a
+        // `mod.rs` linked into another checkout), so it falls through to
+        // the nested-checkout diagnostic instead of silently keeping the
+        // placeholder (#871).
+        if (!splice.legacy and !refused_source_link) return;
         // Not "empty" when a checkout was pruned: say so, rather than
         // suggest removing a dir that holds a worktree (#717).
         if (nested_checkouts.items.len > 0) {
@@ -2022,7 +2042,7 @@ fn nestedCheckoutDiagnostic(
     const w = &aw.writer;
     try w.print(
         "labelle-assembler: {s}/ contains a nested checkout (a directory holding its own .git — " ++
-            "a git worktree, submodule or clone):\n",
+            "a git worktree, submodule or clone — or a symlink to a source file inside one):\n",
         .{splice.dir},
     );
     for (nested_rels) |rel| try w.print("  {s}/{s}\n", .{ splice.dir, rel });
@@ -2035,6 +2055,63 @@ fn nestedCheckoutDiagnostic(
         .{ splice.language, splice.dir, splice.dir, splice.dir },
     );
     return aw.toOwnedSlice();
+}
+
+/// The fixed inputs of one `collectNativeSources` walk.
+const NativeProbe = struct {
+    extension: []const u8,
+    /// Root of the game's own repository (`enclosingRepoRoot` of the game
+    /// dir), or null when the game is not in one.
+    own_repo: ?[]const u8,
+    seen: *std.ArrayList([:0]u8),
+    /// Set when a visible (not dot / not probe-only) `<ext>` file link was
+    /// refused by `fileLinkLeavesRepo`: the game declared that source, so
+    /// an otherwise source-less dir must still report the refusal (#871).
+    refused_source_link: *bool,
+};
+
+/// The nearest dir at or above the absolute `start` dir that holds a `.git`
+/// entry (a dir for a clone, a file for a worktree or submodule), or null at
+/// the filesystem root. Caller frees.
+fn enclosingRepoRoot(allocator: std.mem.Allocator, io: std.Io, start: []const u8) !?[]u8 {
+    const cwd = std.Io.Dir.cwd();
+    var cur: []const u8 = start;
+    while (true) {
+        const git = try std.fs.path.join(allocator, &.{ cur, ".git" });
+        defer allocator.free(git);
+        if (cwd.access(io, git, .{})) |_| {
+            return try allocator.dupe(u8, cur);
+        } else |err| switch (err) {
+            error.FileNotFound => {},
+            else => return err,
+        }
+        cur = std.fs.path.dirname(cur) orelse return null;
+    }
+}
+
+/// Whether the symlink `name` in `dir` (a link to a file) resolves into a
+/// checkout other than `own_repo` (#871): the repository enclosing its
+/// target is not the game's own. A target in no repository is not a
+/// checkout. A link that vanished or loops is skipped like the dir probe
+/// skips it; any other failure propagates, so a checkout behind the link
+/// cannot slip through.
+fn fileLinkLeavesRepo(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    dir: std.Io.Dir,
+    name: []const u8,
+    own_repo: ?[]const u8,
+) !bool {
+    const real = dir.realPathFileAlloc(io, name, allocator) catch |err| switch (err) {
+        error.FileNotFound, error.NotDir, error.SymLinkLoop => return false,
+        else => return err,
+    };
+    defer allocator.free(real);
+    const parent = std.fs.path.dirname(real) orelse return false;
+    const repo = try enclosingRepoRoot(allocator, io, parent) orelse return false;
+    defer allocator.free(repo);
+    const own = own_repo orelse return true;
+    return !std.mem.eql(u8, repo, own);
 }
 
 /// Recursive `<ext>`-filtered collection of `dir`'s files as rel paths
@@ -2050,18 +2127,22 @@ fn nestedCheckoutDiagnostic(
 /// are descended with `probe_only` set (probed, their files never
 /// collected; `.git` itself is not walked). `seen` holds the real paths of
 /// the walked root and of every symlinked dir already followed: each is
-/// walked once, so a link cycle (`scripts/self -> .`) ends.
+/// walked once, so a link cycle (`scripts/self -> .`) ends. A symlink to an
+/// `<ext>` FILE whose target sits in a checkout other than the game's own
+/// repository (`fileLinkLeavesRepo`) is recorded in `nested` too (#871):
+/// rustc compiles the file the link points at.
 fn collectNativeSources(
     allocator: std.mem.Allocator,
     io: std.Io,
     dir: std.Io.Dir,
     rel_prefix: []const u8,
-    extension: []const u8,
+    probe: NativeProbe,
     out: *std.ArrayList([]const u8),
     nested: *std.ArrayList([]const u8),
     probe_only: bool,
-    seen: *std.ArrayList([:0]u8),
 ) !void {
+    const extension = probe.extension;
+    const seen = probe.seen;
     var iter = dir.iterate();
     while (try iter.next(io)) |entry| {
         if (entry.name.len == 0 or std.mem.eql(u8, entry.name, ".git")) continue;
@@ -2086,7 +2167,24 @@ fn collectNativeSources(
             // dir to probe; any other failure must not let a checkout behind
             // the link slip through.
             var sub = dir.openDir(io, entry.name, .{ .iterate = true }) catch |err| switch (err) {
-                error.FileNotFound, error.NotDir, error.SymLinkLoop => break :linked,
+                error.NotDir => {
+                    // A link to a FILE (#871): its target is what gets
+                    // compiled, so it must not live in another checkout.
+                    if (std.mem.endsWith(u8, entry.name, extension) and
+                        try fileLinkLeavesRepo(allocator, io, dir, entry.name, probe.own_repo))
+                    {
+                        const rel = if (rel_prefix.len == 0)
+                            try allocator.dupe(u8, entry.name)
+                        else
+                            try std.fs.path.join(allocator, &.{ rel_prefix, entry.name });
+                        errdefer allocator.free(rel);
+                        try nested.append(allocator, rel);
+                        if (!hidden) probe.refused_source_link.* = true;
+                        continue;
+                    }
+                    break :linked;
+                },
+                error.FileNotFound, error.SymLinkLoop => break :linked,
                 else => return err,
             };
             defer sub.close(io);
@@ -2111,7 +2209,7 @@ fn collectNativeSources(
             else
                 try std.fs.path.join(allocator, &.{ rel_prefix, entry.name });
             defer allocator.free(sub_prefix);
-            try collectNativeSources(allocator, io, sub, sub_prefix, extension, out, nested, true, seen);
+            try collectNativeSources(allocator, io, sub, sub_prefix, probe, out, nested, true);
             continue;
         }
         if (entry.kind == .directory) {
@@ -2122,7 +2220,7 @@ fn collectNativeSources(
             else
                 try std.fs.path.join(allocator, &.{ rel_prefix, entry.name });
             defer allocator.free(sub_prefix);
-            try collectNativeSources(allocator, io, sub, sub_prefix, extension, out, nested, hidden, seen);
+            try collectNativeSources(allocator, io, sub, sub_prefix, probe, out, nested, hidden);
             continue;
         }
         if (hidden or !std.mem.endsWith(u8, entry.name, extension)) continue;
@@ -3436,6 +3534,95 @@ test "stageNativeSources: a checkout BELOW a symlinked ordinary dir is refused t
         error.NativeScriptsNestedCheckout,
         stageNativeSources(allocator, fx.game_abs, fx.out_abs, rust_splice_fixture),
     );
+}
+
+test "stageNativeSources: a SYMLINK to a source FILE in another checkout is refused too (#871)" {
+    // `scripts/player.rs -> ../../parked/mod.rs`: `openDir` sees a file, so
+    // the dir probe misses it, but rustc compiles the linked file — another
+    // checkout's code.
+    if (@import("builtin").target.os.tag == .windows) return error.SkipZigTest;
+    const allocator = testing.allocator;
+    var fx = try NativeStagingFixture.init(allocator, .{});
+    defer fx.deinit(allocator);
+
+    try writeTestFile(fx.tmp.dir, "game/scripts/mod.rs", "mod player;\npub fn register() {}\n");
+    try writeTestFile(fx.tmp.dir, "parked/.git", "gitdir: /elsewhere/.git/worktrees/parked\n");
+    try writeTestFile(fx.tmp.dir, "parked/src/player.rs", "pub struct OtherRevision;\n");
+    try fx.tmp.dir.symLink(testing.io, "../../parked/src/player.rs", "game/scripts/player.rs", .{});
+
+    try testing.expectError(
+        error.NativeScriptsNestedCheckout,
+        stageNativeSources(allocator, fx.game_abs, fx.out_abs, rust_splice_fixture),
+    );
+    // Refused BEFORE placement: the shipped placeholder is still there.
+    const game_mod = try fx.tmp.dir.readFileAlloc(testing.io, "out/deps/labelle-scripting/native/src/game/mod.rs", allocator, .limited(4096));
+    defer allocator.free(game_mod);
+    try testing.expect(std.mem.indexOf(u8, game_mod, "REPLACED AT GENERATE") != null);
+}
+
+test "stageNativeSources: a SYMLINK to a source FILE in a DOT dir checkout under scripts/ is refused too (#871)" {
+    // The checkout lives under a skipped dot dir and the link is a plain
+    // `.rs` entry: the file probe catches it either way.
+    if (@import("builtin").target.os.tag == .windows) return error.SkipZigTest;
+    const allocator = testing.allocator;
+    var fx = try NativeStagingFixture.init(allocator, .{});
+    defer fx.deinit(allocator);
+
+    try writeTestFile(fx.tmp.dir, "game/scripts/mod.rs", "mod player;\npub fn register() {}\n");
+    try writeTestFile(fx.tmp.dir, "game/.worktrees/player/.git", "gitdir: /elsewhere/.git/worktrees/player\n");
+    try writeTestFile(fx.tmp.dir, "game/.worktrees/player/mod.rs", "pub struct OtherRevision;\n");
+    try fx.tmp.dir.symLink(testing.io, "../.worktrees/player/mod.rs", "game/scripts/player.rs", .{});
+
+    try testing.expectError(
+        error.NativeScriptsNestedCheckout,
+        stageNativeSources(allocator, fx.game_abs, fx.out_abs, rust_splice_fixture),
+    );
+}
+
+test "stageNativeSources: a SYMLINKED module root into another checkout is refused even with no other sources (#871)" {
+    // `scripts/mod.rs -> ../../parked/mod.rs` is the ONLY source: the shared
+    // scripts/ layout's "zero sources is a Zig-only no-op" rule must not
+    // swallow the refusal and silently keep the placeholder.
+    if (@import("builtin").target.os.tag == .windows) return error.SkipZigTest;
+    const allocator = testing.allocator;
+    var fx = try NativeStagingFixture.init(allocator, .{});
+    defer fx.deinit(allocator);
+
+    try writeTestFile(fx.tmp.dir, "parked/.git", "gitdir: /elsewhere/.git/worktrees/parked\n");
+    try writeTestFile(fx.tmp.dir, "parked/mod.rs", "pub fn register() {}\n");
+    try fx.tmp.dir.createDirPath(testing.io, "game/scripts");
+    try fx.tmp.dir.symLink(testing.io, "../../parked/mod.rs", "game/scripts/mod.rs", .{});
+
+    try testing.expectError(
+        error.NativeScriptsNestedCheckout,
+        stageNativeSources(allocator, fx.game_abs, fx.out_abs, rust_splice_fixture),
+    );
+    const game_mod = try fx.tmp.dir.readFileAlloc(testing.io, "out/deps/labelle-scripting/native/src/game/mod.rs", allocator, .limited(4096));
+    defer allocator.free(game_mod);
+    try testing.expect(std.mem.indexOf(u8, game_mod, "REPLACED AT GENERATE") != null);
+}
+
+test "stageNativeSources: a SYMLINK to a source FILE in the game's OWN repository still links (#871)" {
+    // `scripts/player.rs -> ../shared/player.rs` stays inside the repository
+    // that holds the game: no other checkout, so it is an ordinary source.
+    if (@import("builtin").target.os.tag == .windows) return error.SkipZigTest;
+    const allocator = testing.allocator;
+    var fx = try NativeStagingFixture.init(allocator, .{});
+    defer fx.deinit(allocator);
+
+    // The game root is its own repository, so the result does not depend on
+    // whether the test tmp dir sits inside a checkout.
+    try fx.tmp.dir.createDirPath(testing.io, "game/.git");
+    try writeTestFile(fx.tmp.dir, "game/scripts/mod.rs", "mod player;\npub fn register() {}\n");
+    try writeTestFile(fx.tmp.dir, "game/shared/player.rs", "pub struct Player;\n");
+    try fx.tmp.dir.symLink(testing.io, "../shared/player.rs", "game/scripts/player.rs", .{});
+    // A dangling file link is no checkout either.
+    try fx.tmp.dir.symLink(testing.io, "../missing.rs", "game/scripts/gone.rs", .{});
+
+    try stageNativeSources(allocator, fx.game_abs, fx.out_abs, rust_splice_fixture);
+    const linked = try fx.tmp.dir.readFileAlloc(testing.io, "out/deps/labelle-scripting/native/src/game/player.rs", allocator, .limited(4096));
+    defer allocator.free(linked);
+    try testing.expectEqualStrings("pub struct Player;\n", linked);
 }
 
 test "stageNativeSources: symlink cycles under scripts/ end — each linked dir is walked once (#717)" {
