@@ -69,6 +69,7 @@ const android_moved_keys = @import("android_moved_keys.zig");
 const ios_moved_keys = @import("ios_moved_keys.zig");
 const removed_backends = @import("removed_backends.zig");
 const removed_scripting = @import("removed_scripting.zig");
+const removed_studio = @import("removed_studio.zig");
 const target_keys = @import("target_keys.zig");
 
 // ============================================================================
@@ -492,6 +493,9 @@ fn parseTypedDiag(
     // labelle-scripting still attached (labelle-assembler#915): say the
     // support was removed instead of generating without it.
     try removed_scripting.check(gpa, source);
+    // `.editor_preview` (labelle-studio Play mode, labelle-assembler#916):
+    // say the studio support was removed instead of "unexpected field".
+    try removed_studio.check(gpa, source);
     const cfg = try zon_owned.fromSliceAlloc(config.ProjectConfig, gpa, source, diag, .{});
     // Defensive: the pre-pass only ever drops a ParseZon the typed parse
     // reproduces, so a source that reaches here has already passed the
@@ -1425,6 +1429,15 @@ test "parseProjectConfig: a project that still attaches labelle-scripting fails 
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     try testing.expectError(error.ScriptingRemoved, parseProjectConfig(arena.allocator(), src));
+}
+
+test "parseProjectConfig: a project that still sets `.editor_preview` fails with StudioRemoved (#916)" {
+    const src: [:0]const u8 =
+        \\.{ .name = "studio-game", .editor_preview = true }
+    ;
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    try testing.expectError(error.StudioRemoved, parseProjectConfig(arena.allocator(), src));
 }
 
 test "parseProjectConfig: no `.params` in the source is the plain typed parse (byte-identical path)" {

@@ -32,7 +32,6 @@ pub const HookContext = struct {
     platform: Platform,
     ios_sdk_path: ?[]const u8,
     android_target_sdk: ?u32,
-    editor_preview: bool = false,
     wasm_threads: bool = false,
 };
 

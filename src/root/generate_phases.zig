@@ -36,50 +36,6 @@ const pack_scan = @import("pack_scan.zig");
 const ProjectConfig = config.ProjectConfig;
 const ResourceDef = config.ResourceDef;
 
-/// Normalize the editor-preview request (labelle-studio Play mode). Preview is
-/// WASM-ONLY — the browser editor drives the running game through the
-/// `editor_*` wasm exports — so on every other platform the request is
-/// NORMALIZED OFF (not errored): a desktop build run with the var set stays
-/// byte-identical to a plain build. On wasm, honor an explicit
-/// `cfg.editor_preview` or read the `LABELLE_EDITOR_PREVIEW` env var (Zig 0.16:
-/// env goes through the process `Environ`, `std.process.hasEnvVarConstant` /
-/// `std.posix.getenv` are gone). Mutates `cfg.editor_preview` in place.
-pub fn normalizeEditorPreview(allocator: std.mem.Allocator, cfg: *ProjectConfig) void {
-    const env = editorPreviewEnv(allocator);
-    defer if (env) |v| allocator.free(v);
-    applyEditorPreview(cfg, env);
-    if (cfg.editor_preview) {
-        // Generate-time breadcrumb: the splice compiles only against an
-        // engine that ships `editor_api` (the generated main.zig carries a
-        // matching `@compileError` guard so a stale pin fails with a clear
-        // message rather than a bare "no member named 'editor_api'").
-        std.log.info(
-            "labelle-assembler: editor-preview wasm build (LABELLE_EDITOR_PREVIEW) — requires a labelle-engine that ships `editor_api`",
-            .{},
-        );
-    }
-}
-
-/// The `LABELLE_EDITOR_PREVIEW` value from the process environment, or
-/// null when unset. Caller frees.
-pub fn editorPreviewEnv(allocator: std.mem.Allocator) ?[]u8 {
-    return config.globalEnviron().getAlloc(allocator, "LABELLE_EDITOR_PREVIEW") catch null;
-}
-
-/// THE editor-preview normalization, shared by `generate` and `describe`
-/// (labelle-cli#471 D1): off on every non-wasm platform (even when
-/// project.labelle sets it); on wasm, the project's `editor_preview`, or
-/// else the env value (`env_value`, the `LABELLE_EDITOR_PREVIEW` value or
-/// null) read through `config.editorPreviewEnvEnabled`. Pure, so tests can
-/// supply the env value.
-pub fn applyEditorPreview(cfg: *ProjectConfig, env_value: ?[]const u8) void {
-    if (cfg.platform != .wasm) {
-        cfg.editor_preview = false;
-    } else if (!cfg.editor_preview) {
-        if (env_value) |v| cfg.editor_preview = config.editorPreviewEnvEnabled(v);
-    }
-}
-
 /// Normalize the threaded-web-build request (labelle-web#24): WASM-ONLY, so
 /// it's NORMALIZED OFF on every other platform (a desktop build run with the
 /// var set stays byte-identical). On wasm, honor an explicit
@@ -123,43 +79,6 @@ test "applyWasmThreads: wasm-only, env or flag (labelle-web#24)" {
     var wasm_flag = ProjectConfig{ .name = "g", .platform = .wasm, .wasm_threads = true };
     applyWasmThreads(&wasm_flag, null);
     try std.testing.expect(wasm_flag.wasm_threads);
-}
-
-/// Editor-preview link-path gate (#526 review, codex P2). The `editor_*`
-/// exports reach the emcc link ONLY through the manifest-v2 wasm splice
-/// (`renderWasmLinkV2` → backend hook `post_wire`). On any other wasm build
-/// path nothing threads the export list, so a hole-bearing template would
-/// splice `editor_api` into main.zig while the JS side gets no callable editor
-/// entry points. Reject at generate time with the upgrade-hint error. No-op
-/// unless `cfg.editor_preview` is set (already normalized OFF off-wasm).
-pub fn checkEditorPreviewLinkPath(
-    allocator: std.mem.Allocator,
-    cfg: ProjectConfig,
-    game_dir: []const u8,
-    backend_manifest_name: ?[]const u8,
-) !void {
-    if (!cfg.editor_preview) return;
-    const v2_wasm_link = blk: {
-        const name = backend_manifest_name orelse break :blk false;
-        const m = manifest_v2.loadNamedManifest(allocator, cfg, game_dir, name) catch break :blk false;
-        defer zon_owned.free(allocator, m);
-        break :blk m.platforms.wasm != null;
-    };
-    if (!v2_wasm_link) {
-        // Silenced under test — the Zig test runner fails any test that
-        // emits `std.log.err`, even when the error is the asserted
-        // outcome (see cache/env.zig's HOME-missing log for the same gate).
-        if (!builtin.is_test) {
-            std.log.err(
-                "labelle-assembler: editor-preview build requested (LABELLE_EDITOR_PREVIEW) but " ++
-                    "backend '{s}' does not take the manifest-v2 wasm build path — only the v2 wasm " ++
-                    "backend hook (post_wire) can thread the editor_* exports into the emcc link. " ++
-                    "Upgrade the backend package (labelle-bgfx >= 0.6.1) or build without editor preview",
-                .{cfg.backendName()},
-            );
-        }
-        return error.EditorPreviewUnsupportedByBackend;
-    }
 }
 
 // ── Uniform tile grid → synthesised atlas (#675) ─────────────────────

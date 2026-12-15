@@ -179,13 +179,12 @@ pub const null_lifecycle =
 ;
 
 // Mirror of `labelle-bgfx/templates/wasm.txt` (≥ 0.6.1) — the bgfx wasm
-// lifecycle template WITH the editor-preview holes (labelle-studio Play
-// mode): `{{editor_bind}}` between `{{setup_code}}` and the
-// `emscripten_set_main_loop` call, `{{editor_sim_open}}` /
-// `{{editor_sim_close}}` bracketing the SIM half of `gameFrame`
-// (`{{tick_code}}` + `g.tick(dt)`). Hole placement is chosen so an EMPTY
-// fill reproduces the pre-preview template bytes exactly — the
-// editor-preview tests assert both fills against this one fixture.
+// lifecycle template WITH the legacy editor-preview holes (labelle-studio
+// Play mode, removed in labelle-assembler#916): `{{editor_bind}}` between
+// `{{setup_code}}` and the `emscripten_set_main_loop` call,
+// `{{editor_sim_open}}` / `{{editor_sim_close}}` bracketing the SIM half of
+// `gameFrame` (`{{tick_code}}` + `g.tick(dt)`). The assembler fills them
+// EMPTY, which reproduces the hole-free template bytes exactly.
 // (Trimmed of the real template's Zig-0.16 emscripten std shims + prose;
 // the placeholder shape and the splice-relevant line layout are exact.)
 pub const bgfx_wasm_lifecycle =

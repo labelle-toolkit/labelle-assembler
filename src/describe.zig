@@ -52,7 +52,6 @@ const backend_registry = @import("backend_registry.zig");
 const manifest_v2 = @import("codegen/manifest_v2.zig");
 const manifest_splice = @import("codegen/manifest_splice.zig");
 const provider_contracts = @import("root/provider_contracts.zig");
-const generate_phases = @import("root/generate_phases.zig");
 const path_key = @import("cache/path_key.zig");
 
 const Capability = config.Capability;
@@ -203,26 +202,21 @@ fn packageState(access: AccessFn, path: []const u8) PackageState {
 /// `local:` paths exactly as generation does. Every returned string is
 /// owned by `arena`.
 pub fn describe(arena: std.mem.Allocator, cfg_in: ProjectConfig, project_dir: []const u8, target: []const u8) !Description {
-    return describeWith(arena, cfg_in, project_dir, target, .{ .editor_preview_env = generate_phases.editorPreviewEnv(arena) });
+    return describeWith(arena, cfg_in, project_dir, target, .{});
 }
 
 pub const Options = struct {
-    /// The `LABELLE_EDITOR_PREVIEW` value (null: unset). `describe` reads
-    /// the process environment; tests pass it explicitly.
-    editor_preview_env: ?[]const u8 = null,
     /// How the package directory is probed. Tests inject access errors a
     /// real filesystem cannot produce portably (e.g. permission denied when
     /// CI runs as root).
     access: AccessFn = defaultAccess,
 };
 
-/// `describe` with the environment supplied.
+/// `describe` with the probe options supplied.
 pub fn describeWith(arena: std.mem.Allocator, cfg_in: ProjectConfig, project_dir: []const u8, target: []const u8, opts: Options) !Description {
     var cfg = cfg_in;
     const platform = parseTarget(target);
     if (platform) |p| cfg.platform = p;
-    // Editor-preview mode, normalized exactly as `generate` does it.
-    generate_phases.applyEditorPreview(&cfg, opts.editor_preview_env);
 
     const name = cfg.backendName();
     const bp = cfg.effectiveBackendPackage();
@@ -749,8 +743,6 @@ const Case = struct {
     /// The `backend.id` describe reports (checked whenever set, supported
     /// or not).
     expect_id: ?[]const u8 = null,
-    /// `LABELLE_EDITOR_PREVIEW`, as the environment would carry it.
-    env: ?[]const u8 = null,
 };
 
 const cases = [_]Case{
@@ -780,11 +772,6 @@ const cases = [_]Case{
     .{ .name = "declared build hook missing", .cfg = acme_cfg, .pkg = acme_dir, .raw = "BUILD_HOOK", .expect = "FileNotFound", .expect_id = "acme.acme" },
     .{ .name = "version floor (bgfx 0.30.0 on core 1.32.0)", .cfg = ".{ .name = \"g\", .y_axis = .up, .backend = .bgfx, .core_version = \"1.32.0\", .engine_version = \"2.12.2\", .gfx_version = \"1.30.1\" }", .pkg = bgfx_dir, .id = "labelle.bgfx", .expect = "VersionFloorViolation", .expect_id = "labelle.bgfx" },
     .{ .name = "entry template is a directory", .cfg = acme_cfg, .pkg = acme_dir, .id = "acme.acme", .platforms = ".desktop = .{ .entry = \"t\", .loop_style = .loop, .target = .native, .package = .binary },", .expect = "TemplateNotFound", .expect_id = "acme.acme" },
-    .{ .name = "editor preview via env on wasm, no v2 wasm entry", .cfg = acme_cfg, .target = "wasm", .env = "1", .pkg = acme_dir, .id = "acme.acme", .caps = ".wasm", .expect = "EditorPreviewUnsupportedByBackend", .expect_id = "acme.acme" },
-    .{ .name = "editor preview via env is normalized off on desktop", .cfg = acme_cfg, .env = "1", .pkg = acme_dir, .id = "acme.acme", .expect = null, .expect_id = "acme.acme" },
-    .{ .name = "editor preview env '0' stays off on wasm (platform entry is the problem)", .cfg = acme_cfg, .target = "wasm", .env = "0", .pkg = acme_dir, .id = "acme.acme", .caps = ".wasm", .expect = "V2PlatformUnsupported", .expect_id = "acme.acme" },
-    .{ .name = "editor preview via project key on wasm, no v2 wasm entry", .cfg = ".{ .name = \"g\", .y_axis = .up, .editor_preview = true, .backend_package = .{ .name = \"acme\", .repo = \"github.com/acme/labelle-acme\", .version = \"1.0.0\" } }", .target = "wasm", .pkg = acme_dir, .id = "acme.acme", .caps = ".wasm", .expect = "EditorPreviewUnsupportedByBackend", .expect_id = "acme.acme" },
-    .{ .name = "editor preview via project key is normalized off on desktop", .cfg = ".{ .name = \"g\", .y_axis = .up, .editor_preview = true, .backend_package = .{ .name = \"acme\", .repo = \"github.com/acme/labelle-acme\", .version = \"1.0.0\" } }", .pkg = acme_dir, .id = "acme.acme", .expect = null, .expect_id = "acme.acme" },
 };
 
 test "describe: agrees with generate's provider check on every case (supported/reason = generate's outcome)" {
@@ -795,11 +782,10 @@ test "describe: agrees with generate's provider check on every case (supported/r
         try installCase(&f, c);
         var cfg = try f.parse(c.cfg);
 
-        const d = try describeWith(a, cfg, f.dir, c.target, .{ .editor_preview_env = c.env });
+        const d = try describeWith(a, cfg, f.dir, c.target, .{});
         // The check `generate` runs, on the same config, normalized the way
         // `generate` normalizes it.
         cfg.platform = parseTarget(c.target).?;
-        generate_phases.applyEditorPreview(&cfg, c.env);
         const v = try provider_contracts.checkProvider(a, cfg, f.dir, .{ .emit_warnings = false });
 
         errdefer std.debug.print("case '{s}': supported={} reason={?s}\n", .{ c.name, d.supported, d.reason });
@@ -826,10 +812,6 @@ test "describe: the failing cases fail the real generate with the same error" {
     const gen = @import("root.zig");
     for (cases) |c| {
         const want = c.expect orelse continue;
-        // `generate` reads LABELLE_EDITOR_PREVIEW from the process
-        // environment, which a test cannot set; those rows are covered by
-        // the shared-check agreement above.
-        if (c.env != null) continue;
         var f = try Fixture.init();
         defer f.deinit();
         const a = f.arena();

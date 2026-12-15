@@ -19,13 +19,11 @@
 //!                                     input dispatch
 //!   - `preview/callback.zig`        — callback-backend snippets (wasm,
 //!                                     declared callback): init/heartbeat
-//!   - `preview/editor.zig`          — editor-preview codegen (labelle-studio)
 
 const wasm_workaround = @import("preview/wasm_workaround.zig");
 const helpers = @import("preview/helpers.zig");
 const loop = @import("preview/loop.zig");
 const callback = @import("preview/callback.zig");
-const editor = @import("preview/editor.zig");
 
 // ── Zig 0.16 wasm32-emscripten workarounds (preview/wasm_workaround.zig) ──
 pub const WASM_PANIC_WORKAROUND = wasm_workaround.WASM_PANIC_WORKAROUND;
@@ -45,8 +43,3 @@ pub const PREVIEW_READBACK_LOOP = loop.PREVIEW_READBACK_LOOP;
 // ── Callback-backend snippets (preview/callback.zig) ────────────────
 pub const PREVIEW_INIT_CALLBACK = callback.PREVIEW_INIT_CALLBACK;
 pub const PREVIEW_HEARTBEAT_CALLBACK = callback.PREVIEW_HEARTBEAT_CALLBACK;
-
-// ── Editor-preview codegen (preview/editor.zig) ─────────────────────
-pub const EDITOR_PREVIEW_BIND = editor.EDITOR_PREVIEW_BIND;
-pub const EDITOR_PREVIEW_SIM_OPEN = editor.EDITOR_PREVIEW_SIM_OPEN;
-pub const EDITOR_PREVIEW_SIM_CLOSE = editor.EDITOR_PREVIEW_SIM_CLOSE;

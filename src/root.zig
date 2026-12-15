@@ -8,6 +8,7 @@ const config = @import("config.zig");
 pub const material_pipeline = @import("material_pipeline.zig");
 pub const version_floors = @import("version_floors.zig");
 pub const removed_backends = @import("removed_backends.zig");
+pub const removed_studio = @import("removed_studio.zig");
 pub const component_collisions = @import("component_collisions.zig");
 const plugin_event_collisions = @import("plugin_event_collisions.zig");
 const cache = @import("cache.zig");
@@ -43,7 +44,6 @@ pub const plugin_manifest = @import("plugin_manifest.zig");
 pub const plugin_params = @import("plugin_params.zig");
 pub const target_keys = @import("target_keys.zig");
 pub const pack_validate = @import("pack_validate.zig");
-pub const panel_validate = @import("panel_validate.zig");
 const scene_name_lint = @import("scene_name_lint.zig");
 const gui_resolve = @import("gui_resolve.zig");
 pub const app_icon = @import("app_icon.zig");
@@ -103,9 +103,9 @@ test {
     _ = @import("ios_moved_keys.zig");
     _ = @import("removed_backends.zig");
     _ = @import("removed_scripting.zig");
+    _ = @import("removed_studio.zig");
     _ = @import("target_keys.zig");
     _ = @import("plugin_event_collisions.zig");
-    _ = @import("panel_validate.zig");
     _ = @import("lazy_inference.zig");
     _ = @import("cache.zig");
     _ = @import("deps_linker.zig");
@@ -355,19 +355,17 @@ pub fn generate(
     // long before the wasm ASTC swap that derives the field.
     try generate_phases.rejectInternalResourceFields(mutable_resources);
 
-    // ── Editor-preview activation (labelle-studio Play mode) ─────────────
-    // The studio spawns `labelle build --platform=wasm` with
-    // `LABELLE_EDITOR_PREVIEW=1` in the environment; the env propagates
-    // through the CLI into this assembler invocation, so reading it HERE
-    // (instead of adding a CLI flag through labelle-cli) needs no labelle-cli
-    // release. Preview is WASM-ONLY — the browser editor drives the running
-    // game through the `editor_*` wasm exports — so on every other platform
-    // the request is NORMALIZED OFF (not errored): a desktop build run with
-    // the var set must stay byte-identical to a plain build. Zig 0.16 note:
-    // `std.process.hasEnvVarConstant` / `std.posix.getenv` are gone; env
-    // access goes through the process `Environ` (`config.globalEnviron`),
-    // same as `cache/env.zig`.
-    generate_phases.normalizeEditorPreview(allocator, &cfg);
+    // ── labelle-studio Play mode was removed (labelle-assembler#916) ─────
+    // The studio spawned `labelle build --platform=wasm` with
+    // `LABELLE_EDITOR_PREVIEW=1`; a wasm generation that still carries it
+    // fails with a hint naming the removal instead of quietly building a
+    // game the studio cannot drive. Off-wasm the variable was always
+    // ignored, and still is.
+    {
+        const env = config.globalEnviron().getAlloc(allocator, removed_studio.env_var) catch null;
+        defer if (env) |v| allocator.free(v);
+        try removed_studio.checkEnv(cfg.platform == .wasm, env);
+    }
     // Threaded web build (labelle-web#24): same per-generation, wasm-only shape.
     generate_phases.normalizeWasmThreads(allocator, &cfg);
 
@@ -418,23 +416,9 @@ pub fn generate(
     // configuration errors that invalidate the provider outright precede
     // errors about how the provider is pinned.
 
-    // ── Editor-preview link-path gate (#526 review, codex P2) ────────────
-    // The `editor_*` exports reach the emcc link ONLY through the manifest-v2
-    // wasm splice: `renderWasmLinkV2` threads `.editor_preview = true` into
-    // the backend hook's `post_wire`, whose emcc arm adds the
-    // `-sEXPORTED_FUNCTIONS=_main,_editor_*` list. On any other wasm build
-    // path (v1/enum, or a v2 manifest without a wasm platform entry) nothing
-    // threads the export list — a hole-bearing template there would splice
-    // `editor_api` into main.zig while the JS side gets no callable editor
-    // entry points, so Play mode would connect to a game it cannot drive.
-    // Reject at generate time with the same upgrade-hint error the
-    // template-hole check uses. (The tests target never trips this: it is
-    // forced to `.desktop`, so the wasm-only normalization above already
-    // cleared the flag.)
-    //
     // ── ONE provider/manifest check (labelle-cli#471 D1) ─────────────────
     // Every check above — the manifest requirement, version floors, the
-    // provider contracts, the editor-preview link path — plus the platform
+    // provider contracts — plus the platform
     // entry and the callback rule the template load and `main.zig` render
     // make later, run in that order in `provider_contracts.checkProvider`,
     // the same function `describe` calls. Same errors as before.
@@ -512,18 +496,10 @@ pub fn generate(
     var resolved_plugin_params = try generate_phases.resolvePluginParams(allocator, cfg.plugins, game_dir);
     defer plugin_params.freeResolvedList(allocator, &resolved_plugin_params);
 
-    // ── Asset-Plugins Phase 3: studio panel descriptors (#577) ─────────
-    // Validate every `studio/*.panel.jsonc` a plugin (or a pack it bundles)
-    // ships, BEFORE any target is written — a malformed panel is a
-    // generate-time error with a file (and line) location, so the studio
-    // never renders an invalid panel from a generated project. Additive: a
-    // project with no panels is a no-op.
-    try panel_validate.validatePluginPanels(allocator, cfg, game_dir);
-
     // ── Resource path rewrites (grid expansion + compressed-texture swaps) ─
     //
     // Deliberately placed AFTER every validation-only gate above (pack graph,
-    // plugin parameters, studio panels) and BEFORE the target
+    // plugin parameters) and BEFORE the target
     // dir is otherwise populated. Grid expansion WRITES — it synthesises a
     // manifest per `.grid` into the target dir — so it has to obey the same
     // pre-mutation ordering those gates were put first for: a project rejected
@@ -1747,6 +1723,12 @@ pub fn generate(
     //   panels. Every other engine event (input/lifecycle families) is
     //   delivered to authored hooks/flows/scripts and stays under the
     //   text scan.
+    //
+    //   labelle-studio and labelle-scripting were removed (labelle-
+    //   assembler#915/#916), so nothing in labelle dispatches through it
+    //   any more. It stays force-kept while the pinned engines still
+    //   `emitSync` the variant; it goes with the engine's
+    //   `editor_plugin_command` bridge (labelle-engine#950).
     const static_force_consumed_tags = [_][]const u8{
         "engine__editor_plugin_command",
     };

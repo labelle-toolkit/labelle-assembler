@@ -58,9 +58,8 @@ pub const CheckOptions = struct {
 ///      cannot generate: `ExternalBackendNeedsManifest`) and it parses;
 ///   4. the provider contracts: lifecycle privilege, identity, id collision,
 ///      capabilities (skipped for the tests target);
-///   5. the editor-preview wasm link path (only when preview is on);
-///   6. the declared `.build_hook` file exists (staged into every target);
-///   7. exe target only: the `.platforms.<platform>` entry
+///   5. the declared `.build_hook` file exists (staged into every target);
+///   6. exe target only: the `.platforms.<platform>` entry
 ///      (`V2PlatformUnsupported`), the `.build_hook` a non-desktop entry
 ///      needs (`V2PlatformNeedsBuildHook`), its entry template file
 ///      (`TemplateNotFound`), its `.builtin` root build deps
@@ -125,10 +124,6 @@ pub fn checkProvider(
             v.problem = p;
             return v;
         }
-        if (cfg.editor_preview) {
-            v.problem = try editorPreviewProblem(arena, name);
-            return v;
-        }
         if (opts.is_tests_target) return v;
         v.problem = .{ .err = error.ExternalBackendNeedsManifest, .message = try arena.print("labelle-assembler: backend '{s}' ships only the legacy {s} at '{s}'; generating needs {s} " ++
             "(the v1 codegen path is gone).", .{ name, manifest_splice.LEGACY_MANIFEST_NAME, pkg_dir, manifest_v2.V2_MANIFEST_NAME }) };
@@ -155,11 +150,6 @@ pub fn checkProvider(
         v.problem = p;
         return v;
     }
-    // 5. Editor preview needs the v2 wasm link path.
-    if (cfg.editor_preview and m.platforms.wasm == null) {
-        v.problem = try editorPreviewProblem(arena, name);
-        return v;
-    }
 
     // The declared build hook is staged into every target
     // (`stageBackendBuildHook` reads it), the tests target included.
@@ -174,7 +164,7 @@ pub fn checkProvider(
 
     if (opts.is_tests_target) return v;
 
-    // 7. The platform entry and what codegen reads from it.
+    // 6. The platform entry and what codegen reads from it.
     const entry = manifest_v2_splice.platformEntry(m, cfg.platform) orelse {
         v.problem = .{ .err = error.V2PlatformUnsupported, .message = try arena.print("labelle: v2 backend '{s}' declares no `.platforms.{s}` entry — the platform is unsupported by this backend.", .{ name, @tagName(cfg.platform) }) };
         return v;
@@ -271,13 +261,6 @@ fn validatedId(arena: std.mem.Allocator, cfg: ProjectConfig, manifest_id: ?[]con
     var discard: std.Io.Writer.Discarding = .init(&.{});
     backend_registry.checkProviderIdentity(cfg, id, &discard.writer) catch return null;
     return id;
-}
-
-fn editorPreviewProblem(arena: std.mem.Allocator, name: []const u8) !Problem {
-    return .{ .err = error.EditorPreviewUnsupportedByBackend, .message = try arena.print("labelle-assembler: editor-preview build requested (LABELLE_EDITOR_PREVIEW) but " ++
-        "backend '{s}' does not take the manifest-v2 wasm build path — only the v2 wasm " ++
-        "backend hook (post_wire) can thread the editor_* exports into the emcc link. " ++
-        "Upgrade the backend package (labelle-bgfx >= 0.6.1) or build without editor preview", .{name}) };
 }
 
 fn exists(path: []const u8) bool {

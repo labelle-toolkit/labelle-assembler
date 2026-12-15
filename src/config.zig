@@ -43,31 +43,24 @@ pub fn globalEnviron() std.process.Environ {
     return _global_environ;
 }
 
-/// Interpret the `LABELLE_EDITOR_PREVIEW` env-var value (labelle-studio Play
-/// mode). Documented spelling is `LABELLE_EDITOR_PREVIEW=1`; `true` is
-/// accepted as a courtesy alias. Anything else — including `0`, `false`, and
-/// the empty string — is OFF, so `LABELLE_EDITOR_PREVIEW=0` explicitly
-/// disables preview even when a wrapper exported the var. Pure so the parsing
-/// rule is unit-testable without touching the process environment.
-/// Interpret the `LABELLE_WASM_THREADS` env-var value (labelle-web#24): the
-/// same spelling rules as `LABELLE_EDITOR_PREVIEW` (`1`/`true` on, anything
-/// else off).
+/// Interpret the `LABELLE_WASM_THREADS` env-var value (labelle-web#24).
+/// Documented spelling is `LABELLE_WASM_THREADS=1`; `true` is accepted as a
+/// courtesy alias. Anything else, including `0`, `false` and the empty
+/// string, is OFF, so `LABELLE_WASM_THREADS=0` explicitly disables it even
+/// when a wrapper exported the var. Pure so the parsing rule is unit-testable
+/// without touching the process environment.
 pub fn wasmThreadsEnvEnabled(value: []const u8) bool {
-    return editorPreviewEnvEnabled(value);
-}
-
-pub fn editorPreviewEnvEnabled(value: []const u8) bool {
     return std.mem.eql(u8, value, "1") or std.mem.eql(u8, value, "true");
 }
 
-test "editorPreviewEnvEnabled: '1'/'true' enable; '0'/'false'/empty/garbage don't" {
-    try std.testing.expect(editorPreviewEnvEnabled("1"));
-    try std.testing.expect(editorPreviewEnvEnabled("true"));
-    try std.testing.expect(!editorPreviewEnvEnabled("0"));
-    try std.testing.expect(!editorPreviewEnvEnabled("false"));
-    try std.testing.expect(!editorPreviewEnvEnabled(""));
-    try std.testing.expect(!editorPreviewEnvEnabled("yes"));
-    try std.testing.expect(!editorPreviewEnvEnabled("TRUE"));
+test "wasmThreadsEnvEnabled: '1'/'true' enable; '0'/'false'/empty/garbage don't" {
+    try std.testing.expect(wasmThreadsEnvEnabled("1"));
+    try std.testing.expect(wasmThreadsEnvEnabled("true"));
+    try std.testing.expect(!wasmThreadsEnvEnabled("0"));
+    try std.testing.expect(!wasmThreadsEnvEnabled("false"));
+    try std.testing.expect(!wasmThreadsEnvEnabled(""));
+    try std.testing.expect(!wasmThreadsEnvEnabled("yes"));
+    try std.testing.expect(!wasmThreadsEnvEnabled("TRUE"));
 }
 
 /// Graphics / windowing backend selection. `null` is a headless backend
@@ -1350,22 +1343,8 @@ pub const ProjectConfig = struct {
     /// NOT parsed from ZON. Generators check this field, not `gui`.
     resolved_gui: ?ResolvedGui = null,
 
-    /// Editor-preview build (labelle-studio Play mode, wasm only). Not meant
-    /// to be set in `project.labelle` — activated per-generation by the
-    /// `LABELLE_EDITOR_PREVIEW=1` env var (read in `generate`; the studio
-    /// spawns `labelle build --platform=wasm` with it set and the env
-    /// propagates through the CLI into the assembler child) or by the
-    /// assembler's own `--editor-preview` flag. When true AND the platform is
-    /// wasm, the generated wasm main.zig binds the engine's `editor_api`
-    /// (bind / shouldTick sim gate / per-frame editor sync) and the generated
-    /// build.zig threads `.editor_preview = true` into the backend hook's
-    /// `post_wire` so the emcc link keeps the `editor_*` exports alive.
-    /// `generate` normalizes this OFF for every non-wasm platform, so a
-    /// stray env var can never perturb a desktop/android/ios build.
-    editor_preview: bool = false,
-
-    /// Threaded web build (Emscripten pthreads, labelle-web#24). Like
-    /// `editor_preview`, NOT meant to be set in `project.labelle`: activated
+    /// Threaded web build (Emscripten pthreads, labelle-web#24). NOT meant
+    /// to be set in `project.labelle`: activated
     /// per-generation by `LABELLE_WASM_THREADS=1` (the web provider runs its
     /// threaded build with it set, next to a single-threaded fallback build)
     /// or by the assembler's own `--wasm-threads` flag, and normalized OFF for
@@ -1412,10 +1391,10 @@ pub const ProjectConfig = struct {
             // Extracted out-of-tree (#386 Phase 6c) — `.backend = .<tag>` resolves
             // to the provider package, not a bundled slot.
             // 0.6.x ships the editor-preview wasm template holes + hook field
-            // (labelle-bgfx#25, comment fix in 0.6.2) — paired with this
-            // assembler's LABELLE_EDITOR_PREVIEW support so a preview build
-            // resolves a hole-bearing backend. 0.6.3 grows the emcc export
-            // list with `_editor_set_state` (editor contract v1.1). 0.6.4
+            // (labelle-bgfx#25, comment fix in 0.6.2) for labelle-studio's
+            // Play mode, since removed (labelle-assembler#916); the assembler
+            // still fills the holes empty. 0.6.3 grew the emcc export list
+            // with `_editor_set_state` (editor contract v1.1). 0.6.4
             // declares the bgfx-Android callback lifecycle SHAPE in its v2
             // manifest (#461), so the assembler selects it from data instead of
             // the `is_bgfx_android` enum branch. The hole-bearing wasm template
