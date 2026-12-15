@@ -34,14 +34,12 @@ draw features from, but they are deliberately minimal, not "games":
 | `plugin-controllers`          | `.null`        | plugin `Controller` setup/tick/deinit lifecycle     |
 | `camera-builtin`              | `.null`        | engine built-in `Camera` component pass-through     |
 | `fantasy-dungeon`             | `.null`        | asset-plugin: bundled packs + atlases, zero config  |
-| `scripting-smoke`             | `.null`+null-sib | Lua scripting via `labelle-scripting` (declare mode) |
 
 Grounded feature surfaces available today (from these fixtures + the
 sibling packages): sprites + `AnimationDef` cycling, camera-layer stack
 (`labelle-gfx/src/layer.zig`: `world` / `screen` / `screen_fill`), packs
 (`docs/packs.md`), flows, asset streaming, tilemaps (`.tmx` embedding,
-T2 Phase 4 / #560), and scripting languages via `labelle-scripting`
-(lua, ruby). Materials are gated on gfx#305 and are therefore a
+T2 Phase 4 / #560). Materials are gated on gfx#305 and are therefore a
 *deferred* showcase entry, not a launch one.
 
 ### Scene format note (engine v2.0, #592)
@@ -64,22 +62,19 @@ backend-selectable; the headless ones also run in CI).
 | # | Game                | Primary feature                          | Ships on   | CI assertion            | Status / seed candidate            |
 |---|---------------------|------------------------------------------|------------|-------------------------|------------------------------------|
 | 1 | **parallax-scroll** | camera layers + parallax (`screen_fill` / `world` / `screen`) | `.null` (→ raylib/bgfx) | transcript (`scrolled=N`) | **scaffolded + verified** (this repo) |
-| 2 | **scripting-smoke** | Lua gameplay script via `labelle-scripting` | `.null`+null-sib | transcript (`LUA_*`) | **scaffolded + verified** (this repo, ticket seed) |
-| 3 | **ruby-orbit**      | Ruby gameplay script via `labelle-scripting` | `.null`+null-sib | transcript (`RUBY_*`) | **scaffolded + verified** (this repo, ticket seed) |
-| 4 | **coin-collector**  | full gameplay loop: queries, homing, collision, `destroyEntity`, win | `.null` (→ raylib/bgfx) | transcript (`score`/`cleared`) | **scaffolded + verified** (this repo) |
-| 5 | **event-relay**     | game event bus + game-root `events/`+`hooks/` (pure Zig) | `.null` (→ any) | transcript (`emit`/`pulse`) | **scaffolded + verified** (this repo) |
-| 6 | **pack-city**       | packs wall as a real game                | bgfx       | generate + build (CI) | **scaffolded + verified** (#611)   |
-| 7 | **sprite-runner**   | sprite atlas + `AnimationDef` + `SpriteAnimation` | raylib (sokol until #914) | generate + build (CI) | **scaffolded + verified** (#611)   |
-| 8 | **tile-explorer**   | `.tmx` tilemap + camera follow           | raylib     | generate + build (CI) | **scaffolded + verified** (#611)   |
-| 9 | **material-demo**   | post-fx set (bloom/vignette/color_grade/crt) | bgfx   | generate + build (CI) | **scaffolded + verified** (#611)   |
+| 2 | **coin-collector**  | full gameplay loop: queries, homing, collision, `destroyEntity`, win | `.null` (→ raylib/bgfx) | transcript (`score`/`cleared`) | **scaffolded + verified** (this repo) |
+| 3 | **event-relay**     | game event bus + game-root `events/`+`hooks/` (pure Zig) | `.null` (→ any) | transcript (`emit`/`pulse`) | **scaffolded + verified** (this repo) |
+| 4 | **pack-city**       | packs wall as a real game                | bgfx       | generate + build (CI) | **scaffolded + verified** (#611)   |
+| 5 | **sprite-runner**   | sprite atlas + `AnimationDef` + `SpriteAnimation` | raylib (sokol until #914) | generate + build (CI) | **scaffolded + verified** (#611)   |
+| 6 | **tile-explorer**   | `.tmx` tilemap + camera follow           | raylib     | generate + build (CI) | **scaffolded + verified** (#611)   |
+| 7 | **material-demo**   | post-fx set (bloom/vignette/color_grade/crt) | bgfx   | generate + build (CI) | **scaffolded + verified** (#611)   |
 
-Games 1–5 are scaffolded + verified end-to-end in this repo (generate →
-`zig build` → deterministic headless run). 2 and 3 are the ticket's
-explicit scripting seed candidates (Lua + Ruby). 6 is the ticket's packs
-seed. 7–8 round out the sprite/animation and tilemap surfaces; 9 landed
+Games 1–3 are scaffolded + verified end-to-end in this repo (generate →
+`zig build` → deterministic headless run). 4 is the ticket's packs
+seed. 5–6 round out the sprite/animation and tilemap surfaces; 7 landed
 once gfx#305 shipped (post-fx half — see below).
 
-Each of games 6–9 ships a committed `preview.png` — a **deterministic
+Each of games 4–7 ships a committed `preview.png` — a **deterministic
 still of the authored scene**, composed from the game's real
 atlases/`.tmx` (not an engine frame, not captured in CI). The true engine
 screenshot is captured manually with `labelle run --screenshot=` /
@@ -87,7 +82,7 @@ screenshot is captured manually with `labelle run --screenshot=` /
 needs a GUI session (or `xvfb` on Linux CI), so it is not part of the
 generate+build CI assertion above.
 
-### Games 6–9 (labelle-assembler#611) — released runtime, in-tree assembler
+### Games 4–7 (labelle-assembler#611) — released runtime, in-tree assembler
 
 > **Update (labelle-assembler#914):** the sokol backend was removed from
 > labelle. sprite-runner moved to raylib on the Zig 0.17 pin set
@@ -95,7 +90,7 @@ generate+build CI assertion above.
 > builds it as a raylib game. The sokol notes in this section are kept as
 > the #611 record.
 
-Games 6–9 pin a **released RUNTIME** package set + released backends —
+Games 4–7 pin a **released RUNTIME** package set + released backends —
 tile-explorer and sprite-runner on core 1.26.0 / engine 2.6.0 / gfx 1.28.1,
 the two bgfx games (pack-city, material-demo) on core 1.32.0 / engine 2.12.2
 / gfx 1.30.1 because their bgfx 0.20.0 pin has a hard core floor of 1.28.0
@@ -153,14 +148,6 @@ The two precise findings this cohort surfaced:
   therefore exercises the post-fx half; the material half is tracked as
   labelle-engine#789.
 
-> **`+null-sib`** = the scripting games pin the backend to a
-> `labelle-null` SIBLING checkout (not the registry `.null` shorthand),
-> because the generated main's `script_contract.bind` touchpoint lives in
-> labelle-null's `templates/headless.txt` and the registry release
-> predates it. CI clones labelle-null beside the repo (branch fallback,
-> same pattern as core/engine). Switch to a registry pin once labelle-null
-> cuts a release carrying the touchpoint.
-
 ## Proposed showcase-repo layout
 
 ```
@@ -173,8 +160,6 @@ labelle-showcase/
 │   │   ├── scenes/main.jsonc
 │   │   ├── components/parallax.zig
 │   │   └── scripts/playing/10_parallax_scroll.zig
-│   ├── scripting-smoke/
-│   ├── ruby-arena/
 │   └── …
 └── docs/
     └── adding-a-game.md          # the conventions below
@@ -223,20 +208,16 @@ For each game, per its "CI assertion" column:
 
 ## Games delivered in this repo
 
-Five games (#1–#5) are scaffolded and verified end to end
+Three games (#1–#3) are scaffolded and verified end to end
 (`assembler install` → `generate` → `zig build` → deterministic headless
 run on `.null`):
 
 | Game            | Verified transcript (headless)                                   |
 |-----------------|------------------------------------------------------------------|
 | parallax-scroll | `[parallax] frame=N scrolled=6` — sky + hud stay fixed           |
-| scripting-smoke | ordered `LUA_*` milestone sequence (declare-mode round-trip)     |
-| ruby-orbit      | ordered `RUBY_*` sequence (`RUBY_INIT … RUBY_MOVED_X_50.0 … RUBY_DONE`) |
 | coin-collector  | `score`/`coins_left` per frame, `[collector] cleared` on frame 87 |
 | event-relay     | `[relay] emit n=N` paired with the hook's `[relay] pulse n=N`     |
 
 Each is the concrete template its grid row follows, and each lifts into
 the showcase repo's `games/<name>/` with only the version-pin edit
-described above (plus, for the scripting games, swapping the two `local:`
-deps — the plugin and labelle-null — for registry pins once a
-touchpoint-carrying labelle-null release exists).
+described above.

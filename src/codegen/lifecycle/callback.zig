@@ -40,7 +40,6 @@ const immersive = @import("immersive.zig");
 const resource_loader = @import("../blocks/resource_loader.zig");
 const tilemap_assets = @import("../blocks/tilemap_assets.zig");
 const post_fx_block = @import("../blocks/post_fx.zig");
-const scripting_splice = @import("../../scripting_splice.zig");
 
 const ProjectConfig = config.ProjectConfig;
 
@@ -228,44 +227,12 @@ pub fn Mixin(comptime Self: type) type {
 
             try w.writeAll("    runner.setup(&g);\n");
 
-            // Embedded language scripts (labelle-assembler#593) — mirrors the
-            // loop-path emission in `loop.zig`: register every collected
-            // script-dir source (`scripts/`, or the deprecated legacy dir
-            // on the grace fallback — the splice's `dir`) with the
-            // scripting plugin BEFORE `PluginControllers.setup` below boots
-            // the VM. Pre-ordered entries (components/ declarations first,
-            // then scripts — numeric prefixes first, stems
-            // prefix-stripped; target-relative files), byte-stable; no-op
-            // for splice-less projects. EMBED family only (labelle-engine#741):
-            // native-compiled splices link, never embed — see loop.zig.
-            if (self.scripting) |s| {
-                if (s.family == .embed and s.scripts.len > 0) {
-                    try w.writeByte('\n');
-                    try w.print("    // Embedded {s} scripts (via @embedFile) — registered with the\n", .{s.language});
-                    try w.writeAll("    // scripting plugin before PluginControllers.setup boots the VM.\n");
-                    for (s.scripts) |script| {
-                        try w.print("    scripting.registerScript(\"{s}\", @embedFile(\"{s}\"));\n", .{ script.name, script.file });
-                    }
-                    try w.writeByte('\n');
-                }
-            }
-
             if (cfg.plugins.len > 0) {
                 try w.writeAll("    PluginSystems.setup(&g);\n");
                 // Plugin controllers: setup on scene load. Deinit is emitted by
                 // `buildCallbackCleanupCode` since callback backends don't share
                 // the `defer` scope of init. RFC-plugin-controllers §2.
                 try w.writeAll("    PluginControllers.setup(&g) catch @panic(\"plugin controller setup failed\");\n");
-            }
-
-            // Dev-mode script hot reload (labelle-assembler#637) — mirrors the
-            // loop-path emission in `loop.zig` (see the rationale there):
-            // desktop only, embed family + v0.12.0 capability self-gated,
-            // comptime Debug-gated in the emitted code. Only a desktop callback
-            // backend reaches it; wasm/android/ios never see this (no editable
-            // source tree beside the binary).
-            if (cfg.platform == .desktop) {
-                if (self.scripting) |s| try scripting_splice.emitHotReloadWatch(w, s);
             }
 
             // ── Android immersive mode ──────────────────────────────────────

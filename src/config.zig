@@ -286,11 +286,14 @@ pub const PluginDep = struct {
     /// design review). Plugin options deliberately do NOT become bespoke
     /// `PluginDep` fields; they ride this one nested literal:
     ///
-    ///     .{ .name = "scripting", .repo = "github.com/labelle-toolkit/labelle-scripting",
-    ///        .version = "…", .params = .{ .language = "lua" } },
+    ///     .{ .name = "pathfinder", .repo = "github.com/acme/pathfinder",
+    ///        .version = "…", .params = .{ .grid_size = 32 } },
     ///
-    /// `Params` below is the v1 slice of the mechanism. `null` = the plugin
-    /// takes no parameters (every entry before #584) → byte-identical default.
+    /// The tolerant parse (`plugin_params.parseProjectConfig`) blanks the
+    /// literal to `.{}` before the typed parse, so this is only the
+    /// present-or-absent marker; the keys and values ride `params_bag`
+    /// below. `null` = the entry spells no `.params` → byte-identical
+    /// default.
     params: ?Params = null,
 
     /// The GENERIC params bag (#591): every `.params` key/value pair as the
@@ -307,56 +310,14 @@ pub const PluginDep = struct {
     /// frees the bag with it.
     params_bag: ?[]const @import("plugin_params.zig").Param = null,
 
-    /// The typed FAST-PATH slice of the params mechanism (#589): `language`
-    /// is the one natively recognized param — a schema-less plugin (every
-    /// published scripting pin predating #591's `.params_schema`) may set it
-    /// and nothing else. Kept closed deliberately: an unknown key here is a
-    /// hard parse error BY CONSTRUCTION for any caller on the plain typed
-    /// parse (`ignore_unknown_fields = false`), so nothing silently drops if
-    /// the tolerant `plugin_params.parseProjectConfig` path is bypassed.
-    /// Schema-declared params (#591) ride `params_bag` above and SUPERSEDE
-    /// this fast path the moment the plugin publishes a schema.
-    pub const Params = struct {
-        /// Script language this plugin provides (RFC-LANGUAGE-PLUGINS revs
-        /// 8–9, epic labelle-engine#237, assembler#584). Set on the ONE
-        /// scripting plugin entry (`labelle-scripting`):
-        /// `.params = .{ .language = "lua" }`. Deliberately SINGULAR — one
-        /// script language per project; mixing is unrepresentable in config.
-        /// Validated at generate time (`language_policy`): the value must be
-        /// a supported language and at most one `.plugins` entry may set it.
-        /// Parse + validate only for now — no codegen consumes it yet (the
-        /// scripting plugin that does lands separately).
-        language: ?[]const u8 = null,
-    };
-
-    /// The entry's declared script language, whichever spelling carried it:
-    /// the typed `.params.language` fast path (#589 — in-code literals and
-    /// the closed typed parse) or a `language` entry in the generic
-    /// `params_bag` (#591 — the tolerant parse extracts every `.params` key
-    /// there), spelled EITHER as the legacy string (`.language = "lua"`) or
-    /// as the enum literal (`.language = .lua`) a schema-declared enum param
-    /// accepts. The single accessor `language_policy` and the scripting
-    /// splice resolve through — and they run BEFORE param resolution, so a
-    /// spelling missed here would silently skip the one-language checks and
-    /// the whole splice (#591 review P2). When both the typed field and the
-    /// bag are set (only possible on a hand-built config) the typed field
-    /// wins; the parse path never populates both.
-    pub fn declaredLanguage(self: PluginDep) ?[]const u8 {
-        if (self.params) |p| {
-            if (p.language) |lang| return lang;
-        }
-        if (self.params_bag) |bag| {
-            for (bag) |param| {
-                if (std.mem.eql(u8, param.name, "language")) {
-                    return switch (param.value) {
-                        .str, .enum_tag => |s| s,
-                        else => null,
-                    };
-                }
-            }
-        }
-        return null;
-    }
+    /// The typed slot `.params` parses into. Deliberately EMPTY: every key
+    /// is plugin-declared and rides `params_bag`, so a key spelled here by
+    /// a caller on the plain typed parse is a hard parse error by
+    /// construction (`ignore_unknown_fields = false`) — nothing silently
+    /// drops if the tolerant `plugin_params.parseProjectConfig` path is
+    /// bypassed. (Its one former field, the script `language`, went with
+    /// labelle-scripting, labelle-assembler#915.)
+    pub const Params = struct {};
 
     /// Returns true if this plugin uses a local path.
     /// Supports `local:../path` (relative to project) and `@libs/path` (inside project).
@@ -1711,50 +1672,32 @@ test "AssetCompression.formatFor maps platforms; default is png everywhere" {
     try std.testing.expectEqual(AssetFormat.png, mixed.formatFor(.wasm)); // web -> wasm
 }
 
-test "PluginDep: `.params = .{ .language = … }` parses from ZON and defaults to null (#584)" {
-    // The project.labelle `.plugins` entries parse through the same typed ZON
-    // path `main.zig` uses; `.params` is additive — an entry that omits it
-    // must land on the byte-identical `null` default.
+test "PluginDep: an EMPTY `.params` parses present; an omitted one defaults to null (#584)" {
+    // `.params = .{}` is what the tolerant parse leaves for the typed parse
+    // (every key rides `params_bag`); an entry that omits it must land on
+    // the byte-identical `null` default.
     const alloc = std.testing.allocator;
     const src: [:0]const u8 =
         \\.{
-        \\    .{ .name = "labelle-scripting", .version = "0.1.0", .params = .{ .language = "lua" } },
+        \\    .{ .name = "pathfinder", .version = "4.0.1", .params = .{} },
         \\    .{ .name = "pathfinding", .version = "4.0.1" },
         \\}
     ;
     const parsed = try zon_owned.fromSliceAlloc([]const PluginDep, alloc, src, null, .{});
     defer zon_owned.free(alloc, parsed);
-    try std.testing.expectEqual(@as(usize, 2), parsed.len);
-    try std.testing.expectEqualStrings("lua", parsed[0].params.?.language.?);
+    try std.testing.expect(parsed[0].params != null);
     try std.testing.expect(parsed[1].params == null);
 }
 
-test "PluginDep: an EMPTY `.params` bag parses — every param stays null (#584)" {
-    // `.params = .{}` is legal: the bag is present, no parameter is set. The
-    // policy layer treats it exactly like an absent bag (no script language
-    // declared).
-    const alloc = std.testing.allocator;
-    const src: [:0]const u8 =
-        \\.{
-        \\    .{ .name = "labelle-scripting", .version = "0.1.0", .params = .{} },
-        \\}
-    ;
-    const parsed = try zon_owned.fromSliceAlloc([]const PluginDep, alloc, src, null, .{});
-    defer zon_owned.free(alloc, parsed);
-    try std.testing.expect(parsed[0].params != null);
-    try std.testing.expect(parsed[0].params.?.language == null);
-}
-
-test "PluginDep: an unknown key inside `.params` is a hard parse error (#584)" {
+test "PluginDep: a key inside `.params` on the plain typed parse is a hard parse error (#584)" {
     // BY CONSTRUCTION: the project.labelle parse uses the default
-    // `ignore_unknown_fields = false`, so a key `Params` doesn't declare
-    // fails the parse — nothing silently drops. Schema-declared params (a
-    // plugin publishing its own accepted keys) are the plugin params
-    // follow-up ticket.
+    // `ignore_unknown_fields = false` and `Params` declares nothing, so a
+    // caller that bypasses the tolerant parse cannot silently drop a param.
+    // That includes the removed script `language` (labelle-assembler#915).
     const alloc = std.testing.allocator;
     const src: [:0]const u8 =
         \\.{
-        \\    .{ .name = "labelle-scripting", .version = "0.1.0", .params = .{ .lenguage = "lua" } },
+        \\    .{ .name = "pathfinder", .version = "4.0.1", .params = .{ .language = "lua" } },
         \\}
     ;
     // Diagnostics rather than `null`: (a) the parser's owned
@@ -1768,38 +1711,7 @@ test "PluginDep: an unknown key inside `.params` is a hard parse error (#584)" {
     );
     const rendered = try alloc.print("{f}", .{&diag});
     defer alloc.free(rendered);
-    try std.testing.expect(std.mem.indexOf(u8, rendered, "unexpected field 'lenguage'") != null);
-    try std.testing.expect(std.mem.indexOf(u8, rendered, "supported: 'language'") != null);
-}
-
-test "PluginDep.declaredLanguage: typed field, bag string, AND bag enum literal all resolve (#591 P2)" {
-    const Param = @import("plugin_params.zig").Param;
-
-    // Typed fast path (#589 in-code literals).
-    const typed = PluginDep{ .name = "s", .params = .{ .language = "lua" } };
-    try std.testing.expectEqualStrings("lua", typed.declaredLanguage().?);
-
-    // Bag, legacy string spelling.
-    const str_bag = [_]Param{.{ .name = "language", .value = .{ .str = "lua" } }};
-    const via_str = PluginDep{ .name = "s", .params_bag = &str_bag };
-    try std.testing.expectEqualStrings("lua", via_str.declaredLanguage().?);
-
-    // Bag, ENUM-LITERAL spelling (`.language = .lua` against a schema that
-    // declares `language` as an enum). The policy gate and the scripting
-    // splice read this accessor BEFORE param resolution — before the fix a
-    // null here silently skipped the one-language checks and the splice.
-    const enum_bag = [_]Param{.{ .name = "language", .value = .{ .enum_tag = "lua" } }};
-    const via_enum = PluginDep{ .name = "s", .params_bag = &enum_bag };
-    try std.testing.expectEqualStrings("lua", via_enum.declaredLanguage().?);
-
-    // A `language` of any other shape is no declaration (resolution rejects
-    // it against a schema; the schema-less path errors on it loudly).
-    const int_bag = [_]Param{.{ .name = "language", .value = .{ .int = 1 } }};
-    const via_int = PluginDep{ .name = "s", .params_bag = &int_bag };
-    try std.testing.expect(via_int.declaredLanguage() == null);
-
-    // No params at all.
-    try std.testing.expect((PluginDep{ .name = "s" }).declaredLanguage() == null);
+    try std.testing.expect(std.mem.indexOf(u8, rendered, "unexpected field 'language'") != null);
 }
 
 test "effectiveGamepad: bgfx/wgpu default to .none, other backends to .auto, explicit honored (assembler#533)" {

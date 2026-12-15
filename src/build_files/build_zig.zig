@@ -10,7 +10,6 @@ const tpl = @import("../template.zig");
 const config = @import("../config.zig");
 const plugin_params = @import("../plugin_params.zig");
 const plugin_build_steps = @import("../plugin_build_steps.zig");
-const scripting_csharp = @import("../scripting_csharp.zig");
 const backend_registry = @import("../backend_registry.zig");
 const capabilities = @import("../capabilities.zig");
 const scan = @import("../codegen/scan.zig");
@@ -464,19 +463,6 @@ pub const PluginBuildStepsWiring = struct {
     /// order). Each becomes one `addLibraryPath` on the artifact's root
     /// module. Empty for every pre-crystal plugin — byte-identity holds.
     library_paths: []const []const u8 = &.{},
-    /// The steps publish RUNTIME-LOADED outputs into `{cache}` — the C#
-    /// CoreCLR-host contract (labelle-assembler#617): the link-less
-    /// `dotnet publish` step's output dir IS the runtime payload (the
-    /// managed assembly + its runtimeconfig/deps.json), so the emission
-    /// additionally stages it where the plugin's hostfxr vm resolves the
-    /// assembly — an InstallDir step copying `{cache}` beside the
-    /// installed exe (`emitPluginBuildSteps`), plus the `run` step's
-    /// `LABELLE_CS_ASSEMBLY_DIR` env pointing at `{cache}` (the desktop
-    /// footer — `zig build run` executes the CACHED binary, which has no
-    /// assembly beside it). Decided by root.zig via
-    /// `scripting_csharp.stagesRuntimeOutputs`; default false keeps every
-    /// other project's build.zig byte-identical.
-    stage_runtime_outputs: bool = false,
 };
 
 /// Emit one declared argv element as generated build.zig source.
@@ -625,7 +611,7 @@ fn emitPluginBuildSteps(
         try w.writeAll("    const plugin_build_target_triple = target.result.zigTriple(b.allocator) catch @panic(\"OOM\");\n");
     }
     if (wants_crystal_target) {
-        // The labelle-scripting `crystalTriple` mapping, verbatim: crystal's
+        // The `crystalTriple` mapping: crystal's
         // `--target` names are not zig triples, and only the desktop
         // macos/linux × aarch64/x86_64 cells exist. The @panic arms are
         // unreachable for supported projects (the generate-time `.os` +
@@ -657,10 +643,8 @@ fn emitPluginBuildSteps(
 
     for (entries) |e| {
         // The {cache} const: per plugin, only when an arg references it
-        // (artifact paths use b.path directly and never need the const) —
-        // or when the runtime-output staging references it (#617: the
-        // InstallDir source + the run step's env var below).
-        var wants_cache = e.stage_runtime_outputs;
+        // (artifact paths use b.path directly and never need the const).
+        var wants_cache = false;
         for (e.steps) |s| {
             for (s.command) |arg| {
                 if (plugin_build_steps.containsPlaceholder(arg, plugin_build_steps.PLACEHOLDER_CACHE)) wants_cache = true;
@@ -759,38 +743,7 @@ fn emitPluginBuildSteps(
         // The game artifact waits for the plugin's LAST step; the chain
         // orders everything before it.
         try w.print("    {s}.step.dependOn(&plugin_{s}_build_step_{d}.step);\n", .{ artifact, e.plugin_name, e.steps.len - 1 });
-
-        // Runtime outputs beside the binary (labelle-assembler#617): the
-        // link-less steps publish runtime-LOADED artifacts (the C# managed
-        // assembly + its runtimeconfig/deps.json) into `{cache}` — install
-        // that dir's contents next to the exe so the plugin's hostfxr host
-        // resolves the assembly beside the shipped binary, and `zig build`
-        // alone yields a complete, deployable game dir. Desktop-exe only:
-        // the csharp steps are desktop-allowlisted, and only the exe target
-        // installs a runnable binary.
-        if (e.stage_runtime_outputs and std.mem.eql(u8, artifact, "exe")) {
-            try w.print("    // Runtime outputs of plugin '{s}' (labelle-assembler#617): stage the\n", .{e.plugin_name});
-            try w.writeAll("    // published managed assembly (+ runtimeconfig/deps.json) beside the exe.\n");
-            try w.print("    const plugin_{s}_runtime_outputs = b.addInstallDirectory(.{{\n", .{e.plugin_name});
-            try w.print("        .source_dir = b.graph.cwdRelativePath(plugin_{s}_build_cache),\n", .{e.plugin_name});
-            try w.writeAll("        .install_dir = .bin,\n");
-            try w.writeAll("        .install_subdir = \"\",\n");
-            try w.writeAll("    });\n");
-            try w.print("    plugin_{s}_runtime_outputs.step.dependOn(&plugin_{s}_build_step_{d}.step);\n", .{ e.plugin_name, e.plugin_name, e.steps.len - 1 });
-            try w.print("    b.getInstallStep().dependOn(&plugin_{s}_runtime_outputs.step);\n", .{e.plugin_name});
-        }
     }
-}
-
-/// The (single) wiring entry whose steps publish runtime-loaded outputs
-/// (labelle-assembler#617), if any — drives the desktop footer's
-/// `run_cmd` env injection. One scripting plugin per project is already
-/// policy-enforced (#584), so first-match is exhaustive.
-fn runtimeOutputsEntry(entries: []const PluginBuildStepsWiring) ?PluginBuildStepsWiring {
-    for (entries) |e| {
-        if (e.stage_runtime_outputs) return e;
-    }
-    return null;
 }
 
 pub const BuildZigOptions = struct {
@@ -865,16 +818,6 @@ pub const BuildZigOptions = struct {
     /// #461). Null means no v2 manifest → codegen hard-errors. Tests pass
     /// `"backend.manifest.v2.zon"` explicitly to drive the v2 path against a fixture.
     backend_manifest_name: ?[]const u8 = null,
-    /// Scripting plugin build wiring (labelle-assembler#593). When set, the
-    /// `.plugins` entry whose name matches `plugin_name` gets
-    /// `.language = .<language>` appended to its `b.dependency` args, driving
-    /// labelle-scripting's `-Dlanguage` build option (which language
-    /// sub-module + vendored VM the plugin embeds). `language` comes from the
-    /// validated `.params.language` — a frozen built-in OR a manifest
-    /// `.languages` row (#619), always `isLanguageIdentifier`-shaped so it is
-    /// a valid enum-literal spelling. Defaults to null —
-    /// splice-less projects keep a byte-identical build.zig.
-    scripting: ?ScriptingDep = null,
     /// Schema-declared plugin params (labelle-assembler#591): one entry per
     /// plugin that resolved a non-empty schema. Each emits — inside the
     /// shared plugin-injection block, so every platform and the tests target
@@ -893,22 +836,6 @@ pub const BuildZigOptions = struct {
     /// broke the build for any plugin that does not take it. Ignored off
     /// iOS. Defaults to empty.
     ios_sdk_path_plugins: []const []const u8 = &.{},
-
-    pub const ScriptingDep = struct {
-        plugin_name: []const u8,
-        language: []const u8,
-        /// Dev-mode hot reload (labelle-assembler#637): when true, the
-        /// scripting plugin's dep args also gain
-        /// `.hot_reload = optimize == .Debug` — Debug builds compile the
-        /// plugin's disk watcher + tick pump in (`labelle run`'s default),
-        /// release builds keep the option at its off default, so nothing
-        /// ships. Set from `scripting_splice.buildDepHotReload` (embed
-        /// family + capability probe + never-tests-target + desktop);
-        /// MUST stay false for a plugin predating the option — an unknown
-        /// dependency option is a hard `zig build` error. Default false
-        /// keeps every existing caller byte-identical.
-        hot_reload: bool = false,
-    };
 };
 
 fn takesIosSdkPath(opts: BuildZigOptions, plugin_name: []const u8) bool {
@@ -1110,35 +1037,13 @@ pub fn generateBuildZig(allocator: std.mem.Allocator, cfg: ProjectConfig, opts: 
 
     // Plugin dep/module declarations (for all declared plugins)
     for (cfg.plugins) |plugin| {
-        // Scripting plugin (labelle-assembler#593): thread the project's
-        // declared script language into the plugin's `-Dlanguage` build
-        // option, selecting which language sub-module (and vendored VM) the
-        // plugin embeds. Empty for every other plugin — and for every
-        // project without the splice — so existing dep args stay
-        // byte-identical. The language is emitted as an ENUM LITERAL
-        // (`.language = .<name>`), so `language_policy.isLanguageIdentifier`
-        // gates every declared language (frozen built-in OR manifest
-        // `.languages` row — #619) to a bare `[a-z][a-z0-9_]*` identifier
-        // that both spells a valid enum literal and cannot overflow the
-        // fixed buffer. Dev-mode hot reload (#637): a
-        // capable splice additionally passes `.hot_reload = optimize ==
-        // .Debug` — the plugin's watcher/pump compile into Debug builds
-        // (`labelle run`'s default) and stay at the off default for release;
-        // see `ScriptingDep.hot_reload` for the gate set.
-        var scripting_lang_buf: [96]u8 = undefined;
-        const scripting_lang_arg: []const u8 = blk: {
-            const s = opts.scripting orelse break :blk "";
-            if (!std.mem.eql(u8, s.plugin_name, plugin.name)) break :blk "";
-            const hot: []const u8 = if (s.hot_reload) ", .hot_reload = optimize == .debug" else "";
-            break :blk std.mem.print(&scripting_lang_buf, ", .language = .{s}{s}", .{ s.language, hot }) catch unreachable;
-        };
         if (cfg.platform == .ios and takesIosSdkPath(opts, plugin.name)) {
             // Pass the iOS SDK path so a plugin's C dependencies find system
             // headers — ONLY to a plugin that takes it (#776): Zig rejects an
             // option the dependency's build.zig does not declare.
-            try w.print("    const plugin_{s}_dep = b.dependency(\"labelle_{s}\", .{{ .target = target, .optimize = optimize{s}, .ios_sdk_path = @as(?[]const u8, sdk_path) }});\n", .{ plugin.name, plugin.name, scripting_lang_arg });
+            try w.print("    const plugin_{s}_dep = b.dependency(\"labelle_{s}\", .{{ .target = target, .optimize = optimize, .ios_sdk_path = @as(?[]const u8, sdk_path) }});\n", .{ plugin.name, plugin.name });
         } else {
-            try w.print("    const plugin_{s}_dep = b.dependency(\"labelle_{s}\", .{{ .target = target, .optimize = optimize{s} }});\n", .{ plugin.name, plugin.name, scripting_lang_arg });
+            try w.print("    const plugin_{s}_dep = b.dependency(\"labelle_{s}\", .{{ .target = target, .optimize = optimize }});\n", .{ plugin.name, plugin.name });
         }
         try w.print("    const plugin_{s}_mod = plugin_{s}_dep.module(\"labelle_{s}\");\n", .{ plugin.name, plugin.name, plugin.name });
     }
@@ -1613,21 +1518,12 @@ pub fn generateBuildZig(allocator: std.mem.Allocator, cfg: ProjectConfig, opts: 
 
         // Test-only target (issue #83): close the build function without
         // installing/running the exe. Otherwise emit the regular footer
-        // that wires `b.installArtifact(exe)` and the `run` step — split
-        // into install-run/close halves (byte-identical concatenation)
-        // so a runtime-outputs plugin (#617, the C# managed assembly) can
-        // point the run step's env at the publish dir: `zig build run`
-        // executes the CACHED binary, which has no assembly beside it,
-        // so the hostfxr host resolves it via its documented override.
+        // that wires `b.installArtifact(exe)` and the `run` step (two
+        // template sections, byte-identical concatenation).
         if (opts.is_tests_target) {
             try tpl.writeSection(build_zig_tmpl, "tests_only_footer", w);
         } else {
             try tpl.writeSection(build_zig_tmpl, "footer_install_run", w);
-            if (runtimeOutputsEntry(opts.plugin_build_steps)) |e| {
-                try w.print("    // The run step executes the cached (uninstalled) binary — point the\n" ++
-                    "    // CoreCLR host's documented override at the publish dir (#617).\n" ++
-                    "    run_cmd.setEnvironmentVariable(\"{s}\", plugin_{s}_build_cache);\n", .{ scripting_csharp.RUNTIME_ASSEMBLY_DIR_ENV, e.plugin_name });
-            }
             try tpl.writeSection(build_zig_tmpl, "footer_close", w);
         }
 
@@ -1851,9 +1747,9 @@ test "emitPluginBuildSteps: {staticlib:NAME} artifact + per-OS system_libs — t
     defer aw.deinit();
 
     try emitPluginBuildSteps(testing.allocator, &aw.writer, "exe", &.{.{
-        .plugin_name = "scripting",
-        .package_abs = "/abs/deps/labelle-scripting",
-        .cache_rel = "plugin-build/scripting",
+        .plugin_name = "nativelib",
+        .package_abs = "/abs/deps/labelle-nativelib",
+        .cache_rel = "plugin-build/nativelib",
         .steps = &.{.{
             .name = "cargo-scripts",
             .command = &.{ "cargo", "build", "--release", "--locked", "--manifest-path", "{package}/native/Cargo.toml", "--target-dir", "{cache}" },
@@ -1873,8 +1769,8 @@ test "emitPluginBuildSteps: {staticlib:NAME} artifact + per-OS system_libs — t
 
     // The artifact path becomes a build-time b.fmt (windows finds its
     // `.lib`, unix its `lib….a` — no per-OS manifest duplication).
-    try testing.expect(std.mem.indexOf(u8, out, "    const plugin_scripting_build_artifact_0 = b.path(b.fmt(\"plugin-build/scripting/release/{s}labelle_rust_scripts{s}\", .{ plugin_build_lib_prefix, plugin_build_lib_ext }));\n") != null);
-    try testing.expect(std.mem.indexOf(u8, out, "    exe.root_module.addObjectFile(plugin_scripting_build_artifact_0);\n") != null);
+    try testing.expect(std.mem.indexOf(u8, out, "    const plugin_nativelib_build_artifact_0 = b.path(b.fmt(\"plugin-build/nativelib/release/{s}labelle_rust_scripts{s}\", .{ plugin_build_lib_prefix, plugin_build_lib_ext }));\n") != null);
+    try testing.expect(std.mem.indexOf(u8, out, "    exe.root_module.addObjectFile(plugin_nativelib_build_artifact_0);\n") != null);
 
     // The per-OS final-link switch: linux + windows arms exactly as
     // declared, NO macos arm (empty list = no arm), else fallthrough.
@@ -1899,9 +1795,9 @@ test "emitPluginBuildSteps: {staticlib:NAME} artifact + per-OS system_libs — t
 
     // Ordering: the switch belongs to the artifact link, after the
     // addObjectFile and before the exe→step dependency close.
-    const add_obj = std.mem.indexOf(u8, out, "addObjectFile(plugin_scripting_build_artifact_0)").?;
+    const add_obj = std.mem.indexOf(u8, out, "addObjectFile(plugin_nativelib_build_artifact_0)").?;
     const sw = std.mem.indexOf(u8, out, "switch (target.result.os.tag)").?;
-    const dep = std.mem.indexOf(u8, out, "exe.step.dependOn(&plugin_scripting_build_step_0.step);").?;
+    const dep = std.mem.indexOf(u8, out, "exe.step.dependOn(&plugin_nativelib_build_step_0.step);").?;
     try testing.expect(add_obj < sw);
     try testing.expect(sw < dep);
 }
@@ -1939,9 +1835,9 @@ test "emitPluginBuildSteps: the crystal shape — {crystal_target} const, artifa
     defer aw.deinit();
 
     try emitPluginBuildSteps(testing.allocator, &aw.writer, "exe", &.{.{
-        .plugin_name = "scripting",
-        .package_abs = "/abs/deps/labelle-scripting",
-        .cache_rel = "plugin-build/scripting",
+        .plugin_name = "nativelib",
+        .package_abs = "/abs/deps/labelle-nativelib",
+        .cache_rel = "plugin-build/nativelib",
         .library_paths = &.{ "/opt/homebrew/lib", "/opt/crystal/lib" },
         .steps = &.{
             .{
@@ -1973,11 +1869,11 @@ test "emitPluginBuildSteps: the crystal shape — {crystal_target} const, artifa
 
     // Artifact-less intermediate: step 0 links nothing (no artifact
     // const), the localization step chains after it and ITS object links.
-    try testing.expect(std.mem.indexOf(u8, out, "plugin_scripting_build_artifact_0") == null);
-    try testing.expect(std.mem.indexOf(u8, out, "    plugin_scripting_build_step_1.step.dependOn(&plugin_scripting_build_step_0.step);\n") != null);
-    try testing.expect(std.mem.indexOf(u8, out, "    const plugin_scripting_build_artifact_1 = b.path(\"plugin-build/scripting/labelle_crystal_scripts_lib.o\");\n") != null);
-    try testing.expect(std.mem.indexOf(u8, out, "    exe.root_module.addObjectFile(plugin_scripting_build_artifact_1);\n") != null);
-    try testing.expect(std.mem.indexOf(u8, out, "    exe.step.dependOn(&plugin_scripting_build_step_1.step);\n") != null);
+    try testing.expect(std.mem.indexOf(u8, out, "plugin_nativelib_build_artifact_0") == null);
+    try testing.expect(std.mem.indexOf(u8, out, "    plugin_nativelib_build_step_1.step.dependOn(&plugin_nativelib_build_step_0.step);\n") != null);
+    try testing.expect(std.mem.indexOf(u8, out, "    const plugin_nativelib_build_artifact_1 = b.path(\"plugin-build/nativelib/labelle_crystal_scripts_lib.o\");\n") != null);
+    try testing.expect(std.mem.indexOf(u8, out, "    exe.root_module.addObjectFile(plugin_nativelib_build_artifact_1);\n") != null);
+    try testing.expect(std.mem.indexOf(u8, out, "    exe.step.dependOn(&plugin_nativelib_build_step_1.step);\n") != null);
 
     // Resolved library paths: one addLibraryPath per entry, declared order.
     const lp_a = std.mem.indexOf(u8, out, "    exe.root_module.addLibraryPath(b.graph.cwdRelativePath(\"/opt/homebrew/lib\"));\n") orelse return error.MissingLibraryPath;
@@ -1986,144 +1882,6 @@ test "emitPluginBuildSteps: the crystal shape — {crystal_target} const, artifa
 
     // The per-OS system libs ride the existing switch emission.
     try testing.expect(std.mem.indexOf(u8, out, "            exe.root_module.linkSystemLibrary(\"iconv\", .{});\n") != null);
-
-    // No runtime-output staging for a linked-artifact language (crystal):
-    // the #617 install wiring is csharp's alone.
-    try testing.expect(std.mem.indexOf(u8, out, "runtime_outputs") == null);
-}
-
-test "emitPluginBuildSteps: the csharp shape (#617) — link-less dotnet publish, runtime outputs installed beside the exe (golden)" {
-    // The csharp `.language_builds` entry as root.zig wires it: ONE
-    // link-less `dotnet publish -o {cache}` step with
-    // `stage_runtime_outputs` decided true (scripting_csharp
-    // .stagesRuntimeOutputs). The publish dir IS the runtime payload, so
-    // the emission adds the InstallDir step staging it beside the exe.
-    var aw: std.Io.Writer.Allocating = .init(testing.allocator);
-    defer aw.deinit();
-
-    try emitPluginBuildSteps(testing.allocator, &aw.writer, "exe", &.{.{
-        .plugin_name = "scripting",
-        .package_abs = "/abs/deps/labelle-scripting",
-        .cache_rel = "plugin-build/scripting",
-        .stage_runtime_outputs = true,
-        .steps = &.{.{
-            .name = "dotnet-publish-scripts",
-            .command = &.{ "dotnet", "publish", "{package}/native-csharp/LabelleScripts.csproj", "-c", "Release", "--self-contained", "false", "-o", "{cache}" },
-        }},
-    }});
-    const out = aw.written();
-
-    // The cache const is FORCED (the -o arg also references it here, but
-    // the install wiring must not depend on that) and the command emits.
-    try testing.expect(std.mem.indexOf(u8, out, "    const plugin_scripting_build_cache = b.root.joinString(b.graph.arena, \"plugin-build/scripting\") catch @panic(\"OOM\");\n") != null);
-    try testing.expect(std.mem.indexOf(u8, out, "b.addSystemCommand(&.{ \"dotnet\", \"publish\"") != null);
-
-    // Link-less: nothing is linked, the exe just depends on the step.
-    try testing.expect(std.mem.indexOf(u8, out, "addObjectFile") == null);
-    try testing.expect(std.mem.indexOf(u8, out, "    exe.step.dependOn(&plugin_scripting_build_step_0.step);\n") != null);
-
-    // THE #617 wiring: an InstallDir step copies {cache} (the publish
-    // output) into the exe's install dir, ordered after the publish and
-    // reached from the default install step — `zig build` alone yields
-    // the assembly beside the binary.
-    try testing.expect(std.mem.indexOf(u8, out, "    const plugin_scripting_runtime_outputs = b.addInstallDirectory(.{\n" ++
-        "        .source_dir = b.graph.cwdRelativePath(plugin_scripting_build_cache),\n" ++
-        "        .install_dir = .bin,\n" ++
-        "        .install_subdir = \"\",\n" ++
-        "    });\n" ++
-        "    plugin_scripting_runtime_outputs.step.dependOn(&plugin_scripting_build_step_0.step);\n" ++
-        "    b.getInstallStep().dependOn(&plugin_scripting_runtime_outputs.step);\n") != null);
-}
-
-test "emitPluginBuildSteps: runtime outputs stage on the exe target only (never wasm/lib)" {
-    // The csharp steps are desktop-allowlisted and only the desktop exe
-    // installs a runnable binary — the lib/wasm emissions must stay free
-    // of the InstallDir wiring even if a wiring entry carried the flag.
-    var aw: std.Io.Writer.Allocating = .init(testing.allocator);
-    defer aw.deinit();
-    try emitPluginBuildSteps(testing.allocator, &aw.writer, "lib", &.{.{
-        .plugin_name = "scripting",
-        .package_abs = "/abs/deps/labelle-scripting",
-        .cache_rel = "plugin-build/scripting",
-        .stage_runtime_outputs = true,
-        .steps = &.{.{ .name = "dotnet-publish-scripts", .command = &.{ "dotnet", "publish", "-o", "{cache}" } }},
-    }});
-    try testing.expect(std.mem.indexOf(u8, aw.written(), "runtime_outputs") == null);
-    try testing.expect(std.mem.indexOf(u8, aw.written(), "    lib.step.dependOn(&plugin_scripting_build_step_0.step);\n") != null);
-}
-
-test "runtimeOutputsEntry: picks the flagged entry, none when absent (footer env gate)" {
-    const flagged = PluginBuildStepsWiring{
-        .plugin_name = "scripting",
-        .package_abs = "/abs",
-        .cache_rel = "plugin-build/scripting",
-        .stage_runtime_outputs = true,
-        .steps = &.{},
-    };
-    const plain = PluginBuildStepsWiring{
-        .plugin_name = "physics",
-        .package_abs = "/abs",
-        .cache_rel = "plugin-build/physics",
-        .steps = &.{},
-    };
-    try testing.expect(runtimeOutputsEntry(&.{ plain, flagged }) != null);
-    try testing.expectEqualStrings("scripting", runtimeOutputsEntry(&.{ plain, flagged }).?.plugin_name);
-    try testing.expect(runtimeOutputsEntry(&.{plain}) == null);
-    try testing.expect(runtimeOutputsEntry(&.{}) == null);
-}
-
-test "generateBuildZig footer (codex #644 round 2): the C# run env + InstallDir bind to the SCRIPTING plugin even when a link-less non-scripting plugin is ordered first" {
-    // The regression scenario at the emission layer: a non-scripting
-    // "helper" whose link-less build is ordered FIRST (stage_runtime_outputs
-    // = false, as root.zig now flags a non-scripting plugin) and the
-    // scripting csharp publish SECOND (stage = true). The footer must point
-    // LABELLE_CS_ASSEMBLY_DIR at the SCRIPTING plugin's publish cache — never
-    // the helper's, which merely happens to build first. (root.zig's DECISION
-    // to flag only the scripting plugin is covered by
-    // `scripting_csharp.stagesRuntimeOutputs`'s unit test; this pins the
-    // emission honors the flag regardless of plugin order.)
-    const allocator = testing.allocator;
-    const helper: PluginBuildStepsWiring = .{
-        .plugin_name = "helper",
-        .package_abs = "/abs/deps/labelle-helper",
-        .cache_rel = "plugin-build/helper",
-        .stage_runtime_outputs = false,
-        .steps = &.{.{ .name = "helper-build", .command = &.{ "dotnet", "publish", "-o", "{cache}" } }},
-    };
-    const scripting: PluginBuildStepsWiring = .{
-        .plugin_name = "scripting",
-        .package_abs = "/abs/deps/labelle-scripting",
-        .cache_rel = "plugin-build/scripting",
-        .stage_runtime_outputs = true,
-        .steps = &.{.{ .name = "dotnet-publish-scripts", .command = &.{ "dotnet", "publish", "-o", "{cache}" } }},
-    };
-    // Desktop exe path against the in-tree bgfx v2 fixture (cwd = repo root
-    // under `zig build test`); is_tests_target = false so the run footer is
-    // emitted. generateBuildZig emits only build.zig, so no engine template
-    // is needed.
-    const cfg = ProjectConfig{
-        .name = "two-plugin-game",
-        .backend = .bgfx,
-        .backend_package = .{ .name = "bgfx_v2", .repo = "local:backends/bgfx_v2" },
-        .ecs = .mock,
-    };
-    const out = try generateBuildZig(allocator, cfg, .{
-        .is_tests_target = false,
-        .project_dir = ".",
-        .backend_manifest_name = "backend.manifest.v2.zon",
-        .plugin_build_steps = &.{ helper, scripting },
-    });
-    defer allocator.free(out);
-
-    // The run env binds the CoreCLR host to the SCRIPTING cache…
-    try testing.expect(std.mem.indexOf(u8, out, "run_cmd.setEnvironmentVariable(\"LABELLE_CS_ASSEMBLY_DIR\", plugin_scripting_build_cache);") != null);
-    // …never the helper's (which builds first).
-    try testing.expect(std.mem.indexOf(u8, out, "LABELLE_CS_ASSEMBLY_DIR\", plugin_helper_build_cache") == null);
-    // Only the scripting plugin stages runtime outputs beside the exe.
-    try testing.expect(std.mem.indexOf(u8, out, "plugin_scripting_runtime_outputs") != null);
-    try testing.expect(std.mem.indexOf(u8, out, "plugin_helper_runtime_outputs") == null);
-    // The helper's own build step still emits — it just doesn't stage/capture.
-    try testing.expect(std.mem.indexOf(u8, out, "plugin_helper_build_step_0") != null);
 }
 
 test "generateBuildZig: a materials-only Android game defines `target` before material_build.zig consumes it (#733 review)" {

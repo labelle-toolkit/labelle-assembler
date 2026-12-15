@@ -173,78 +173,15 @@ pub fn Mixin(comptime Self: type) type {
             const editor_sim_open: []const u8 = if (editor_preview_on) preview.EDITOR_PREVIEW_SIM_OPEN else "";
             const editor_sim_close: []const u8 = if (editor_preview_on) preview.EDITOR_PREVIEW_SIM_CLOSE else "";
 
-            // Scripting module-scope decls (labelle-assembler#593), appended
-            // to `{{module_vars}}` on both lifecycle paths: the plugin-module
-            // alias the embedded-script registrations call through, plus the
-            // `scripting_enabled` flag backend templates gate their
-            // `script_contract.bind` touchpoint on — the generated-flag half
-            // of the fullscreen-style double `@hasDecl` (the engine half is
-            // `@hasDecl(engine, "script_contract")`). Empty for a splice-less
-            // project, so `module_vars` stays byte-identical.
-            const scripting_decls: []const u8 = if (self.scripting) |s|
-                try allocator.print(
-                    "// Scripting language plugin (labelle-assembler#593): the module the\n" ++
-                        "// embedded-script registrations feed, plus the enabled flag backend\n" ++
-                        "// templates gate their `script_contract` bind touchpoint on.\n" ++
-                        "const scripting = @import(\"{s}\");\n" ++
-                        "pub const scripting_enabled = true;\n",
-                    .{s.plugin_name},
-                )
-            else
-                "";
-            defer if (self.scripting != null) allocator.free(scripting_decls);
-
-            // The plugins tick block, split at the scripting seams (labelle-
-            // assembler#593): the scripting variant splices the VM tick
-            // inside the scaled_dt gate (see `scripting_vm_tick` below) and
-            // the `script_contract.drainEvents` tap between the plugin ticks and
-            // `g.dispatchEvents()` — the engine contract's load-bearing
-            // "AFTER tick, BEFORE dispatchEvents" ordering (the tap copies
-            // subscribed events out of the SAME buffer dispatchEvents then
-            // consumes; after dispatch it would see an emptied buffer). The
-            // tap sits OUTSIDE the `scaled_dt > 0` gate on purpose: it must
-            // run exactly once per frame (it also recycles the
-            // `labelle_event_emit` payload arenas), and a paused game still
-            // dispatches buffered events the scripts subscribed to. Gated on
-            // `@hasDecl(engine, "script_contract")` so an engine predating
-            // the contract still builds (the assembler only emits the line
-            // when the scripting plugin is attached, so the flag side of the
-            // backend templates' double-gate is the emission itself).
-            const plugins_tick_gate_open =
+            // The plugins tick block: runner + plugin systems inside the
+            // `scaled_dt > 0` gate, then the event dispatch and the
+            // profiling pointers.
+            const plugins_tick_head =
                 "        const scaled_dt = dt * g.time_scale;\n" ++
                 "        if (scaled_dt > 0) {\n" ++
                 "            runner.tick(&g, scaled_dt);\n" ++
                 "            PluginSystems.tick(&g, scaled_dt);\n" ++
-                "            PluginSystems.postTick(&g, scaled_dt);\n";
-            const plugins_tick_gate_close = "        }\n";
-            const plugins_tick_head = plugins_tick_gate_open ++ plugins_tick_gate_close;
-            // The language-script VM tick (the scripting plugin's
-            // `Controller.tick`: stamp dt → dispatch the event inbox → run
-            // every registered script's `update(dt)`). Emitted by the SPLICE,
-            // not discovered: the plugin deliberately ships no `Systems`
-            // (there is no per-game state to schedule) and the generic
-            // `PluginControllers` dispatcher wires only setup/deinit — so
-            // without this line no machinery ever advances the VM and every
-            // language script would silently freeze after init. Sits INSIDE
-            // the `scaled_dt > 0` gate, after the plugin systems, so language
-            // scripts pause with the game exactly like Zig scripts; the drain
-            // below still runs every frame regardless.
-            const scripting_vm_tick =
-                "            // Language-script VM tick (labelle-assembler#593): dispatch the\n" ++
-                "            // event inbox + run each registered script's update(dt). Spliced\n" ++
-                "            // explicitly — the scripting plugin ships no `Systems`, and the\n" ++
-                "            // PluginControllers dispatcher wires only setup/deinit. Inside\n" ++
-                "            // the scaled_dt gate so language scripts pause with the game.\n" ++
-                "            scripting.Controller.tick(&g, scaled_dt);\n";
-            const scripting_drain =
-                "        // Script event tap (Script Runtime Contract, labelle-engine#749):\n" ++
-                "        // copy this frame's buffered events into the language scripts'\n" ++
-                "        // inbox AFTER the plugin ticks (the scripts have emitted), BEFORE\n" ++
-                "        // dispatchEvents (which consumes the buffer). Exactly once per\n" ++
-                "        // frame, even at time_scale == 0 — the drain is also the arena\n" ++
-                "        // maintenance point. Folds away on engines predating the contract.\n" ++
-                "        if (comptime @hasDecl(engine, \"script_contract\")) {\n" ++
-                "            engine.script_contract.drainEvents(&g);\n" ++
+                "            PluginSystems.postTick(&g, scaled_dt);\n" ++
                 "        }\n";
             const plugins_tick_tail =
                 "        g.dispatchEvents();\n" ++
@@ -257,36 +194,7 @@ pub fn Mixin(comptime Self: type) type {
                 "            g.plugin_profile_ptr = @ptrCast(@alignCast(&PluginSystems.plugin_profile));\n" ++
                 "            g.plugin_profile_count = PluginSystems.plugin_system_count;\n" ++
                 "        }\n";
-            // Dev-mode hot-reload wall-clock pump (labelle-scripting#51):
-            // emitted BEFORE (and outside) the `scaled_dt > 0` gate — the
-            // gate is exactly why hot reload froze on a paused game: at
-            // `time_scale == 0` the plugin's `Controller.tick` (whose
-            // internal pump was the only pump) is never called at all.
-            // `pumpFrame` is wall-clock throttled inside the plugin (~4 Hz
-            // of REAL time), so calling it every frame is cheap. Triple
-            // comptime gate: Debug-only (the same dev-vs-ship signal as the
-            // watch splice), `hot_reload` present (plugin >= v0.12.0), and
-            // `pumpFrame` present (plugin >= v0.13.0 — on older plugins the
-            // line folds away and the tick-counted pump inside
-            // Controller.tick keeps the pre-#51 behavior). Desktop only,
-            // mirroring the watch splice's platform gate — no other
-            // platform ever registers a watch root.
-            const scripting_pump =
-                "        // Dev-mode hot-reload pump (labelle-scripting#51): OUTSIDE the\n" ++
-                "        // scaled_dt gate so live-editing while paused (time_scale == 0)\n" ++
-                "        // still reloads; wall-clock throttled inside the plugin. Folds\n" ++
-                "        // out of release builds and away on plugins predating pumpFrame.\n" ++
-                "        if (comptime (@import(\"builtin\").mode == .debug and @hasDecl(scripting, \"hot_reload\") and @hasDecl(scripting.hot_reload, \"pumpFrame\"))) {\n" ++
-                "            _ = scripting.hot_reload.pumpFrame();\n" ++
-                "        }\n";
-            const scripting_tick_code =
-                plugins_tick_gate_open ++ scripting_vm_tick ++ plugins_tick_gate_close ++ scripting_drain ++ plugins_tick_tail;
-            const tick_code: []const u8 = if (cfg.plugins.len > 0 and self.scripting != null)
-                (if (cfg.platform == .desktop)
-                    scripting_pump ++ scripting_tick_code
-                else
-                    scripting_tick_code)
-            else if (cfg.plugins.len > 0)
+            const tick_code: []const u8 = if (cfg.plugins.len > 0)
                 plugins_tick_head ++ plugins_tick_tail
             else
                 "        const scaled_dt = dt * g.time_scale;\n" ++
@@ -464,7 +372,7 @@ pub fn Mixin(comptime Self: type) type {
                 else
                     PREVIEW_INPUT_DISPATCH_STUB;
                 const input_dispatch: []const u8 = if (shape.imgui_dispatch) input_dispatch_cb else PREVIEW_INPUT_DISPATCH_STUB;
-                const module_vars = try std.mem.concat(allocator, u8, &.{ runner_decl, PREVIEW_HELPERS, input_dispatch, scripting_decls });
+                const module_vars = try std.mem.concat(allocator, u8, &.{ runner_decl, PREVIEW_HELPERS, input_dispatch });
                 defer allocator.free(module_vars);
                 const init_code = try self.buildCallbackInitCode();
                 defer allocator.free(init_code);
@@ -588,9 +496,9 @@ pub fn Mixin(comptime Self: type) type {
                 // dispatch lives on the callback site above.
                 const input_dispatch: []const u8 = PREVIEW_INPUT_DISPATCH_STUB;
                 const module_vars_loop = if (is_raylib_desktop)
-                    try std.mem.concat(allocator, u8, &.{ PREVIEW_HELPERS, PREVIEW_READBACK_HELPERS, input_dispatch, scripting_decls })
+                    try std.mem.concat(allocator, u8, &.{ PREVIEW_HELPERS, PREVIEW_READBACK_HELPERS, input_dispatch })
                 else
-                    try std.mem.concat(allocator, u8, &.{ PREVIEW_HELPERS, input_dispatch, scripting_decls });
+                    try std.mem.concat(allocator, u8, &.{ PREVIEW_HELPERS, input_dispatch });
                 defer allocator.free(module_vars_loop);
                 const preview_setup_loop = if (is_raylib_desktop)
                     try std.mem.concat(allocator, u8, &.{ PREVIEW_LOOP_SETUP, PREVIEW_READBACK_SETUP })

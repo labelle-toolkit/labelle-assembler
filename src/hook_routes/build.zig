@@ -52,7 +52,6 @@ const scan = @import("../codegen/scan.zig");
 const idents = @import("../codegen/idents.zig");
 const hooks_block = @import("../codegen/blocks/hooks.zig");
 const script_scanner = @import("../script_scanner.zig");
-const scripting_declare = @import("../scripting_declare.zig");
 const parse = @import("../manifest/parse.zig");
 const model = @import("model.zig");
 
@@ -81,8 +80,6 @@ pub const Inputs = struct {
     script_entries: []const ScriptEntry = &.{},
     /// Game-root `events/*.zig` stems.
     event_names: []const []const u8 = &.{},
-    /// Script-declared events (labelle-engine#772).
-    declared_events: []const scripting_declare.DeclaredEvent = &.{},
     /// Plugin/engine events that SURVIVED the consumption filter (#630).
     plugin_events: []const scan.PluginEvent = &.{},
     /// Plugin/engine events discovered but dropped for want of a
@@ -145,7 +142,6 @@ pub fn buildReport(aa: std.mem.Allocator, in: Inputs) !Report {
     var events: std.ArrayList(model.Event) = .empty;
     try collectGameEvents(aa, in, &events);
     try collectPackEvents(aa, in, &events);
-    try collectDeclaredEvents(aa, in, &events);
     try collectPluginEvents(aa, in, &events);
     const engine_resolved = try collectEngineHookEvents(aa, in, &events);
 
@@ -290,39 +286,6 @@ fn collectPackEvents(aa: std.mem.Allocator, in: Inputs, out: *std.ArrayList(mode
                 .consumable = if (decl) |d| d.consumable else null,
             });
         }
-    }
-}
-
-/// Script-declared events (labelle-engine#772) — bus-identical to an
-/// `events/*.zig` row, only the payload's home differs (the generated
-/// `scripting_events.zig`). Converted straight from the typed schema, the
-/// same no-drift path `manifest/emit.zig` takes.
-fn collectDeclaredEvents(aa: std.mem.Allocator, in: Inputs, out: *std.ArrayList(model.Event)) !void {
-    var pascal_buf: [128]u8 = undefined;
-    for (in.declared_events) |de| {
-        const fields = try aa.alloc(model.PayloadField, de.fields.len);
-        for (de.fields, fields) |df, *f| f.* = .{
-            .name = df.name,
-            .zig_type = scripting_declare.zigFieldTypeName(df.default),
-        };
-        try out.append(aa, .{
-            .tag = try aa.dupe(u8, de.name),
-            .name = try aa.dupe(u8, de.name),
-            .owner = .script,
-            .owner_name = "script",
-            .source = "scripting_events.zig",
-            .payload = .{
-                .zig_type = try aa.dupe(u8, idents.pathToPascal(de.name, &pascal_buf)),
-                .fields = fields,
-                .resolved = true,
-            },
-            // DEFINITELY false, not unknown. The assembler generates this
-            // payload struct itself and never emits a `consumable` decl into
-            // it, so core's `!@hasDecl` path applies — leaving it null would
-            // report "cannot tell" about a struct whose source we wrote
-            // (#724 review).
-            .consumable = false,
-        });
     }
 }
 

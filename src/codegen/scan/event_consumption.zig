@@ -15,8 +15,7 @@
 //! substring, either:
 //!
 //!   - the qualified union tag `<plugin_sanitized>__<event_name>`
-//!     (Zig hooks/scripts, generated flow sidecars, and scripting-
-//!     language sources — Ruby/Lua/etc. — all reference the tag
+//!     (Zig hooks/scripts and generated flow sidecars reference the tag
 //!     textually), or
 //!   - the dotted form `<plugin_import_name>.<event_name>` (`.flow.jsonc`
 //!     `OnEvent` references like `box2d.collision_begin`; engine-pass
@@ -34,9 +33,7 @@
 //! plus the staged `<target>/scripts` + `<target>/packs` trees, so
 //! plugin-shipped scripts and staged pack hooks count as consumers).
 //! Only files whose extension can plausibly reference an event tag are
-//! read: `.zig`/`.zon`/`.jsonc`/`.json` plus every script-language
-//! extension `language_policy.scriptExtensions` recognizes — that table
-//! is the single source of truth for the language set. Directories are
+//! read: `.zig`/`.zon`/`.jsonc`/`.json`. Directories are
 //! skipped by basename (`.labelle` — the assembler output dir, whose
 //! stale generated `main.zig` would otherwise keep every variant alive
 //! forever — plus `.zig-cache`, `zig-out`, `.git`, `node_modules`).
@@ -108,10 +105,8 @@
 
 const std = @import("std");
 const config = @import("../../config.zig");
-const language_policy = @import("../../language_policy.zig");
 const plugin_events_mod = @import("plugin_events.zig");
 const scanner = @import("../../scanner.zig");
-const scripting_splice = @import("../../scripting_splice.zig");
 
 pub const PluginEvent = plugin_events_mod.PluginEvent;
 
@@ -134,20 +129,8 @@ const skipped_dirs = [_][]const u8{
     "node_modules",
 };
 
-/// File extensions worth reading: Zig sources + data/flow formats, plus
-/// every script-language extension the toolkit recognizes
-/// (`language_policy.scriptExtensions` — the source of truth for the
-/// language set, so a newly supported language is picked up here
-/// automatically).
-const scanned_extensions: []const []const u8 = blk: {
-    var exts: []const []const u8 = &.{ ".zig", ".zon", ".jsonc", ".json" };
-    for (language_policy.SUPPORTED_LANGUAGES) |lang| {
-        for (language_policy.scriptExtensions(lang)) |ext| {
-            exts = exts ++ &[_][]const u8{ext};
-        }
-    }
-    break :blk exts;
-};
+/// File extensions worth reading: Zig sources + data/flow formats.
+const scanned_extensions: []const []const u8 = &.{ ".zig", ".zon", ".jsonc", ".json" };
 
 fn hasScannedExtension(name: []const u8) bool {
     for (scanned_extensions) |ext| {
@@ -204,22 +187,6 @@ const Walk = struct {
     /// text. `scanFile` switches to per-file accumulation and marks
     /// `consumed` at file end instead of per-window.
     gated_downgrade: bool = false,
-    /// Extra file extensions to scan BEYOND `scanned_extensions` — the
-    /// active manifest `.languages` row's authored extensions (#619). The
-    /// comptime `scanned_extensions` list covers only the FROZEN
-    /// built-ins; a row-declared language's sources (the litmus `.py`)
-    /// would otherwise be invisible to the consumption scan and its
-    /// subscriptions silently elided. Duplicates of frozen extensions are
-    /// harmless (first match wins).
-    extra_extensions: []const []const u8 = &.{},
-
-    fn isScannedFile(self: *const Walk, name: []const u8) bool {
-        if (hasScannedExtension(name)) return true;
-        for (self.extra_extensions) |ext| {
-            if (std.mem.endsWith(u8, name, ext)) return true;
-        }
-        return false;
-    }
 };
 
 /// Whether `tag` spells exactly `e.plugin_sanitized ++ "__" ++
@@ -261,7 +228,7 @@ fn entryHasDottedRef(e: PluginEvent, ref: []const u8) bool {
 /// a provider absent from `project.labelle` — would otherwise keep
 /// nothing and silently deliver nothing, exactly the failure mode the
 /// declaration exists to close. Same pointed-diagnostic voice as
-/// `scripting_declare.checkEventPluginCollisions`.
+/// `plugin_event_collisions.zig`.
 pub fn resolveDeclaredConsume(
     entries: []const PluginEvent,
     declaring_plugin: []const u8,
@@ -334,7 +301,6 @@ pub fn filterConsumedEvents(
     scan_roots: []const []const u8,
     excluded_roots: []const []const u8,
     force_consumed: []const []const u8,
-    extra_extensions: []const []const u8,
     mode: config.PluginEventsMode,
 ) !EventConsumption {
     if (mode == .all or entries.len == 0) {
@@ -432,7 +398,6 @@ pub fn filterConsumedEvents(
         .remaining = remaining,
         .excluded_canon = excluded_canon,
         .allowed_canon = allowed_canon,
-        .extra_extensions = extra_extensions,
     };
     defer {
         for (walk.visited.keys()) |k| allocator.free(k);
@@ -506,8 +471,7 @@ pub const ProviderDir = struct {
 /// GATED (not flagged) when the SAME FILE also contains the tag QUOTED
 /// (`"prov__ev"` — the `@hasField`/string-literal form). The quoted
 /// probe runs over comment-BLANKED text
-/// (`scripting_splice.blankCommentsForProbe`, the same blanking the
-/// hot-reload capability probe uses), so a tag quoted only in a comment
+/// (`blankCommentsForProbe`), so a tag quoted only in a comment
 /// cannot mis-downgrade a genuinely ungated emit. Per-FILE scoping: a
 /// quoted mention in one file never downgrades a dot-literal in
 /// another.
@@ -812,7 +776,7 @@ fn scanDir(walk: *Walk, dir_path: []const u8, in_flows: bool) !void {
                     // against (codex on PR #716).
                     .directory => try enterDir(walk, child, in_flows or isFlowsDir(dir_path, entry.name)),
                     .file => {
-                        if (!walk.isScannedFile(entry.name)) continue;
+                        if (!hasScannedExtension(entry.name)) continue;
                         if (in_flows and try isOrphanFlowSidecar(allocator, dir_path, entry.name)) continue;
                         try scanFile(walk, child);
                     },
@@ -820,7 +784,7 @@ fn scanDir(walk: *Walk, dir_path: []const u8, in_flows: bool) !void {
                 }
             },
             .file => {
-                if (!walk.isScannedFile(entry.name)) continue;
+                if (!hasScannedExtension(entry.name)) continue;
                 if (in_flows and try isOrphanFlowSidecar(allocator, dir_path, entry.name)) continue;
                 const child = try std.fs.path.join(allocator, &.{ dir_path, entry.name });
                 defer allocator.free(child);
@@ -892,7 +856,7 @@ fn scanFailure(path: []const u8, err: anyerror) anyerror {
 /// is per-FILE, two-needle: the dot-prefixed `qualified` form is
 /// searched in the RAW window (a dot-literal in a comment stays a safe
 /// over-match, unchanged), the `quoted` form in a comment-BLANKED copy
-/// (`scripting_splice.blankCommentsForProbe` — a tag quoted only in a
+/// (`blankCommentsForProbe` — a tag quoted only in a
 /// comment must not read as a live `@hasField` gate). An entry is
 /// marked only at file end, when the file contained the dot form but
 /// NOT the live quoted form. The blanking is window-local, so a
@@ -952,7 +916,7 @@ fn scanFile(walk: *Walk, path: []const u8) !void {
         if (walk.gated_downgrade) {
             const blanked = blank_buf[0..window.len];
             @memcpy(blanked, window);
-            scripting_splice.blankCommentsForProbe(blanked);
+            blankCommentsForProbe(blanked);
             for (walk.needles, walk.consumed, found_dot, found_quoted) |needle, c, *fd, *fq| {
                 // Already flagged by an earlier file — a quoted mention
                 // here is per-file scoped and cannot un-flag it.
@@ -995,11 +959,75 @@ fn scanFile(walk: *Walk, path: []const u8) !void {
     }
 }
 
+/// Blank out (overwrite with spaces) every `//` line comment and every
+/// Zig multiline-string-literal line (`\\…`) in `buf`, so a probe only
+/// ever sees LIVE code.
+///
+/// Precision chosen: a line-level scan that is STRING-LITERAL AWARE — a
+/// `//` inside a `"…"` literal (a URL, say) does not truncate the line,
+/// and backslash escapes inside strings are honored so `"…\"…"` doesn't
+/// desync the state. Lines whose first non-whitespace token is `\\` are
+/// multiline-string CONTENT and are blanked whole (a live declaration
+/// can never legally sit inside one). Char literals (`'"'`) are NOT
+/// modeled — a double-quote char literal preceding a live declaration on
+/// the same line could hide it. Offsets are preserved (blank, never
+/// splice). Used by the gated-literal downgrade probe (#635): a tag
+/// mentioned only in a comment must not read as a live `@hasField` gate.
+/// (Moved here from the removed `scripting_splice.zig`, #915.)
+fn blankCommentsForProbe(buf: []u8) void {
+    var i: usize = 0;
+    while (i < buf.len) {
+        const line_end = std.mem.indexOfScalarPos(u8, buf, i, '\n') orelse buf.len;
+        var j = i;
+        while (j < line_end and (buf[j] == ' ' or buf[j] == '\t')) : (j += 1) {}
+        if (j + 1 < line_end and buf[j] == '\\' and buf[j + 1] == '\\') {
+            // Multiline string-literal line: everything is string content.
+            @memset(buf[j..line_end], ' ');
+        } else {
+            var in_string = false;
+            while (j < line_end) : (j += 1) {
+                const c = buf[j];
+                if (in_string) {
+                    if (c == '\\' and j + 1 < line_end) {
+                        j += 1; // escaped char inside the literal
+                    } else if (c == '"') {
+                        in_string = false;
+                    }
+                } else if (c == '"') {
+                    in_string = true;
+                } else if (c == '/' and j + 1 < line_end and buf[j + 1] == '/') {
+                    @memset(buf[j..line_end], ' ');
+                    break;
+                }
+            }
+        }
+        i = line_end + 1;
+    }
+}
+
 // ═════════════════════════════════════════════════════════════════════
 // Tests
 // ═════════════════════════════════════════════════════════════════════
 
 const testing = std.testing;
+
+test "blankCommentsForProbe: comments blank, string-embedded // survives, multiline-string lines blank" {
+    const allocator = testing.allocator;
+    const src =
+        "// \"box2d__hit\" in a comment\n" ++
+        "const url = \"https://example.com//x\"; const tag = \"box2d__hit\";\n" ++
+        "\\\\\"box2d__hit\"\n";
+    const buf = try allocator.dupe(u8, src);
+    defer allocator.free(buf);
+    blankCommentsForProbe(buf);
+
+    // Line 1 (comment) and line 3 (multiline-string content) are blanked;
+    // line 2's live string (after a `//`-bearing literal) survives intact.
+    try testing.expect(std.mem.indexOf(u8, buf, "// \"box2d__hit\" in a comment") == null);
+    try testing.expect(std.mem.indexOf(u8, buf, "\\\\") == null);
+    try testing.expect(std.mem.indexOf(u8, buf, "const tag = \"box2d__hit\";") != null);
+    try testing.expectEqual(src.len, buf.len);
+}
 
 /// The fixed two-entry discovery list the fixture tests filter.
 const test_entries = [_]PluginEvent{
@@ -1019,7 +1047,7 @@ fn filterTmp(tmp: *testing.TmpDir, mode: config.PluginEventsMode) !EventConsumpt
     const allocator = testing.allocator;
     const root = try tmp.dir.realPathFileAlloc(testing.io, ".", allocator);
     defer allocator.free(root);
-    return filterConsumedEvents(allocator, &test_entries, &.{root}, &.{}, &.{}, &.{}, mode);
+    return filterConsumedEvents(allocator, &test_entries, &.{root}, &.{}, &.{}, mode);
 }
 
 /// Same as `filterTmp` but with `sub_paths` (relative to the tmp root)
@@ -1038,7 +1066,7 @@ fn filterTmpExcluding(tmp: *testing.TmpDir, sub_paths: []const []const u8) !Even
         excluded_buf[n] = try std.fs.path.join(allocator, &.{ root, sub });
         n += 1;
     }
-    return filterConsumedEvents(allocator, &test_entries, &.{root}, excluded_buf[0..n], &.{}, &.{}, .consumed);
+    return filterConsumedEvents(allocator, &test_entries, &.{root}, excluded_buf[0..n], &.{}, .consumed);
 }
 
 test "filterConsumedEvents: qualified tag in a .zig hook keeps the event; unreferenced sibling is elided" {
@@ -1190,26 +1218,6 @@ test "filterConsumedEvents: dotted OnEvent ref in a .flow.jsonc keeps the event"
     try testing.expectEqualStrings("collision_begin", result.elided[0].event_name);
 }
 
-test "filterConsumedEvents: qualified tag in a .rb script keeps the event" {
-    const io = testing.io;
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-    try tmp.dir.createDirPath(io, "scripts");
-    try tmp.dir.writeFile(io, .{
-        .sub_path = "scripts/contact.rb",
-        .data =
-        \\on :box2d__collision_begin do |e|
-        \\  puts e
-        \\end
-        ,
-    });
-
-    var result = try filterTmp(&tmp, .consumed);
-    defer result.deinit();
-    try testing.expectEqual(@as(usize, 1), result.kept.len);
-    try testing.expectEqualStrings("collision_begin", result.kept[0].event_name);
-}
-
 test "filterConsumedEvents: no reference anywhere drops every event" {
     const io = testing.io;
     var tmp = testing.tmpDir(.{});
@@ -1281,7 +1289,7 @@ test "filterConsumedEvents: engine-pass entry matches the dotted `engine.<event>
     const allocator = testing.allocator;
     const root = try tmp.dir.realPathFileAlloc(io, ".", allocator);
     defer allocator.free(root);
-    var result = try filterConsumedEvents(allocator, &engine_entries, &.{root}, &.{}, &.{}, &.{}, .consumed);
+    var result = try filterConsumedEvents(allocator, &engine_entries, &.{root}, &.{}, &.{}, .consumed);
     defer result.deinit();
     try testing.expectEqual(@as(usize, 1), result.kept.len);
     try testing.expectEqualStrings("tick", result.kept[0].event_name);
@@ -1632,7 +1640,6 @@ test "filterConsumedEvents: an explicit scan root INSIDE the excluded output dir
         &.{ root, packs_root },
         &.{out_dir},
         &.{},
-        &.{},
         .consumed,
     );
     defer result.deinit();
@@ -1670,7 +1677,6 @@ test "filterConsumedEvents: a force-kept runtime channel survives with NO textua
         &.{root},
         &.{},
         &.{"engine__editor_plugin_command"},
-        &.{},
         .consumed,
     );
     defer result.deinit();
@@ -1728,7 +1734,6 @@ test "filterConsumedEvents: missing scan root is skipped silently" {
         allocator,
         &test_entries,
         &.{"/definitely/not/a/real/path/for/this/test"},
-        &.{},
         &.{},
         &.{},
         .consumed,
@@ -1912,7 +1917,6 @@ test "detectUngatedEmits + filterConsumedEvents: the gated-literal shape elides 
         &.{root},
         &.{prov_dir},
         &.{},
-        &.{},
         .consumed,
     );
     defer result.deinit();
@@ -2072,7 +2076,6 @@ test "detectUngatedEmits + filterConsumedEvents: ungated tag with no consumer an
         &.{root},
         &.{prov_dir},
         force_tags.items,
-        &.{},
         .consumed,
     );
     defer result.deinit();
@@ -2148,7 +2151,6 @@ test "resolveDeclaredConsume + filterConsumedEvents: a declared consume keeps th
         &.{root},
         &.{},
         &.{tag},
-        &.{},
         .consumed,
     );
     defer result.deinit();
