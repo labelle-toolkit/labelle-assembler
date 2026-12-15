@@ -1,4 +1,8 @@
 const std = @import("std");
+const builtin = @import("builtin");
+// When `LABELLE_SDL2_LIB` is honoured: a Windows target on a Windows host
+// of the same CPU arch (shared with the sokol backend).
+const sdl2_env = @import("labelle_sdl_gamepad").sdl2_env;
 
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
@@ -21,8 +25,11 @@ pub fn build(b: *std.Build) void {
     });
     exe.root_module.link_libc = true;
 
-    // Same SDL2 discovery mechanism as the sokol/raylib backends on Windows.
-    if (b.graph.environ_map.get("LABELLE_SDL2_LIB")) |p| {
+    // Same SDL2 discovery mechanism as the sokol/raylib backends on Windows:
+    // `LABELLE_SDL2_LIB` names a host dir, so it is used only for a Windows
+    // target on a Windows host of the same CPU arch.
+    const sdl2_lib = sdl2_env.libDir(b, target.result, builtin.target);
+    if (sdl2_lib) |p| {
         exe.root_module.addLibraryPath(.{ .cwd_relative = p });
     }
     exe.root_module.linkSystemLibrary("SDL2", .{});
@@ -47,7 +54,7 @@ pub fn build(b: *std.Build) void {
         }),
     });
     monitor.root_module.link_libc = true;
-    if (b.graph.environ_map.get("LABELLE_SDL2_LIB")) |p| {
+    if (sdl2_lib) |p| {
         monitor.root_module.addLibraryPath(.{ .cwd_relative = p });
     }
     monitor.root_module.linkSystemLibrary("SDL2", .{});
@@ -68,7 +75,7 @@ pub fn build(b: *std.Build) void {
         }),
     });
     probe.root_module.link_libc = true;
-    if (b.graph.environ_map.get("LABELLE_SDL2_LIB")) |p| {
+    if (sdl2_lib) |p| {
         probe.root_module.addLibraryPath(.{ .cwd_relative = p });
     }
     probe.root_module.linkSystemLibrary("SDL2", .{});

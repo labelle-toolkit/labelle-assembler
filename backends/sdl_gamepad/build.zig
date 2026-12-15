@@ -1,6 +1,11 @@
 const std = @import("std");
 const builtin = @import("builtin");
 
+/// When `LABELLE_SDL2_LIB` is honoured: a Windows target on a Windows host
+/// of the same CPU arch. Dependents' build.zig files reach it as
+/// `@import("labelle_sdl_gamepad").sdl2_env` (the sokol backend, the sim).
+pub const sdl2_env = @import("sdl2_env.zig");
+
 /// Shared windowless-SDL desktop gamepad source (core#28 relocation).
 ///
 /// Exposes ONE `sdl_gamepad` module that BOTH the raylib and sokol desktop
@@ -74,6 +79,16 @@ pub fn build(b: *std.Build) void {
         tests.root_module.link_libc = true;
     }
     test_step.dependOn(&b.addRunArtifact(tests).step);
+
+    // The `LABELLE_SDL2_LIB` rule is pure and std-only: run it on the host.
+    const sdl2_env_tests = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("sdl2_env.zig"),
+            .target = b.graph.host,
+            .optimize = optimize,
+        }),
+    });
+    test_step.dependOn(&b.addRunArtifact(sdl2_env_tests).step);
 
     // ── Cross-compile gating object (no SDL link) ───────────────────────
     // Emits the module as an object for the requested target WITHOUT linking
