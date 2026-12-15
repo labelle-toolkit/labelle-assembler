@@ -106,9 +106,6 @@ const usage =
     \\                          equivalent to LABELLE_WASM_THREADS=1. Wasm-only —
     \\                          ignored on every other platform. Serve the result
     \\                          cross-origin isolated (COOP/COEP).
-    \\  --editor-preview        Editor-preview wasm build (labelle-studio Play mode);
-    \\                          equivalent to LABELLE_EDITOR_PREVIEW=1. Wasm-only —
-    \\                          ignored on every other platform.
     \\
     \\Notes:
     \\  `generate` reads the local package cache; run `install` first (or
@@ -214,7 +211,6 @@ fn cmdGenerate(allocator: std.mem.Allocator, io: std.Io, args: *std.process.Args
     // internal Platform enum only after the project is read, so an unknown
     // name can be reported against the backend it resolved to.
     var target_override: ?[]const u8 = null;
-    var editor_preview = false;
     var wasm_threads = false;
 
     while (args.next()) |arg| {
@@ -255,13 +251,10 @@ fn cmdGenerate(allocator: std.mem.Allocator, io: std.Io, args: *std.process.Args
             backend_override = parseBackend(val) orelse std.process.exit(2);
         } else if (std.mem.startsWith(u8, arg, "--backend=")) {
             backend_override = parseBackend(arg["--backend=".len..]) orelse std.process.exit(2);
-        } else if (std.mem.eql(u8, arg, "--editor-preview")) {
-            // Editor-preview wasm build (labelle-studio Play mode). The
-            // required activation path is the LABELLE_EDITOR_PREVIEW env var
-            // (read inside `gen.generate` so it also covers library callers);
-            // this flag is the direct spelling for local testing. `generate`
-            // normalizes it off for non-wasm platforms.
-            editor_preview = true;
+        } else if (std.mem.eql(u8, arg, gen.removed_studio.flag)) {
+            // labelle-studio's Play mode build, removed (labelle-assembler#916).
+            std.log.err("labelle-assembler generate: {s}: {s}", .{ arg, gen.removed_studio.hint });
+            std.process.exit(2);
         } else if (std.mem.eql(u8, arg, "--wasm-threads")) {
             // Threaded web build (labelle-web#24). The provider's activation
             // path is LABELLE_WASM_THREADS=1; this is the direct spelling.
@@ -301,7 +294,6 @@ fn cmdGenerate(allocator: std.mem.Allocator, io: std.Io, args: *std.process.Args
         }
         cfg.platform = p;
     }
-    if (editor_preview) cfg.editor_preview = true;
     if (wasm_threads) cfg.wasm_threads = true;
 
     // Resolve GUI plugin (reads gui.labelle manifest from plugin directory)

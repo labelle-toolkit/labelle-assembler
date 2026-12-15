@@ -131,7 +131,7 @@ calls **the same provider check `generate` runs before codegen**
 - the v2 manifest parse;
 - lifecycle privilege, provider identity and id collision;
 - capabilities;
-- the editor-preview link path and the declared build hook;
+- the declared build hook;
 - the `.platforms.<target>` entry, its entry template and builtin root deps;
 - the callback-lifecycle rule.
 

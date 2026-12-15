@@ -193,31 +193,16 @@ pub fn renderWasmLinkV2(m: BackendManifestV2, cfg: ProjectConfig, w: anytype) !v
         \\        .android_target_sdk = null,
         \\
     , .{manifest_v2.HOOK_ABI_VERSION});
-    // Editor preview (labelle-studio Play mode): tell the hook's emcc arm to
-    // keep the `editor_*` exports alive (-sEXPORTED_FUNCTIONS / _RUNTIME_
-    // METHODS). Emitted ONLY on an editor-preview generation so a normal
-    // build's post_wire call stays byte-identical AND keeps compiling against
-    // older hooks whose HookContext predates the field (the field defaults to
-    // false in the hook). A preview build against a too-old hook fails with a
-    // "no field named 'editor_preview'" error naming this line — the intended
-    // upgrade signal (labelle-bgfx >= 0.6.1).
-    // Threaded web build: tell the hook's emcc arm to link pthreads. Same
-    // emit-only-when-set rule as editor_preview (needs a hook whose
-    // HookContext declares `wasm_threads`: labelle-bgfx#199).
+    // Threaded web build: tell the hook's emcc arm to link pthreads.
+    // Emitted ONLY on a threaded generation so a normal build's post_wire
+    // call stays byte-identical AND keeps compiling against older hooks
+    // whose HookContext predates the field (it needs a hook that declares
+    // `wasm_threads`: labelle-bgfx#199).
     if (cfg.wasm_threads) {
         try w.writeAll(
             \\        // Threaded web build (labelle-web#24): emcc links pthreads
             \\        // unless built with -Dwasm_threads=false (the fallback).
             \\        .wasm_threads = wasm_threads,
-            \\
-        );
-    }
-    if (cfg.editor_preview) {
-        try w.writeAll(
-            \\        // Editor preview (labelle-studio Play mode): keep the `_editor_*`
-            \\        // exports alive in the emcc link. Requires a backend hook whose
-            \\        // HookContext declares `editor_preview` (labelle-bgfx >= 0.6.1).
-            \\        .editor_preview = true,
             \\
         );
     }
