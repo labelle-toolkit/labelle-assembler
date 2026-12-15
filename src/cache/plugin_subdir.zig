@@ -46,6 +46,10 @@ pub fn problem(plugin: config.PluginDep) ?[]const u8 {
         if (std.mem.eql(u8, part, ".") or std.mem.eql(u8, part, ".."))
             return "'.subdir' may not contain '.' or '..' components — it must stay inside the repo";
     }
+    // Windows' rules again (#843): a device name (`CON`, `nul.txt`, `COM1`)
+    // or a component ending in '.'/space is not a directory of its own there.
+    if (path_key.firstBadComponent(sub, .windows) != null)
+        return "'.subdir' has a component a Windows path cannot hold (a device name such as CON, NUL or COM1, or a name ending in '.' or a space)";
     return null;
 }
 
@@ -96,11 +100,16 @@ test "plugin_subdir: a nested subdir is joined under the archive root" {
 
 test "plugin_subdir: traversal, absolute paths and local repos are rejected" {
     const alloc = std.testing.allocator;
-    const bad = [_][]const u8{ "plugins/a:b", "plugins/de?bug", "../x", "plugins/../../x", "/abs", "\\abs", "C:\\x", "plugins//debug", "./plugins", "plugins/.", "plugins/debug/", "plugins\\debug" };
+    const bad = [_][]const u8{ "plugins/a:b", "plugins/de?bug", "../x", "plugins/../../x", "/abs", "\\abs", "C:\\x", "plugins//debug", "./plugins", "plugins/.", "plugins/debug/", "plugins\\debug", "plugins/CON", "nul.txt/x", "plugins/debug.", "plugins/debug " };
     for (bad) |sub| {
         const p: config.PluginDep = .{ .name = "d", .repo = "github.com/acme/mono", .version = "1.0.0", .subdir = sub };
         try std.testing.expect(problem(p) != null);
         try std.testing.expectError(error.InvalidPluginSubdir, pluginRoot(alloc, "archive", p));
+    }
+    // COM0/LPT0 are not device names (only 1-9 are), so they stay usable.
+    for ([_][]const u8{ "plugins/LPT0", "com0.d/x" }) |sub| {
+        const p: config.PluginDep = .{ .name = "d", .repo = "github.com/acme/mono", .version = "1.0.0", .subdir = sub };
+        try std.testing.expect(problem(p) == null);
     }
     const local_pin: config.PluginDep = .{ .name = "d", .repo = "local:../mono", .subdir = "plugins/debug" };
     try std.testing.expect(problem(local_pin) != null);
