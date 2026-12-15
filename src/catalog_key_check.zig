@@ -18,7 +18,7 @@
 //!      multiline strings need no special casing). A key computed at
 //!      runtime (`.catalog = w.mask`) is left to the runtime
 //!      `AssetNotRegistered` path, which still guards it. A key the game
-//!      registers itself — the leading string literal of an
+//!      or a pack registers itself — the leading string literal of an
 //!      `assets.register("<key>", ...)` or `register...FromMemory("<key>",
 //!      ...)` call — counts as registered. Generated flow sidecars (a
 //!      `.zig` beside its `.flow.jsonc`) are skipped: generate rewrites
@@ -293,8 +293,11 @@ fn collectDecls(
 }
 
 /// Display prefix for a pack's files: game-relative when the pack lives
-/// under the game directory (`@packs/...`), else the pack dir itself.
-fn packRel(arena: std.mem.Allocator, game_dir: []const u8, dir: []const u8) error{OutOfMemory}![]const u8 {
+/// under the game directory (`packs/...`), else the pack dir itself. A
+/// trailing separator on `game_dir` (`--project-root ./proj/`) is ignored.
+fn packRel(arena: std.mem.Allocator, game_dir_in: []const u8, dir: []const u8) error{OutOfMemory}![]const u8 {
+    const trimmed = std.mem.trimEnd(u8, game_dir_in, "/\\");
+    const game_dir = if (trimmed.len == 0) game_dir_in[0..@min(game_dir_in.len, 1)] else trimmed;
     const inside = dir.len > game_dir.len + 1 and std.mem.startsWith(u8, dir, game_dir) and
         std.fs.path.isSep(dir[game_dir.len]);
     const rel = if (inside) dir[game_dir.len + 1 ..] else dir;
@@ -678,4 +681,13 @@ fn printFinding(arena: std.mem.Allocator, f: Finding) void {
 
 test {
     _ = @import("catalog_key_check_test.zig");
+}
+
+test "packRel: game-relative with or without a trailing separator on game_dir" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    try std.testing.expectEqualStrings("packs/water-fx", try packRel(arena, "/g", "/g/packs/water-fx"));
+    try std.testing.expectEqualStrings("packs/water-fx", try packRel(arena, "/g/", "/g/packs/water-fx"));
+    try std.testing.expectEqualStrings("/elsewhere/water-fx", try packRel(arena, "/g/", "/elsewhere/water-fx/"));
 }
