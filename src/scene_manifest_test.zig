@@ -983,6 +983,24 @@ test "rfc596: hybrid form — overrides + flat PascalCase on a child entry is Hy
     try std.testing.expectError(error.HybridForm, result);
 }
 
+test "649: hybrid grandchild under a root wrapper is still HybridForm" {
+    // Exercises the `root.children[1].children[0]` path threading
+    // through `validateRootBlock` → `validateChildrenArrayDepth`; the
+    // message text itself is pinned in scene_hybrid_diag.zig.
+    const src =
+        \\{
+        \\    "root": { "children": [
+        \\        { "prefab": "ok" },
+        \\        { "children": [
+        \\            { "components": { "Image": {} }, "Position": { "x": 0 } }
+        \\        ] }
+        \\    ] }
+        \\}
+    ;
+    const result = parseSceneSource(std.testing.allocator, "mixed", "scenes/mixed.jsonc", src);
+    try std.testing.expectError(error.HybridForm, result);
+}
+
 test "rfc596: §B2 fires on a flat bundle entry with {prefab + children}" {
     // The bundle shape doesn't bypass §B2 — every bundle entry is
     // walked the same way a root entity is, with the site label

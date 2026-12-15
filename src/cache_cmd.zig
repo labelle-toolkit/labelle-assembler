@@ -1073,6 +1073,8 @@ fn purgeLegacyFrameworkSlot(allocator: std.mem.Allocator, package: []const u8, v
     // and `isFrameworkCached` would then accept it as the pinned release
     // (#688 review round 5). Abort the install instead.
     _ = try cache.purgeLegacyLocalSlot(allocator, slot, version);
+    // #792: a suffixed pin's slot an older assembler filled from a branch.
+    _ = try cache.purgePreTagBranchSlot(allocator, slot, version);
 }
 
 /// Walk up from the assembler executable's directory looking for the

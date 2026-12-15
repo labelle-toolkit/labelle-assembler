@@ -15,6 +15,7 @@ const scripting_declare = @import("../scripting_declare.zig");
 const idents = @import("../codegen/idents.zig");
 const parse = @import("parse.zig");
 const json = @import("json.zig");
+const write_if_changed = @import("../write_if_changed.zig");
 
 const ProjectConfig = config.ProjectConfig;
 const ScriptEntry = script_scanner.ScriptScanner.ScriptEntry;
@@ -199,15 +200,15 @@ pub fn emitManifestSidecar(
     try writeSidecar(labelle_dir, json_bytes);
 }
 
+/// Leaves a manifest that already holds these bytes alone (#801), so its
+/// mtime changes only when the content does.
 fn writeSidecar(labelle_dir: []const u8, bytes: []const u8) !void {
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
     try cwd.createDirPath(io, labelle_dir);
     var dir = try cwd.openDir(io, labelle_dir, .{});
     defer dir.close(io);
-    const file = try dir.createFile(io, MANIFEST_FILENAME, .{});
-    defer file.close(io);
-    try file.writeStreamingAll(io, bytes);
+    _ = try write_if_changed.writeIfChanged(io, dir, MANIFEST_FILENAME, bytes);
 }
 
 // ─── Tests ──────────────────────────────────────────────────────────────
@@ -233,7 +234,32 @@ test "emitManifestSidecar: writes a parseable sidecar for an empty project" {
     const root = parsed.value.object;
     try std.testing.expect(root.contains("index"));
     try std.testing.expect(root.contains("realms"));
+    try std.testing.expect(!root.contains("generated_at")); // #859
     try std.testing.expectEqual(@as(usize, 1), root.get("realms").?.array.items.len); // game only
+}
+
+test "emitManifestSidecar: re-emitting unchanged content leaves the file alone (#801, #859)" {
+    const aa = std.testing.allocator;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = config.globalIo();
+    const dir = try tmp.dir.realPathFileAlloc(io, ".", aa);
+    defer aa.free(dir);
+
+    const cfg = ProjectConfig{ .name = "tmp" };
+    try emitManifestSidecar(aa, cfg, dir, dir, dir, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{});
+    const first = try tmp.dir.readFileAlloc(io, MANIFEST_FILENAME, aa, .limited(1 << 20));
+    defer aa.free(first);
+    const before = try tmp.dir.statFile(io, MANIFEST_FILENAME, .{});
+
+    try emitManifestSidecar(aa, cfg, dir, dir, dir, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{});
+
+    const after = try tmp.dir.statFile(io, MANIFEST_FILENAME, .{});
+    try std.testing.expectEqual(before.inode, after.inode);
+    try std.testing.expectEqual(before.mtime.nanoseconds, after.mtime.nanoseconds);
+    const second = try tmp.dir.readFileAlloc(io, MANIFEST_FILENAME, aa, .limited(1 << 20));
+    defer aa.free(second);
+    try std.testing.expectEqualStrings(first, second);
 }
 
 test "emitManifestSidecar: AST-parses a staged pack's components" {
