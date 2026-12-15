@@ -413,6 +413,39 @@ pub const NATIVE_SPLICE_E2E = struct {
         try staged.tmp.dir.access(io, "out/deps/labelle-scripting/native/src/game/enemy.rs", .{});
     }
 
+    test "a nested checkout under scripts/ fails generate instead of live-linking it into the crate (#717)" {
+        // The live link above exposes the WHOLE scripts/ dir, so a parked
+        // worktree there would reach the compiler even though validation
+        // prunes it (#692). Refuse-and-diagnose: generate fails, and the
+        // shipped placeholder is never replaced by a link.
+        const allocator = std.testing.allocator;
+        var staged = try StagedRustProject.init(allocator, .{});
+        defer staged.deinit(allocator);
+
+        var game_root = try staged.tmp.dir.openDir(io, "game", .{});
+        defer game_root.close(io);
+        const backend_repo = try sokolFixtureRepoAbs(allocator);
+        defer allocator.free(backend_repo);
+
+        // A first generate places the live link; the checkout appears AFTER,
+        // so the re-generate must also take that link away (deps staging
+        // restores the placeholder before the refusal).
+        try generate.generate(allocator, staged.config(backend_repo), staged.out_abs, staged.game_abs, .{ .is_tests_target = false });
+
+        // A `git worktree add` target: `.git` is a FILE with a gitdir pointer.
+        try writeFileIn(game_root, "scripts/parked/.git", "gitdir: /elsewhere/.git/worktrees/parked\n");
+        try writeFileIn(game_root, "scripts/parked/mod.rs", "pub struct OtherRevision;\n");
+
+        try std.testing.expectError(
+            error.NativeScriptsNestedCheckout,
+            generate.generate(allocator, staged.config(backend_repo), staged.out_abs, staged.game_abs, .{ .is_tests_target = false }),
+        );
+        try std.testing.expectError(
+            error.FileNotFound,
+            staged.tmp.dir.access(io, "out/deps/labelle-scripting/native/src/game/parked/mod.rs", .{}),
+        );
+    }
+
     test ".build + .language_builds coexist: one chained sequence, language steps strictly after plain steps" {
         const allocator = std.testing.allocator;
         const manifest =
