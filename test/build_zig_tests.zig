@@ -117,6 +117,22 @@ pub const PR466_FINDING3_STAGE_HOOK = struct {
     }
 };
 
+// ── #776: `-Dios_sdk_path` goes ONLY to iOS builds ──
+// Off iOS, `ios_sdk_path_plugins` must not reach any plugin dependency (Zig
+// rejects an option a dependency's build.zig does not declare).
+pub const IOS_SDK_PATH_OFF_IOS = struct {
+    test "desktop: ios_sdk_path_plugins is ignored off iOS (#776)" {
+        const out = try h.genBgfxV2BuildZig(std.testing.allocator, .{
+            .name = "anchor-game",
+            .backend = .bgfx,
+            .ecs = .mock,
+            .plugins = &.{.{ .name = "box2d", .repo = "github.com/labelle-toolkit/labelle-box2d", .version = "1.0.0" }},
+        }, .{ .ios_sdk_path_plugins = &.{"box2d"} });
+        defer std.testing.allocator.free(out);
+        try std.testing.expect(std.mem.indexOf(u8, out, "ios_sdk_path") == null);
+    }
+};
+
 // ── #468 finding 1: a v2 manifest that fails to load must error the ZON ──
 // generation, not silently fall back to enum output. The build.zig path
 // (`generateBuildZig`) already propagates the load error with `try`; the zon
@@ -803,12 +819,8 @@ pub const BUILD_ZIG = struct {
         // sub-packages and unifies their labelle-core onto core_mod.
         try std.testing.expect(std.mem.indexOf(u8, build_zig, "unifyCoreDiamond(b.allocator, gfx_mod, core_mod, gfx_mod,") != null);
         try std.testing.expect(std.mem.indexOf(u8, build_zig, "unifyCoreDiamond(gpa, entry.value_ptr.*, core_mod, gfx_mod, visited);") != null);
-        // The per-sub-package helper is still emitted.
-        try std.testing.expect(std.mem.indexOf(u8, build_zig, "fn unifyGfxSubpackageCore(") != null);
-        // It targets each of gfx's sub-packages by name.
-        try std.testing.expect(std.mem.indexOf(u8, build_zig, "\"camera\"") != null);
-        try std.testing.expect(std.mem.indexOf(u8, build_zig, "\"spatial_grid\"") != null);
-        try std.testing.expect(std.mem.indexOf(u8, build_zig, "\"tilemap\"") != null);
+        // The old per-sub-package helper (nothing calls it) is not emitted.
+        try std.testing.expect(std.mem.indexOf(u8, build_zig, "fn unifyGfxSubpackageCore(") == null);
     }
 
     // NOTE: "a self-contained (external) backend gets no backend_input core
