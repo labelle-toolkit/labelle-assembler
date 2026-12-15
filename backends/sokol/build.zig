@@ -1,5 +1,8 @@
 const std = @import("std");
 const builtin = @import("builtin");
+// When `LABELLE_SDL2_LIB` is honoured: a Windows target on a Windows host of
+// the same CPU arch (shared with the gamepad sim, labelle-assembler#879).
+const sdl2_env = @import("labelle_sdl_gamepad").sdl2_env;
 
 /// True when `t` is a native desktop OS (matches the shared SDL source's
 /// comptime `is_desktop`): only there are the SDL `extern`s referenced and SDL
@@ -256,11 +259,11 @@ pub fn build(b: *std.Build) void {
         // Windows: Zig has no default SDL2 search path for the MinGW
         // (`windows-gnu`) toolchain, so honor `LABELLE_SDL2_LIB` — the dir
         // holding the import lib (`libSDL2.dll.a`) from the SDL2 MinGW devel
-        // package. `SDL2.dll` must be on PATH (or beside the exe) at runtime.
-        if (target.result.os.tag == .windows and builtin.target.os.tag == .windows) {
-            if (b.graph.environ_map.get("LABELLE_SDL2_LIB")) |p| {
-                input_mod.addLibraryPath(.{ .cwd_relative = p });
-            }
+        // package — on a Windows host of the same CPU arch only, since the
+        // value names a host dir. `SDL2.dll` must be on PATH (or beside the
+        // exe) at runtime.
+        if (sdl2_env.libDir(b, target.result, builtin.target)) |p| {
+            input_mod.addLibraryPath(.{ .cwd_relative = p });
         }
         input_mod.linkSystemLibrary("SDL2", .{});
     } else if (gamepad_enabled and targetUsesCoreGamepad(target.result)) {

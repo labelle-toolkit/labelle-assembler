@@ -548,6 +548,20 @@ pub fn build(b: *std.Build) void {
     });
     test_step.dependOn(&b.addRunArtifact(hook_tests).step);
 
+    // When `LABELLE_SDL2_LIB` is honoured (#879): the one rule the sokol
+    // backend's and the gamepad sim's build.zig import through
+    // `labelle_sdl_gamepad`. Neither of those runs in this gate (sokol does
+    // not configure on Zig 0.17 yet; the sim is e2e-only), so the std-only
+    // helper's tests run here.
+    const sdl2_env_tests = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("backends/sdl_gamepad/sdl2_env.zig"),
+            .target = target,
+            .optimize = optimize,
+        }),
+    });
+    test_step.dependOn(&b.addRunArtifact(sdl2_env_tests).step);
+
     // manifest-v2 raylib backend HOOK (epic #453 item 3, PR 9). raylib's dedicated
     // hook (`backends/raylib_v2/backend.hook.zig`) is a std-only file the generated
     // v2 WASM build.zig `@import`s and calls (`post_wire`, design §4 residual (c)).
