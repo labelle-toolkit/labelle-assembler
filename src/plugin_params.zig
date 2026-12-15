@@ -52,10 +52,11 @@
 //!      own project-declared name. Zero runtime cost.
 //!
 //! **Schema-less plugins.** A plugin without a `.params_schema` accepts no
-//! params: any key is an error (nothing may silently drop). The one key
-//! that used to pass untouched, the script `language` of the removed
-//! labelle-scripting plugin (#589), now fails with a pointed "scripting was
-//! removed" error instead (labelle-assembler#915).
+//! params: any key is an error (nothing may silently drop). That includes
+//! `language`, the one key that used to pass untouched for the removed
+//! labelle-scripting plugin (#589); a project that still attaches that
+//! plugin is rejected earlier with a pointed "scripting was removed" error
+//! (`removed_scripting.zig`, labelle-assembler#915).
 //!
 //! Params-less plugins (no schema anywhere, no bag) are byte-identical
 //! everywhere: no staged module, no build.zig wiring, no output drift.
@@ -982,9 +983,8 @@ pub fn freeResolvedList(gpa: std.mem.Allocator, list: *std.ArrayList(ResolvedPlu
 /// order — deterministic output owned by the plugin author).
 ///
 /// Returns null — no params module — for a schema-less plugin with no/empty
-/// bag. A schema-less plugin with a param is `error.UnknownPluginParam`, or
-/// `error.ScriptingRemoved` when that param is the removed script
-/// `language` (labelle-assembler#915). With a schema, the errors are:
+/// bag. A schema-less plugin with a param is `error.UnknownPluginParam`.
+/// With a schema, the errors are:
 ///
 ///   - `error.UnknownPluginParam`         — bag key not in the schema
 ///   - `error.PluginParamTypeMismatch`    — value shape ≠ declared type
@@ -1002,18 +1002,6 @@ pub fn validateAndResolve(
 ) !?[]ResolvedParam {
     if (schema.len == 0) {
         if (bag.len == 0) return null;
-        // The removed labelle-scripting plugin's `language` param
-        // (labelle-assembler#915): name the removal, not a generic
-        // unknown-param error.
-        for (bag) |p| {
-            if (!std.mem.eql(u8, p.name, "language")) continue;
-            std.debug.print(
-                "labelle-assembler: plugin '{s}' sets `.params.language`, but script-language support (labelle-scripting) was removed from labelle (labelle-assembler#915).\n" ++
-                    "  remove the param (and the scripting plugin entry) and write the game's scripts in Zig.\n",
-                .{plugin_name},
-            );
-            return error.ScriptingRemoved;
-        }
         std.debug.print(
             "labelle-assembler: plugin '{s}' accepts no params — its plugin.labelle declares no `.{s}` — but the project sets param '{s}'.\n" ++
                 "  remove the param or upgrade the plugin.\n",
@@ -1774,20 +1762,14 @@ test "validateAndResolve: schema-less + empty bag → null (no module, byte iden
     try testing.expect((try validateAndResolve(testing.allocator, "plain", &.{}, &.{})) == null);
 }
 
-test "validateAndResolve: schema-less + the removed script `language` → ScriptingRemoved (#915)" {
+test "validateAndResolve: schema-less + `language` is an ordinary unknown param (#915)" {
+    // No scripting special case any more: the removal hint belongs to the
+    // labelle-scripting entry itself (removed_scripting.zig), not to every
+    // plugin that happens to receive a `language` key.
     const bag = [_]Param{.{ .name = "language", .value = .{ .str = "lua" } }};
     try testing.expectError(
-        error.ScriptingRemoved,
-        validateAndResolve(testing.allocator, "scripting", &bag, &.{}),
-    );
-    // The enum-literal spelling and a `language` beside other params too.
-    const mixed = [_]Param{
-        .{ .name = "grid_size", .value = .{ .int = 32 } },
-        .{ .name = "language", .value = .{ .enum_tag = "lua" } },
-    };
-    try testing.expectError(
-        error.ScriptingRemoved,
-        validateAndResolve(testing.allocator, "scripting", &mixed, &.{}),
+        error.UnknownPluginParam,
+        validateAndResolve(testing.allocator, "plain", &bag, &.{}),
     );
 }
 

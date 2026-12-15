@@ -14,6 +14,7 @@
 //! `.params.language` gets the same hint from `plugin_params`.
 
 const std = @import("std");
+const config = @import("config.zig");
 
 /// The removed plugin's package name.
 pub const plugin_package = "labelle-scripting";
@@ -21,10 +22,12 @@ pub const plugin_package = "labelle-scripting";
 pub const Error = error{ScriptingRemoved};
 
 /// True when a `.plugins` entry with this `name` / `repo` attaches
-/// labelle-scripting.
+/// labelle-scripting. The repo goes through `config.normalizeRemote`
+/// first, so scheme, `git+`, `.git`, `?ref=` / `#sha` and trailing-slash
+/// spellings of the same repository all match.
 pub fn isScriptingPlugin(name: []const u8, repo: []const u8) bool {
     if (std.mem.eql(u8, name, plugin_package)) return true;
-    const trimmed = std.mem.trimEnd(u8, repo, "/\\");
+    const trimmed = std.mem.trimEnd(u8, config.normalizeRemote(repo), "/\\");
     const sep = std.mem.lastIndexOfAny(u8, trimmed, "/\\:");
     const last = if (sep) |i| trimmed[i + 1 ..] else trimmed;
     return std.mem.eql(u8, last, plugin_package);
@@ -112,6 +115,11 @@ test "isScriptingPlugin: the GitHub pin, a local sibling and the package name ma
     try testing.expect(isScriptingPlugin("scripting", "local:../../../labelle-scripting"));
     try testing.expect(isScriptingPlugin("scripting", "local:../labelle-scripting/"));
     try testing.expect(isScriptingPlugin("labelle-scripting", ""));
+    // URL spellings of the same repository (normalizeRemote).
+    try testing.expect(isScriptingPlugin("scripting", "https://github.com/labelle-toolkit/labelle-scripting.git"));
+    try testing.expect(isScriptingPlugin("scripting", "git+https://github.com/labelle-toolkit/labelle-scripting?ref=v0.2.1"));
+    try testing.expect(isScriptingPlugin("scripting", "git+https://github.com/labelle-toolkit/labelle-scripting.git#0123abcd"));
+    try testing.expect(isScriptingPlugin("scripting", "https://github.com/labelle-toolkit/labelle-scripting/"));
     try testing.expect(!isScriptingPlugin("scripting", "local:plugins/scripting"));
     try testing.expect(!isScriptingPlugin("box2d", "github.com/labelle-toolkit/labelle-box2d"));
     try testing.expect(!isScriptingPlugin("x", "github.com/acme/labelle-scripting-extras"));
@@ -142,6 +150,12 @@ test "findScriptingPlugin: a project without it, without plugins, or that does n
 test "check: a project that still attaches labelle-scripting fails with ScriptingRemoved" {
     try testing.expectError(error.ScriptingRemoved, check(testing.allocator,
         \\.{ .name = "game", .plugins = .{ .{ .name = "scripting", .repo = "local:../labelle-scripting" } } }
+    ));
+    try testing.expectError(error.ScriptingRemoved, check(testing.allocator,
+        \\.{ .name = "game", .plugins = .{ .{ .name = "scripting", .repo = "https://github.com/labelle-toolkit/labelle-scripting.git" } } }
+    ));
+    try testing.expectError(error.ScriptingRemoved, check(testing.allocator,
+        \\.{ .name = "game", .plugins = .{ .{ .name = "scripting", .repo = "git+https://github.com/labelle-toolkit/labelle-scripting?ref=v0.2.1" } } }
     ));
     try check(testing.allocator, ".{ .name = \"game\" }");
 }
