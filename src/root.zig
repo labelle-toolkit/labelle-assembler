@@ -5,6 +5,7 @@ const builtin = @import("builtin");
 
 // ── Submodules ─────────────────────────────────────────────────────────
 const config = @import("config.zig");
+const relpath = @import("rel_path.zig");
 pub const material_pipeline = @import("material_pipeline.zig");
 pub const version_floors = @import("version_floors.zig");
 pub const component_collisions = @import("component_collisions.zig");
@@ -74,6 +75,7 @@ test {
     _ = @import("gui_resolve.zig");
     _ = @import("zon_escape.zig");
     _ = @import("write_if_changed.zig"); // #674
+    _ = @import("rel_path.zig"); // #904
     _ = @import("deps_sync.zig"); // #674
     _ = @import("junction.zig");
     _ = @import("plugin_manifest.zig");
@@ -342,6 +344,27 @@ pub const pack_resources = @import("pack_resources.zig");
 // before any target write). Exposed for tests.
 pub const language_policy = @import("language_policy.zig");
 
+/// The game's script dir (`<game_dir>/<scripts_dir>`) as seen from the
+/// generated `target_dir` — the hot-reload watch path — '/'-separated.
+/// Resolved against the REAL cwd (#904): `--project-root .` makes
+/// `game_dir` "." and `target_dir` "./.labelle/<target>", and Zig 0.17.1's
+/// `relative` with an empty cwd mishandles "." paths (#895). Caller owns
+/// the result.
+fn hotReloadWatchDirFromTarget(
+    allocator: std.mem.Allocator,
+    game_dir: []const u8,
+    target_dir: []const u8,
+    scripts_dir: []const u8,
+) ![]u8 {
+    const src_scripts = try std.fs.path.join(allocator, &.{ game_dir, scripts_dir });
+    defer allocator.free(src_scripts);
+    const rel = try relpath.relativeFromCwd(allocator, config.globalIo(), target_dir, src_scripts);
+    for (rel) |*ch| {
+        if (ch.* == '\\') ch.* = '/';
+    }
+    return rel;
+}
+
 pub fn generate(
     allocator: std.mem.Allocator,
     cfg_in: ProjectConfig,
@@ -592,12 +615,7 @@ pub fn generate(
     }
     if (maybe_scripting) |*s| {
         if (s.family == .embed and s.hot_reload_capable and !s.legacy) {
-            const src_scripts_abs = try std.fs.path.join(allocator, &.{ game_dir, s.dir });
-            defer allocator.free(src_scripts_abs);
-            if (std.fs.path.relativeAlloc(allocator, "", null, target_dir, src_scripts_abs)) |rel| {
-                for (rel) |*ch| {
-                    if (ch.* == '\\') ch.* = '/';
-                }
+            if (hotReloadWatchDirFromTarget(allocator, game_dir, target_dir, s.dir)) |rel| {
                 watch_dir_rel = rel;
                 s.watch_dir_from_target = rel;
             } else |_| {}
@@ -2997,3 +3015,20 @@ fn generateTestsRoot(allocator: std.mem.Allocator, test_names: []const []const u
 
 // ── Template loading (root/templates.zig) ───────────────────────────
 pub const loadBackendTemplate = templates.loadBackendTemplate;
+
+test "hotReloadWatchDirFromTarget: `--project-root .` and mixed shapes (#904)" {
+    // POSIX literals.
+    if (@import("builtin").target.os.tag == .windows) return error.SkipZigTest;
+    const allocator = std.testing.allocator;
+    // `--project-root .`: game_dir "." and target "./.labelle/<target>".
+    const rel = try hotReloadWatchDirFromTarget(allocator, ".", "./.labelle/raylib_desktop", "scripts");
+    defer allocator.free(rel);
+    try std.testing.expectEqualStrings("../../scripts", rel);
+
+    // An absolute game root with a cwd-relative target dir.
+    const cwd = try std.Io.Dir.cwd().realPathFileAlloc(config.globalIo(), ".", allocator);
+    defer allocator.free(cwd);
+    const mixed = try hotReloadWatchDirFromTarget(allocator, cwd, "./.labelle/raylib_desktop", "scripts");
+    defer allocator.free(mixed);
+    try std.testing.expectEqualStrings("../../scripts", mixed);
+}

@@ -77,6 +77,33 @@ pub const LinkDir = struct {
         try std.testing.expectEqualStrings("// edited", after);
     }
 
+    test "a cwd-relative source against an absolute destination links to the real source (#904)" {
+        // POSIX link text; Windows may fall back to an absolute junction.
+        if (@import("builtin").target.os.tag == .windows) return error.SkipZigTest;
+        var tmp = std.testing.tmpDir(.{});
+        defer tmp.cleanup();
+
+        try writeSample(tmp.dir, "project/scripts/foo.zig", "// hi");
+        try tmp.dir.createDirPath(std.testing.io, "project/.labelle/target");
+
+        // `--project-root <rel>` keeps the game root "./"-relative while the
+        // destination can be canonical. `relative` with an empty cwd mixed
+        // the two into a link pointing nowhere.
+        var buf: [96]u8 = undefined;
+        const src_base = try std.mem.print(&buf, "./.zig-cache/tmp/{s}/project", .{&tmp.sub_path});
+        const dst_base = try tmp.dir.realPathFileAlloc(std.testing.io, "project/.labelle/target", std.testing.allocator);
+        defer std.testing.allocator.free(dst_base);
+
+        try scanner.linkDir(std.testing.allocator, src_base, dst_base, "scripts");
+
+        var link_buf: [std.fs.max_path_bytes]u8 = undefined;
+        const target_len = try tmp.dir.readLink(std.testing.io, "project/.labelle/target/scripts", &link_buf);
+        try std.testing.expectEqualStrings("../../scripts", link_buf[0..target_len]);
+        const contents = try tmp.dir.readFileAlloc(std.testing.io, "project/.labelle/target/scripts/foo.zig", std.testing.allocator, .limited(64));
+        defer std.testing.allocator.free(contents);
+        try std.testing.expectEqualStrings("// hi", contents);
+    }
+
     /// The identity of the LINK ENTRY at `sub` — not of whatever it points
     /// at — or null where the platform cannot express that.
     ///
