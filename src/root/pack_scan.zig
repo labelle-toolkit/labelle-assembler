@@ -159,6 +159,11 @@ pub fn scanPackScriptsAt(
     return true;
 }
 
+/// `scanPackWithFrames` with no atlas frames: staged prefabs keep their bare
+/// sprite refs. Not for a pack with atlas `.resources` that then goes through
+/// `pack_resources.processPackAssets`: the asset pass only validates staged
+/// prefabs (#800), so their refs must already be namespaced. `generate` uses
+/// `scanPackWithFrames` with `pack_resources.collectSourceFrames`.
 pub fn scanPack(
     allocator: std.mem.Allocator,
     pack_src_dir: []const u8,

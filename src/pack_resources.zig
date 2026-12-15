@@ -252,9 +252,14 @@ pub fn processOnePack(
         staged.deinit(allocator);
     }
     var skip: std.ArrayList([]const u8) = .empty;
-    defer skip.deinit(allocator);
+    defer {
+        for (skip.items) |r| allocator.free(r);
+        skip.deinit(allocator);
+    }
     for (entry.manifest.resources) |res| {
-        const rel = sourceAtlasRel(res) orelse continue;
+        const rel = (try sourceAtlasRel(allocator, res)) orelse continue;
+        var rel_owned = true;
+        defer if (rel_owned) allocator.free(rel);
         const src_bytes = (try readSourceAtlas(allocator, pack_src_dir, res.json)) orelse continue;
         defer allocator.free(src_bytes);
         const frames = try collectAtlasFramesFromBytes(allocator, src_bytes);
@@ -269,9 +274,10 @@ pub fn processOnePack(
         }
         const final = try namespaceAtlasFrameKeys(allocator, src_bytes, pack_name, frames);
         errdefer allocator.free(final);
-        // `skip` borrows; append it first so `final` is owned by exactly one
-        // of `errdefer` / `staged` at any failure point.
+        // Append `rel` first so `final` is owned by exactly one of
+        // `errdefer` / `staged` at any failure point.
         try skip.append(allocator, rel);
+        rel_owned = false;
         try staged.append(allocator, .{ .json = res.json, .bytes = final });
     }
 
@@ -374,14 +380,36 @@ fn isStaged(staged: []const StagedAtlas, json: []const u8) bool {
 
 /// The path of an atlas resource's JSON below the pack's `assets/` dir (what
 /// the asset copy walks), or null for a non-atlas resource or a JSON shipped
-/// elsewhere. Those keep the copy-then-namespace path.
-fn sourceAtlasRel(res: ResourceDef) ?[]const u8 {
+/// elsewhere. Those keep the copy-then-namespace path. The path is normalized
+/// first (`assets/./tiles.json` -> `tiles.json`) so it matches the copy
+/// walk's `/`-joined keys; otherwise the copy would not skip the atlas and
+/// would overwrite the staged one on every generate. Caller owns the result.
+fn sourceAtlasRel(allocator: std.mem.Allocator, res: ResourceDef) !?[]u8 {
     if (res.kind() != .atlas) return null;
+    const norm = try std.fs.path.resolvePosix(allocator, &.{res.json});
+    defer allocator.free(norm);
     const prefix = "assets/";
-    if (!std.mem.startsWith(u8, res.json, prefix)) return null;
-    const rel = res.json[prefix.len..];
+    if (!std.mem.startsWith(u8, norm, prefix)) return null;
+    const rel = norm[prefix.len..];
     if (rel.len == 0) return null;
-    return rel;
+    return try allocator.dupe(u8, rel);
+}
+
+test "sourceAtlasRel: normalizes the path below assets/ (#800)" {
+    const a = testing.allocator;
+    const cases = [_]struct { json: []const u8, want: ?[]const u8 }{
+        .{ .json = "assets/tiles.json", .want = "tiles.json" },
+        .{ .json = "assets/./tiles.json", .want = "tiles.json" },
+        .{ .json = "./assets/sub//tiles.json", .want = "sub/tiles.json" },
+        .{ .json = "assets/sub/../tiles.json", .want = "tiles.json" },
+        .{ .json = "assets/../tiles.json", .want = null },
+        .{ .json = "atlases/tiles.json", .want = null },
+    };
+    for (cases) |c| {
+        const got = try sourceAtlasRel(a, .{ .name = "t", .json = c.json, .texture = "assets/t.png" });
+        defer if (got) |g| a.free(g);
+        if (c.want) |w| try testing.expectEqualStrings(w, got.?) else try testing.expect(got == null);
+    }
 }
 
 /// Read a pack atlas JSON from the pack SOURCE. Null when it can't be read
@@ -1318,6 +1346,14 @@ test "processOnePack: a met depends_on_resources validates the overlay (#300)" {
 }
 
 test "pack .resources: a second generate leaves the staged atlas + prefab untouched (#800)" {
+    try expectSecondGenerateUntouched("assets/tiles.json");
+}
+
+test "pack .resources: a non-canonical atlas path (assets/./tiles.json) is skipped by the copy too (#800)" {
+    try expectSecondGenerateUntouched("assets/./tiles.json");
+}
+
+fn expectSecondGenerateUntouched(atlas_json: []const u8) !void {
     const allocator = testing.allocator;
     const tio = testing.io;
     var tmp = testing.tmpDir(.{});
@@ -1341,7 +1377,7 @@ test "pack .resources: a second generate leaves the staged atlas + prefab untouc
         .name = "terrain",
         .manifest_version = 1,
         .convention_dirs = .copy_and_scan,
-        .resources = &.{.{ .name = "tiles", .json = "assets/tiles.json", .texture = "assets/tiles.png" }},
+        .resources = &.{.{ .name = "tiles", .json = atlas_json, .texture = "assets/tiles.png" }},
         .allocator = allocator,
     };
     const entry = PackEntry{ .plugin = .{ .name = "terrain" }, .manifest = manifest };
