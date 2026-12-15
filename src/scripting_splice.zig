@@ -1961,13 +1961,15 @@ pub fn emitCsharpDevProject(
 
     // The csproj lives in the game root; the surface refs are relative to it,
     // '/'-separated (MSBuild accepts '/' on every OS — portable output).
-    const rel_raw = try std.fs.path.relativeAlloc(allocator, "", null, game_dir, plugin_src_dir);
-    defer allocator.free(rel_raw);
-    const rel = try allocator.dupe(u8, rel_raw);
+    // Both paths are resolved against the REAL cwd (#895): `--project-root .`
+    // makes `game_dir` "." and the plugin dir "./.labelle/deps/…", and
+    // Zig 0.17.1's `relative` with an empty cwd treats "." as a literal
+    // component and overruns its buffer (index out of bounds); a relative
+    // `game_dir` against an absolute cached plugin dir is wrong output too.
+    const cwd = try std.Io.Dir.cwd().realPathFileAlloc(io, ".", allocator);
+    defer allocator.free(cwd);
+    const rel = try csharpDevProjectRelPath(allocator, cwd, game_dir, plugin_src_dir);
     defer allocator.free(rel);
-    for (rel) |*c| {
-        if (c.* == '\\') c.* = '/';
-    }
 
     const body = try renderCsharpDevProject(allocator, rel);
     defer allocator.free(body);
@@ -1977,6 +1979,26 @@ pub fn emitCsharpDevProject(
     const path = try std.fs.path.join(allocator, &.{ game_dir, name });
     defer allocator.free(path);
     _ = try write_if_changed.writeIfChanged(io, std.Io.Dir.cwd(), path, body); // #674
+}
+
+/// The game-root-relative, '/'-separated path from `game_dir` to
+/// `plugin_src_dir` for the dev `.csproj` (see `emitCsharpDevProject`). `cwd`
+/// must be ABSOLUTE: both inputs are resolved against it first, so a "."
+/// game dir, a "./"-prefixed one, or a relative/absolute mix all yield the
+/// same correct path (#895). Pure — split out for a hermetic test. Caller
+/// owns the result.
+pub fn csharpDevProjectRelPath(
+    allocator: std.mem.Allocator,
+    cwd: []const u8,
+    game_dir: []const u8,
+    plugin_src_dir: []const u8,
+) ![]u8 {
+    std.debug.assert(std.fs.path.isAbsolute(cwd));
+    const rel = try std.fs.path.relativeAlloc(allocator, cwd, null, game_dir, plugin_src_dir);
+    for (rel) |*c| {
+        if (c.* == '\\') c.* = '/';
+    }
+    return rel;
 }
 
 /// The dev `.csproj` bytes (see `emitCsharpDevProject`). `plugin_src_rel` is the
@@ -3867,6 +3889,54 @@ test "renderCsharpDevProject: globs the in-place convention dirs + refs the reso
     // the project to build.
     try testing.expect(std.mem.indexOf(u8, body, "<AllowUnsafeBlocks>true</AllowUnsafeBlocks>") != null);
     try testing.expect(std.mem.indexOf(u8, body, "<EnableDynamicLoading>true</EnableDynamicLoading>") != null);
+}
+
+test "csharpDevProjectRelPath: `--project-root .` shapes resolve against the real cwd (#895)" {
+    // POSIX literals; the Windows path rules are covered by the emit test below.
+    if (@import("builtin").target.os.tag == .windows) return error.SkipZigTest;
+    const allocator = testing.allocator;
+    const cases = [_]struct { from: []const u8, to: []const u8, want: []const u8 }{
+        // THE #895 crash: game_dir "." + the staged "./.labelle/deps/…" plugin
+        // dir. Against an empty cwd Zig 0.17.1's `relative` panicked
+        // (index 52, len 50) on exactly these inputs.
+        .{ .from = ".", .to = "./.labelle/deps/labelle-scripting/native-csharp/src", .want = ".labelle/deps/labelle-scripting/native-csharp/src" },
+        // A relative game dir against an ABSOLUTE cached plugin package.
+        .{ .from = "examples/csharp-game", .to = "/home/u/.labelle/cache/scripting/native-csharp/src", .want = "../../../../home/u/.labelle/cache/scripting/native-csharp/src" },
+        // The CI layout: `local:../..` plugin resolved from the game root.
+        .{ .from = ".", .to = "./../../native-csharp/src", .want = "../../native-csharp/src" },
+        // Both absolute: unchanged behaviour.
+        .{ .from = "/work/game", .to = "/work/plugin/native-csharp/src", .want = "../plugin/native-csharp/src" },
+    };
+    for (cases) |c| {
+        const rel = try csharpDevProjectRelPath(allocator, "/work/repo", c.from, c.to);
+        defer allocator.free(rel);
+        try testing.expectEqualStrings(c.want, rel);
+    }
+}
+
+test "emitCsharpDevProject: relative game dir + absolute plugin dir refs the real surface path (#895)" {
+    const allocator = testing.allocator;
+    const io = config.globalIo();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    try writeTestFile(tmp.dir, "game/scripts/Game.cs", "// game\n");
+    try writeTestFile(tmp.dir, "plugin/native-csharp/src/Labelle.cs", "// surface\n");
+
+    // game_dir cwd-relative (as `--project-root <rel>` hands it over), the
+    // plugin dir absolute (a cached package) — the mixed form #895 mishandled.
+    var rel_buf: [96]u8 = undefined;
+    const tmp_rel = try std.mem.print(&rel_buf, "./.zig-cache/tmp/{s}", .{&tmp.sub_path});
+    const game_dir = try std.fs.path.join(allocator, &.{ tmp_rel, "game" });
+    defer allocator.free(game_dir);
+    const plugin_src = try tmp.dir.realPathFileAlloc(io, "plugin/native-csharp/src", allocator);
+    defer allocator.free(plugin_src);
+
+    try emitCsharpDevProject(allocator, game_dir, "csharp_game", plugin_src);
+
+    const body = try tmp.dir.readFileAlloc(io, "game/csharp_game.csproj", allocator, .limited(1 << 20));
+    defer allocator.free(body);
+    try testing.expect(std.mem.indexOf(u8, body, "\"../plugin/native-csharp/src/Labelle.cs\" Link=\"Labelle/Labelle.cs\"") != null);
 }
 
 // ── Dev-mode hot reload (labelle-assembler#637) — probe + gate tests ──
