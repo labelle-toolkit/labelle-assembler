@@ -2,7 +2,7 @@
     .fingerprint = 0x312df839bf864b91,
     .name = .labelle_sokol,
     .version = "0.1.0",
-    .minimum_zig_version = "0.16.0",
+    .minimum_zig_version = "0.17.1",
     .dependencies = .{
         // Shared windowless-SDL desktop gamepad source (core#28). In-tree
         // sub-package shared with the raylib backend via a relative path — the
@@ -27,9 +27,10 @@
         // (core#33), imported DIRECTLY by input.zig as `labelle-core` to reach
         // the udev/evdev gamepad STATE source (gamepad_source.Source.update/
         // isButtonDown/…, which landed in v1.16.0; v1.15.0 was detection-only).
+        // v3.0.0 is the Zig 0.17.1 line; same pin as labelle-sokol v0.10.0.
         .labelle_core = .{
-            .url = "https://github.com/labelle-toolkit/labelle-core/archive/refs/tags/v1.22.0.tar.gz",
-            .hash = "labelle_core-1.22.0-OauRcMkFBgCFj-reWQnyVqtZBYsfbSFQkHY971oQduWl",
+            .url = "https://github.com/labelle-toolkit/labelle-core/archive/refs/tags/v3.0.0.tar.gz",
+            .hash = "labelle_core-3.0.0-OauRcEe0BwC1BFH2V78iHixmFD8WIoyqWA_-DlkjsXIO",
         },
         .sokol = .{
             // ⚠ LOCKSTEP: this commit MUST equal labelle-imgui's sokol
@@ -37,8 +38,11 @@
             // exactly — mismatched commits trigger duplicate-module errors
             // across consumers that pull both labelle-imgui and
             // labelle-assembler (see labelle-assembler#207). Both were
-            // 887b30f; this PR (labelle-assembler#250) bumped to ba7363f, now to 2114f00 (GLES3 ASTC ext fix, sokol-zig#3).
-            // labelle-imgui MUST bump to 2114f00 in the same change set.
+            // 887b30f; labelle-assembler#250 bumped to ba7363f, then 2114f00
+            // (GLES3 ASTC ext fix, sokol-zig#3), now ae964ee (Zig 0.17.1
+            // support, sokol-zig#4; labelle-assembler#893). Same commit as
+            // labelle-sokol v0.10.0 and labelle-imgui v0.19.0 (Epic
+            // labelle-sokol#45). labelle-imgui MUST move in the same change set.
             //
             // Pinned to the labelle-toolkit fork of sokol-zig. The fork adds,
             // on top of upstream floooh/sokol-zig @ 8b1a651:
@@ -59,8 +63,8 @@
             //       backward compatible for imgui too.
             //
             // Bumping requires `zig fetch --save=sokol <url>`.
-            .url = "https://github.com/labelle-toolkit/sokol-zig/archive/2114f00976bf0b00bc1e1ced7a6d01d59f679e8c.tar.gz",
-            .hash = "sokol-0.1.0-pb1HKx2mNwBtmW1xhHMfc0uxkmcvjrVG_IUmSqTrwjjn",
+            .url = "https://github.com/labelle-toolkit/sokol-zig/archive/ae964ee8fcfde4443a16d6d6418ff39dc941f575.tar.gz",
+            .hash = "sokol-0.1.0-pb1HK-elNwBWxT6QtOnAs3r3brEdrmDcuHcLw9X8s4PW",
         },
         // emsdk is needed at WASM build time so we can plumb the
         // sysroot include path through to `stb_image_impl.c`. The
@@ -75,8 +79,16 @@
             .lazy = true,
         },
         .labelle_audio = .{
-            .url = "https://github.com/labelle-toolkit/labelle-audio/archive/refs/tags/v0.4.2.tar.gz",
-            .hash = "labelle_audio-0.4.2-QQRmYPTbBABcweqfq5lBsZsOS6Z4EnQ0qDXdESuITDrz",
+            .url = "https://github.com/labelle-toolkit/labelle-audio/archive/refs/tags/v0.7.0.tar.gz",
+            .hash = "labelle_audio-0.7.0-QQRmYELHCACiVWPzRkz1YHi_w9PKmMko3J6pHmUMXnzh",
+        },
+        // translate-c as a build-graph package (Zig 0.17 removed `@cImport`):
+        // build.zig translates `src/stb_shim.h` into the `stb_c` module that
+        // src/gfx/texture.zig imports. Same pin as labelle-sokol, labelle-bgfx
+        // and labelle-audio.
+        .translate_c = .{
+            .url = "git+https://codeberg.org/ziglang/translate-c?ref=zig-0.17.x#cfac21f3199b2b02ce3fd7db652aa456421fe4ab",
+            .hash = "translate_c-2.0.2-Q_BUWvBNBwDnyehSiuAJmdFcMYHYGA-Jc3KiYdrV2Dqx",
         },
     },
     .paths = .{

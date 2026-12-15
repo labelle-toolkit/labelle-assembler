@@ -291,7 +291,7 @@ pub fn libcTxt(
 /// `header_android` (`build_zig.txt:632`-`676`) so the residual behaves
 /// identically — env lookups go through `b.graph.environ_map`, FS probes through
 /// `std.Io.Dir.cwd().access(io, ...)` (Zig 0.16 removed the older APIs, #144).
-fn getAndroidNdkSysroot(b: *std.Build) ?[]const u8 {
+pub fn getAndroidNdkSysroot(b: *std.Build) ?[]const u8 {
     const io = b.graph.io;
     // Reads the environment and probes the host filesystem while build.zig
     // runs. Zig 0.17 caches the configure phase and neither is part of the
