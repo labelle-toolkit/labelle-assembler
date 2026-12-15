@@ -2081,8 +2081,14 @@ fn collectNativeSources(
             continue;
         }
         if (entry.kind == .sym_link) linked: {
-            // A symlinked DIR: the link exposes what is below it too.
-            var sub = dir.openDir(io, entry.name, .{ .iterate = true }) catch break :linked;
+            // A symlinked DIR: the link exposes what is below it too. A link
+            // to a file (`NotDir`), a dangling link or a link loop is not a
+            // dir to probe; any other failure must not let a checkout behind
+            // the link slip through.
+            var sub = dir.openDir(io, entry.name, .{ .iterate = true }) catch |err| switch (err) {
+                error.FileNotFound, error.NotDir, error.SymLinkLoop => break :linked,
+                else => return err,
+            };
             defer sub.close(io);
             // Only a link that vanished since `openDir` is skipped: any other
             // failure must not let a checkout behind it slip through.
@@ -3448,6 +3454,24 @@ test "stageNativeSources: symlink cycles under scripts/ end — each linked dir 
 
     try stageNativeSources(allocator, fx.game_abs, fx.out_abs, rust_splice_fixture);
     try fx.tmp.dir.access(testing.io, "out/deps/labelle-scripting/native/src/game/ai/mod.rs", .{});
+}
+
+test "stageNativeSources: a dangling link, a link loop and a link to a FILE under scripts/ are not dirs to probe (#717)" {
+    // The symlinked-dir probe skips exactly these; any other `openDir`
+    // failure propagates instead of letting a checkout slip through.
+    if (@import("builtin").target.os.tag == .windows) return error.SkipZigTest;
+    const allocator = testing.allocator;
+    var fx = try NativeStagingFixture.init(allocator, .{});
+    defer fx.deinit(allocator);
+
+    try writeTestFile(fx.tmp.dir, "game/scripts/mod.rs", "mod helper;\npub fn register() {}\n");
+    try writeTestFile(fx.tmp.dir, "shared/helper.rs", "pub fn help() {}\n");
+    try fx.tmp.dir.symLink(testing.io, "../../shared/helper.rs", "game/scripts/helper.rs", .{});
+    try fx.tmp.dir.symLink(testing.io, "../../nowhere", "game/scripts/dangling", .{ .is_directory = true });
+    try fx.tmp.dir.symLink(testing.io, "loop", "game/scripts/loop", .{ .is_directory = true });
+
+    try stageNativeSources(allocator, fx.game_abs, fx.out_abs, rust_splice_fixture);
+    try fx.tmp.dir.access(testing.io, "out/deps/labelle-scripting/native/src/game/helper.rs", .{});
 }
 
 test "stageNativeSources: an ordinary subdir (no .git) still LINKS — the refusal is checkout-only" {
