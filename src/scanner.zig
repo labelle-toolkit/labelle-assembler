@@ -2,6 +2,7 @@
 const std = @import("std");
 const write_if_changed = @import("write_if_changed.zig");
 const config = @import("config.zig");
+const relpath = @import("rel_path.zig");
 const junction = @import("junction.zig");
 
 pub fn freeNames(allocator: std.mem.Allocator, names: []const []const u8) void {
@@ -444,7 +445,10 @@ pub fn linkDirAbs(
     // Compute the relative target from the parent of the link to the
     // source. Using a relative link lets the project directory be moved
     // without breaking (absolute paths would snap on relocation).
-    const relative_target = try std.fs.path.relativeAlloc(allocator, "", null, dst_parent, src_path);
+    // Resolved against the REAL cwd (#904): `--project-root .` hands over
+    // "./"-prefixed paths, and a relative source against an absolute staged
+    // destination (or vice versa) would otherwise give a wrong link.
+    const relative_target = try relpath.relativeFromCwd(allocator, io, dst_parent, src_path);
     defer allocator.free(relative_target);
 
     // Inspect whatever is at dst_path. `deleteTree` handles every

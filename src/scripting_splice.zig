@@ -50,6 +50,7 @@ const std = @import("std");
 const write_if_changed = @import("write_if_changed.zig");
 const cache = @import("cache.zig");
 const config = @import("config.zig");
+const relpath = @import("rel_path.zig");
 const language_policy = @import("language_policy.zig");
 const plugin_manifest = @import("plugin_manifest.zig");
 const scanner = @import("scanner.zig");
@@ -705,12 +706,15 @@ pub fn packWatchDirs(
     };
     probe.close(io);
 
-    const from_target = try std.fs.path.relativeAlloc(allocator, "", null, target_dir, scripts_abs);
+    // Resolved against the REAL cwd (#904): `--project-root .` makes
+    // `game_dir` "." and a local pack "./…", the shape that panics
+    // Zig 0.17.1's `relative` with an empty cwd (#895).
+    const from_target = try relpath.relativeFromCwd(allocator, io, target_dir, scripts_abs);
     errdefer allocator.free(from_target);
     for (from_target) |*ch| {
         if (ch.* == '\\') ch.* = '/';
     }
-    const from_root = try std.fs.path.relativeAlloc(allocator, "", null, game_dir, scripts_abs);
+    const from_root = try relpath.relativeFromCwd(allocator, io, game_dir, scripts_abs);
     errdefer allocator.free(from_root);
     for (from_root) |*ch| {
         if (ch.* == '\\') ch.* = '/';
@@ -1993,8 +1997,7 @@ pub fn csharpDevProjectRelPath(
     game_dir: []const u8,
     plugin_src_dir: []const u8,
 ) ![]u8 {
-    std.debug.assert(std.fs.path.isAbsolute(cwd));
-    const rel = try std.fs.path.relativeAlloc(allocator, cwd, null, game_dir, plugin_src_dir);
+    const rel = try relpath.relativeAgainst(allocator, cwd, game_dir, plugin_src_dir);
     for (rel) |*c| {
         if (c.* == '\\') c.* = '/';
     }
@@ -4313,6 +4316,41 @@ test "packWatchDirs: scripts/ present -> dual target/root-relative paths + names
     try testing.expectEqualStrings("sky__", pair.name_prefix);
     // No scripts/ dir -> nothing to watch.
     try testing.expectEqual(@as(?PackWatchDir, null), try packWatchDirs(allocator, game_dir, target_dir, bare, "bare__"));
+}
+
+test "packWatchDirs: `--project-root .` shapes resolve against the real cwd (#904)" {
+    // POSIX literals.
+    if (@import("builtin").target.os.tag == .windows) return error.SkipZigTest;
+    const allocator = testing.allocator;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(testing.io, "libs/sky/scripts");
+
+    // `--project-root .`: game_dir ".", target_dir "./.labelle/<target>",
+    // and a local pack resolved to a "./"-prefixed path. `relative` with an
+    // empty cwd panicked (index out of bounds) on "." -> "./…" (#895).
+    var buf: [96]u8 = undefined;
+    const sky = try std.mem.print(&buf, "./.zig-cache/tmp/{s}/libs/sky", .{&tmp.sub_path});
+    const pair = (try packWatchDirs(allocator, ".", "./.labelle/desktop", sky, "sky__")).?;
+    defer allocator.free(pair.from_target);
+    defer allocator.free(pair.from_root);
+    defer allocator.free(pair.name_prefix);
+
+    var want_buf: [128]u8 = undefined;
+    const want_root = try std.mem.print(&want_buf, ".zig-cache/tmp/{s}/libs/sky/scripts", .{&tmp.sub_path});
+    try testing.expectEqualStrings(want_root, pair.from_root);
+    var want_t_buf: [128]u8 = undefined;
+    const want_target = try std.mem.print(&want_t_buf, "../../.zig-cache/tmp/{s}/libs/sky/scripts", .{&tmp.sub_path});
+    try testing.expectEqualStrings(want_target, pair.from_target);
+
+    // An absolute game root against the "./"-relative pack: same answer.
+    const cwd = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, ".", allocator);
+    defer allocator.free(cwd);
+    const abs_pair = (try packWatchDirs(allocator, cwd, "./.labelle/desktop", sky, "sky__")).?;
+    defer allocator.free(abs_pair.from_target);
+    defer allocator.free(abs_pair.from_root);
+    defer allocator.free(abs_pair.name_prefix);
+    try testing.expectEqualStrings(want_root, abs_pair.from_root);
 }
 
 test "packHasRegisteredScript: matches only packs contributing a registered embed (#642)" {
