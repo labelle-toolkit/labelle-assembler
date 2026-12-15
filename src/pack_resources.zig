@@ -188,6 +188,9 @@ pub fn preferCompressedPackTextures(
 ///   - `error.MissingPackAtlas` — an atlas the pack declares in `.resources`
 ///     has its JSON or its texture missing or unreadable at the pack source
 ///     (#874, #882, #885).
+///   - `error.MissingPackResource` — a loose `.image`, `.sound` or `.font`
+///     the pack declares in `.resources` is missing or unusable at the pack
+///     source (#886).
 ///
 /// Copy each pack's `assets/` into the target with its atlas frame keys
 /// namespaced (#574), namespace the `sprite_name` refs of any own prefab
@@ -253,6 +256,24 @@ pub fn processOnePack(
     //    The same holds for the atlas's texture: the asset copy only copies
     //    what exists and never prunes the target, so a texture gone from the
     //    source would still be served from an older generate's copy (#885).
+    //    A declared loose `.image`, `.sound` or `.font` gone from the source
+    //    is refused the same way, for the same reason (#886).
+    for (entry.manifest.resources) |res| {
+        const kind_name, const path = switch (res.kind()) {
+            .image => .{ "image", res.image },
+            .sound => .{ "sound", res.sound },
+            .font => .{ "font", res.font },
+            .atlas, .invalid => continue,
+        };
+        if (try checkSourceFile(allocator, pack_src_dir, path)) |err| {
+            var buf: [64]u8 = undefined;
+            std.debug.print(
+                "labelle-assembler: pack '{s}' declares {s} resource \"{s}\" but its file \"{s}\" is {s} at the pack source ({s}).\n",
+                .{ pack_name, kind_name, res.name, path, sourceErrorReason(&buf, err), pack_src_dir },
+            );
+            return error.MissingPackResource;
+        }
+    }
     var own_frames: std.ArrayList([]const u8) = .empty;
     defer {
         for (own_frames.items) |f| allocator.free(f);
@@ -291,7 +312,7 @@ pub fn processOnePack(
             },
         };
         defer allocator.free(src_bytes);
-        if (try checkSourceTexture(allocator, pack_src_dir, res.texture)) |err| {
+        if (try checkSourceFile(allocator, pack_src_dir, res.texture)) |err| {
             var buf: [64]u8 = undefined;
             std.debug.print(
                 "labelle-assembler: pack '{s}' declares atlas resource \"{s}\" but its texture \"{s}\" is {s} at the pack source ({s}).\n",
@@ -452,11 +473,12 @@ fn readSourceAtlas(allocator: std.mem.Allocator, pack_src_dir: []const u8, json:
     };
 }
 
-/// Why an atlas texture can't be used from the pack SOURCE, or null when it
-/// is there (#885). Only allocation failure is an error.
-fn checkSourceTexture(allocator: std.mem.Allocator, pack_src_dir: []const u8, texture: []const u8) !?anyerror {
+/// Why a declared pack file (an atlas texture, #885, or a loose image, sound
+/// or font, #886) can't be used from the pack SOURCE, or null when it is
+/// there. Only allocation failure is an error.
+fn checkSourceFile(allocator: std.mem.Allocator, pack_src_dir: []const u8, rel: []const u8) !?anyerror {
     const io = config.globalIo();
-    const path = try std.fs.path.join(allocator, &.{ pack_src_dir, texture });
+    const path = try std.fs.path.join(allocator, &.{ pack_src_dir, rel });
     defer allocator.free(path);
     std.Io.Dir.cwd().access(io, path, .{}) catch |err| {
         const why: ?anyerror = err;
@@ -465,7 +487,8 @@ fn checkSourceTexture(allocator: std.mem.Allocator, pack_src_dir: []const u8, te
     return null;
 }
 
-/// The words for a source read failure in a `MissingPackAtlas` message:
+/// The words for a source read failure in a `MissingPackAtlas` /
+/// `MissingPackResource` message:
 /// "not found", "over the 16 MiB read cap", or "unreadable (<error>)".
 fn sourceErrorReason(buf: []u8, err: anyerror) []const u8 {
     return switch (err) {
@@ -1858,6 +1881,109 @@ test "pack .resources: an atlas texture outside assets/ missing at the source fa
     const entry = PackEntry{ .plugin = .{ .name = "terrain" }, .manifest = manifest };
     try testing.expectError(error.MissingPackAtlas, processOnePack(allocator, entry, &.{}, src_path, target_path));
     try testing.expectError(error.FileNotFound, tmp.dir.access(tio, "target/packs/terrain/extra/fb.json", .{}));
+}
+
+fn expectMissingOwnResource(res: ResourceDef, stale_rel: ?[]const u8) !void {
+    const allocator = testing.allocator;
+    const tio = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    // A healthy atlas next to the missing file: the refusal comes before the
+    // asset copy, so not even its files reach the target.
+    try writeTestFile(tmp.dir, "src/ui/assets/tiles.json",
+        \\{ "frames": { "grass.png": { "frame": {} } }, "meta": { "image": "tiles.png" } }
+    );
+    try writeTestFile(tmp.dir, "src/ui/assets/tiles.png", "PNGDATA");
+    try tmp.dir.createDirPath(tio, "target");
+    if (stale_rel) |rel| {
+        const stale_path = try std.fs.path.join(allocator, &.{ "target/packs/ui", rel });
+        defer allocator.free(stale_path);
+        try writeTestFile(tmp.dir, stale_path, "STALE");
+    }
+
+    const src_path = try tmp.dir.realPathFileAlloc(tio, "src/ui", allocator);
+    defer allocator.free(src_path);
+    const target_path = try tmp.dir.realPathFileAlloc(tio, "target", allocator);
+    defer allocator.free(target_path);
+
+    const resources = [_]ResourceDef{
+        .{ .name = "tiles", .json = "assets/tiles.json", .texture = "assets/tiles.png" },
+        res,
+    };
+    const manifest = plugin_manifest.PackManifest{
+        .name = "ui",
+        .manifest_version = 1,
+        .convention_dirs = .copy_and_scan,
+        .resources = &resources,
+        .allocator = allocator,
+    };
+    const entry = PackEntry{ .plugin = .{ .name = "ui" }, .manifest = manifest };
+    try testing.expectError(error.MissingPackResource, processOnePack(allocator, entry, &.{}, src_path, target_path));
+
+    // Raised before anything is written: the stale copy is left as it was and
+    // the healthy atlas was neither copied nor staged.
+    if (stale_rel) |rel| {
+        const stale_path = try std.fs.path.join(allocator, &.{ "target/packs/ui", rel });
+        defer allocator.free(stale_path);
+        const got = try tmp.dir.readFileAlloc(tio, stale_path, allocator, .limited(1 << 20));
+        defer allocator.free(got);
+        try testing.expectEqualStrings("STALE", got);
+    }
+    try testing.expectError(error.FileNotFound, tmp.dir.access(tio, "target/packs/ui/assets/tiles.json", .{}));
+    try testing.expectError(error.FileNotFound, tmp.dir.access(tio, "target/packs/ui/assets/tiles.png", .{}));
+}
+
+test "pack .resources: an image missing at the source fails generate instead of shipping its stale target copy (#886)" {
+    try expectMissingOwnResource(.{ .name = "cursor", .image = "assets/cursor.png" }, "assets/cursor.png");
+}
+
+test "pack .resources: a sound missing at the source fails generate instead of shipping its stale target copy (#886)" {
+    try expectMissingOwnResource(.{ .name = "click", .sound = "assets/click.wav" }, "assets/click.wav");
+}
+
+test "pack .resources: a font missing at the source fails generate instead of shipping its stale target copy (#886)" {
+    try expectMissingOwnResource(.{ .name = "body", .font = "assets/body.ttf" }, "assets/body.ttf");
+}
+
+test "pack .resources: an image missing at the source with no earlier copy fails generate, not the runtime load (#886)" {
+    try expectMissingOwnResource(.{ .name = "cursor", .image = "extra/cursor.png" }, null);
+}
+
+test "pack .resources: present image, sound and font at the source copy through (#886)" {
+    const allocator = testing.allocator;
+    const tio = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    try writeTestFile(tmp.dir, "src/ui/assets/cursor.png", "PNG");
+    try writeTestFile(tmp.dir, "src/ui/assets/click.wav", "WAV");
+    try writeTestFile(tmp.dir, "src/ui/assets/body.ttf", "TTF");
+    try tmp.dir.createDirPath(tio, "target");
+
+    const src_path = try tmp.dir.realPathFileAlloc(tio, "src/ui", allocator);
+    defer allocator.free(src_path);
+    const target_path = try tmp.dir.realPathFileAlloc(tio, "target", allocator);
+    defer allocator.free(target_path);
+
+    const manifest = plugin_manifest.PackManifest{
+        .name = "ui",
+        .manifest_version = 1,
+        .convention_dirs = .copy_and_scan,
+        .resources = &.{
+            .{ .name = "cursor", .image = "assets/cursor.png" },
+            .{ .name = "click", .sound = "assets/click.wav" },
+            .{ .name = "body", .font = "assets/body.ttf" },
+        },
+        .allocator = allocator,
+    };
+    const entry = PackEntry{ .plugin = .{ .name = "ui" }, .manifest = manifest };
+    try processOnePack(allocator, entry, &.{}, src_path, target_path);
+    for ([_][]const u8{ "cursor.png", "click.wav", "body.ttf" }) |f| {
+        const p = try std.fs.path.join(allocator, &.{ "target/packs/ui/assets", f });
+        defer allocator.free(p);
+        try tmp.dir.access(tio, p, .{});
+    }
 }
 
 test "generated resource loader for a merged pack atlas compiles under AstGen" {
