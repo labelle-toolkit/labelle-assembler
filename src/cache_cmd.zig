@@ -200,7 +200,7 @@ pub fn cmdInstall(allocator: std.mem.Allocator, io: std.Io, args: *std.process.A
             // local override made the resolver answer yes for every
             // version, so nothing was fetched.
             if (!try cache.isFrameworkVersionCached(allocator, pkg, version)) {
-                fetchFrameworkWithFallback(allocator, pkg, version) catch |err| {
+                fetchFrameworkWithFallback(allocator, pkg, version, .keep_complete) catch |err| {
                     std.log.err("labelle-assembler install: failed to fetch {s} {s}: {s}", .{ pkg, version, @errorName(err) });
                     std.process.exit(1);
                 };
@@ -252,7 +252,9 @@ pub fn cmdInstall(allocator: std.mem.Allocator, io: std.Io, args: *std.process.A
         std.log.err("labelle-assembler install: could not repair the cache slot for {s} {s}: {s}", .{ pkg_name, version, @errorName(err) });
         std.process.exit(1);
     };
-    fetchFrameworkWithFallback(allocator, pkg_name, version) catch |err| {
+    // Explicit request for this version: refresh the slot even when it is
+    // already complete (a moving ref such as `main`, or a damaged tree).
+    fetchFrameworkWithFallback(allocator, pkg_name, version, .replace) catch |err| {
         std.log.err("labelle-assembler install: failed to fetch {s}: {s}", .{ pkg_name, @errorName(err) });
         std.process.exit(1);
     };
@@ -852,7 +854,7 @@ pub fn ensureCache(allocator: std.mem.Allocator, cfg: config.ProjectConfig) !voi
         // that goes stale, so it is refreshed rather than probed (#704).
         if (try refreshExplicitLocalSlot(allocator, pkg.name)) continue;
         if (!try cache.isFrameworkCached(allocator, pkg.name, pkg.version)) {
-            try fetchFrameworkWithFallback(allocator, pkg.name, pkg.version);
+            try fetchFrameworkWithFallback(allocator, pkg.name, pkg.version, .keep_complete);
         }
     }
 
@@ -905,7 +907,7 @@ pub fn ensureCache(allocator: std.mem.Allocator, cfg: config.ProjectConfig) !voi
 
 /// Fetch a framework package: symlink from the monorepo checkout when the
 /// assembler is running inside it, else shallow-clone from the repo.
-fn fetchFrameworkWithFallback(allocator: std.mem.Allocator, name: []const u8, version: []const u8) !void {
+fn fetchFrameworkWithFallback(allocator: std.mem.Allocator, name: []const u8, version: []const u8, policy: cache.SlotPolicy) !void {
     // An explicit `local:` pin is a source path, never a git ref. Falling
     // through to the fetcher with one built a release URL out of it and
     // 404ed (#704 repro B); falling through to auto-discovery first would
@@ -942,7 +944,7 @@ fn fetchFrameworkWithFallback(allocator: std.mem.Allocator, name: []const u8, ve
         }
     }
     std.log.info("  fetching {s} {s} (remote)", .{ name, version });
-    try cache.fetchFrameworkPackage(allocator, name, version);
+    try cache.fetchFrameworkPackage(allocator, name, version, policy);
 }
 
 /// Fetch assembler-bundled packages (backends, ecs, gui): symlink from the

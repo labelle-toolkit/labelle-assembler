@@ -82,6 +82,7 @@ pub const warnIfLocallySourced = local_slots.warnIfLocallySourced;
 // ── remote fetching ──────────────────────────────────────────────────
 pub const R2_BASE_URL = fetch.R2_BASE_URL;
 pub const fetchFrameworkPackage = fetch.fetchFrameworkPackage;
+pub const SlotPolicy = fetch.SlotPolicy;
 pub const fetchPlugin = fetch.fetchPlugin;
 pub const fetchAssemblerPackages = fetch.fetchAssemblerPackages;
 pub const fetchGuiPackage = fetch.fetchGuiPackage;
