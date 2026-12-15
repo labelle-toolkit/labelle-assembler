@@ -94,6 +94,9 @@
     .paths = .{
         "build.zig",
         "build.zig.zon",
+        // build.zig imports it (getAndroidNdkSysroot / ndkArchTriple for
+        // the stb translate-c include paths), so a URL+hash fetch must ship it.
+        "backend.hook.zig",
         "src",
     },
 }
