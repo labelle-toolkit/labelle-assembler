@@ -5,9 +5,7 @@ const h = @import("helpers.zig");
 
 const engine_template = h.engine_template;
 const raylib_lifecycle = h.raylib_lifecycle;
-const sokol_lifecycle = h.sokol_lifecycle;
 const null_lifecycle = h.null_lifecycle;
-const sokol_alloc_lifecycle = h.sokol_alloc_lifecycle;
 const empty_names = h.empty_names;
 const ScriptEntry = h.ScriptEntry;
 const empty_entries = h.empty_entries;

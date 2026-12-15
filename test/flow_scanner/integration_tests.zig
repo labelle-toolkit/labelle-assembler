@@ -363,11 +363,11 @@ pub const GameModuleBinding = struct {
             .y_axis = .up,
             .name = "test-game",
             // Post-#386 every built-in backend resolves to an EXTERNAL provider,
-            // so repoint generation at the retained in-tree sokol fixture
-            // (`backends/sokol`, the offline reference manifest) via an explicit
+            // so repoint generation at the in-tree bgfx_v2 fixture
+            // (`backends/bgfx_v2`, an offline v2 manifest) via an explicit
             // package + project_dir = "." (tests run with the repo root as cwd).
-            .backend = .sokol,
-            .backend_package = .{ .name = "sokol", .repo = "local:backends/sokol" },
+            .backend = .bgfx,
+            .backend_package = .{ .name = "bgfx_v2", .repo = "local:backends/bgfx_v2" },
             .ecs = .mock,
         };
 
@@ -545,10 +545,10 @@ pub const GameModuleBinding = struct {
         const cfg = generator.ProjectConfig{
             .name = "t",
             // Post-#386 every built-in resolves to an EXTERNAL provider, so
-            // repoint at the retained in-tree sokol fixture (`backends/sokol`)
+            // repoint at the in-tree bgfx_v2 fixture (`backends/bgfx_v2`)
             // via an explicit package + project_dir = "." (repo root = cwd).
-            .backend = .sokol,
-            .backend_package = .{ .name = "sokol", .repo = "local:backends/sokol" },
+            .backend = .bgfx,
+            .backend_package = .{ .name = "bgfx_v2", .repo = "local:backends/bgfx_v2" },
             .ecs = .zig_ecs,
             .plugins = &.{.{ .name = "box2d", .repo = "local:x" }},
         };

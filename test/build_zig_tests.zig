@@ -214,9 +214,9 @@ pub const PR466_FINDING1_TARGET_ALIAS = struct {
     }
 
     test "v2 android: promoted scripts + no plugins/ecs/gui still defines `target`" {
-        const out = try h.genSokolBuildZigV2(std.testing.allocator, .{
+        const out = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "anchor-game",
-            .backend = .sokol,
+            .backend = .bgfx,
             .platform = .android,
             .ecs = .mock,
         }, .{ .promoted_scripts = &promoted });
@@ -239,11 +239,11 @@ pub const PR466_FINDING3_STAGE_HOOK = struct {
 
         var cfg: generate.ProjectConfig = .{
             .name = "anchor-game",
-            .backend = .sokol,
+            .backend = .bgfx,
             .platform = .android,
             .ecs = .mock,
         };
-        cfg.backend_package = h.sokol_fixture_package;
+        cfg.backend_package = h.bgfx_v2_fixture_package;
 
         const staged = try generate.stageBackendBuildHook(
             std.testing.allocator,
@@ -258,7 +258,7 @@ pub const PR466_FINDING3_STAGE_HOOK = struct {
         // with the fixture hook's byte content.
         const got = try tmp.dir.readFileAlloc(io, generate.backend_build_hook_name, std.testing.allocator, .limited(256 * 1024));
         defer std.testing.allocator.free(got);
-        const want = try std.Io.Dir.cwd().readFileAlloc(io, "backends/sokol/backend.hook.zig", std.testing.allocator, .limited(256 * 1024));
+        const want = try std.Io.Dir.cwd().readFileAlloc(io, "backends/bgfx_v2/backend.hook.zig", std.testing.allocator, .limited(256 * 1024));
         defer std.testing.allocator.free(want);
         try std.testing.expectEqualStrings(want, got);
     }
@@ -373,9 +373,9 @@ pub const MANIFEST_V2_IOS_GOLDEN = struct {
     }
 
     test "desktop: ios_sdk_path_plugins is ignored off iOS (#776)" {
-        const out = try h.genSokolBuildZigV2(std.testing.allocator, .{
+        const out = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "anchor-game",
-            .backend = .sokol,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = &.{.{ .name = "box2d", .repo = "github.com/labelle-toolkit/labelle-box2d", .version = "1.0.0" }},
         }, .{ .ios_sdk_path_plugins = &.{"box2d"} });
@@ -514,10 +514,9 @@ pub const MANIFEST_V2_WASM_GOLDEN = struct {
     // both succeed, or both error, for the same manifest.
     const broken_cfg: generate.ProjectConfig = .{
         .name = "anchor-game",
-        .backend = .sokol,
         .platform = .wasm,
         .ecs = .mock,
-        .backend_package = h.sokol_v2broken_fixture_package,
+        .backend_package = h.broken_v2_fixture_package,
     };
 
     test "v2 build.zig.zon errors when the v2 manifest fails to load (no enum fallback)" {
@@ -797,16 +796,16 @@ pub const MANIFEST_V2_GENERATE_CUTOVER = struct {
     }
 
     test "PRODUCTION cutover: a backend's auto-detected v2 output == the unit v2 helper" {
-        // sokol ships a v2 manifest; `generate` auto-detecting v2 must match the
+        // bgfx_v2 ships a v2 manifest; `generate` auto-detecting v2 must match the
         // explicit-opt-in unit v2 helper for the SAME desktop build. This is the
         // production guarantee that the auto-detect path and the unit codegen path
         // agree byte-for-byte (both are v2 now that the enum/v1 path is deleted).
-        const cfg = generate.ProjectConfig{ .name = "noop-game", .backend = .sokol, .ecs = .mock };
-        const v2_auto = try h.generateAndReadBuildZig(std.testing.allocator, cfg, h.sokol_fixture_package);
+        const cfg = generate.ProjectConfig{ .name = "noop-game", .backend = .bgfx, .ecs = .mock };
+        const v2_auto = try h.generateAndReadBuildZig(std.testing.allocator, cfg, h.bgfx_v2_fixture_package);
         defer std.testing.allocator.free(v2_auto);
         // The unit v2 baseline for the SAME desktop build (tests-target shape, as
         // `generateAndReadBuildZig` emits).
-        const v2_unit = try h.genSokolBuildZigV2(std.testing.allocator, cfg, .{ .is_tests_target = true });
+        const v2_unit = try h.genBgfxV2BuildZig(std.testing.allocator, cfg, .{ .is_tests_target = true });
         defer std.testing.allocator.free(v2_unit);
         try std.testing.expectEqualStrings(v2_unit, v2_auto);
     }
@@ -853,14 +852,14 @@ pub const MANIFEST_V2_CUTOVER_SEAMS = struct {
     // ── Finding 1: main-template loading resolves the v2 `.platforms[<p>].entry` ──
 
     test "loadBackendTemplate: a v2-only backend resolves its template from the v2 entry" {
-        // sokol_v2only ships ONLY `backend.manifest.v2.zon` (no legacy manifest) +
+        // acme_callback ships ONLY `backend.manifest.v2.zon` (no legacy manifest) +
         // its `templates/desktop.txt`. With the detected v2 name, loadBackendTemplate
         // must route to `.platforms.desktop.entry` and read that template — NOT fail
         // for lack of a legacy manifest / enum-path template.
         const cfg = generate.ProjectConfig{
             .name = "tmpl-game",
             .ecs = .mock,
-            .backend_package = h.sokol_v2only_fixture_package,
+            .backend_package = h.acme_callback_fixture_package,
         };
         const tmpl = try generate.loadBackendTemplate(std.testing.allocator, ".", cfg, "backend.manifest.v2.zon");
         defer std.testing.allocator.free(tmpl);
@@ -876,7 +875,7 @@ pub const MANIFEST_V2_CUTOVER_SEAMS = struct {
         const cfg = generate.ProjectConfig{
             .name = "tmpl-game",
             .ecs = .mock,
-            .backend_package = h.sokol_v2only_fixture_package,
+            .backend_package = h.acme_callback_fixture_package,
         };
         try std.testing.expectError(
             error.ExternalBackendNeedsManifest,
@@ -1011,7 +1010,7 @@ pub const MANIFEST_V2_CUTOVER_SEAMS = struct {
     // ── v2 loop_style resolution (the v1/legacy paths were removed in #461) ──
 
     test "resolveLoopStyleOverride: a v2-only backend resolves loop_style from its per-platform matrix (not the absent legacy manifest)" {
-        // Distinguishing complement: sokol_v2only ships NO legacy
+        // Distinguishing complement: acme_callback ships NO legacy
         // `backend.manifest.zon`, so had the code fallen to the legacy pass here
         // (`manifestPathEnabled` → absent file) the override would be null. Getting
         // a concrete `.callback` proves the `.v2` arm resolved it from the
@@ -1019,11 +1018,11 @@ pub const MANIFEST_V2_CUTOVER_SEAMS = struct {
         const cfg = generate.ProjectConfig{
             .name = "loop-game",
             .ecs = .mock,
-            .backend_package = h.sokol_v2only_fixture_package,
+            .backend_package = h.acme_callback_fixture_package,
         };
         const override = try generate.resolveLoopStyleOverride(std.testing.allocator, cfg, ".", "backend.manifest.v2.zon");
         try std.testing.expect(override != null);
-        try std.testing.expect(override.? == .callback); // sokol desktop entry = .callback
+        try std.testing.expect(override.? == .callback); // acme_callback desktop entry = .callback
     }
 
     test "resolveLoopStyleOverride: reads the PER-PLATFORM v2 loop_style — bgfx desktop is .loop, android .callback" {
@@ -1065,18 +1064,18 @@ pub const BUILD_ZIG = struct {
         try std.testing.expect(std.mem.indexOf(u8, build_zig, "sokol_clib") != null);
     }
 
-    test "sokol build does not link libudev — core dlopens it at runtime (#249)" {
+    test "desktop build does not link libudev — core dlopens it at runtime (#249)" {
         // labelle-core's Linux gamepad-detection source (gamepad_source/
         // linux.zig) loads libudev at RUNTIME via std.DynLib (dlopen of
         // `libudev.so.1`) as of labelle-core#20, degrading gracefully when
-        // it is absent. So the generated sokol build must NOT emit a
+        // it is absent. So the generated desktop build must NOT emit a
         // build-time `linkSystemLibrary("udev", ...)` — doing so would
         // reintroduce a hard build/runtime dependency that defeats core's
         // graceful-degradation design. Runtime device-access setup lives in
         // docs/gamepad-linux.md.
-        const build_zig = try h.genSokolBuildZigV2(std.testing.allocator, .{
+        const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .sokol,
+            .backend = .bgfx,
             .ecs = .mock,
         }, .{});
         defer std.testing.allocator.free(build_zig);
@@ -1169,17 +1168,21 @@ pub const BUILD_ZIG = struct {
     // generate + build + RUN a project on the fetched external null backend).
 
     test "deduplicates labelle-core across gfx and engine" {
-        const build_zig = try h.genSokolBuildZigV2(std.testing.allocator, .{
+        const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .sokol,
+            .backend = .bgfx,
             .ecs = .mock,
         }, .{});
         defer std.testing.allocator.free(build_zig);
 
-        // gfx and engine must use the project-level core, not their own resolved version
-        try std.testing.expect(std.mem.indexOf(u8, build_zig, "overrideImport(gfx_mod, \"labelle-core\", core_mod)") != null);
-        try std.testing.expect(std.mem.indexOf(u8, build_zig, "overrideImport(engine_mod, \"labelle-core\", core_mod)") != null);
-        try std.testing.expect(std.mem.indexOf(u8, build_zig, "overrideImport(engine_mod, \"labelle-gfx\", gfx_mod)") != null);
+        // gfx and engine must use the project-level core, not their own resolved
+        // version: the generic core-diamond walk is rooted at both, and it
+        // rewrites every labelle-core import onto core_mod and every labelle-gfx
+        // import onto gfx_mod.
+        try std.testing.expect(std.mem.indexOf(u8, build_zig, "unifyCoreDiamond(b.allocator, gfx_mod, core_mod, gfx_mod,") != null);
+        try std.testing.expect(std.mem.indexOf(u8, build_zig, "unifyCoreDiamond(b.allocator, engine_mod, core_mod, gfx_mod,") != null);
+        try std.testing.expect(std.mem.indexOf(u8, build_zig, "overrideImport(root, key, core_mod);") != null);
+        try std.testing.expect(std.mem.indexOf(u8, build_zig, "overrideImport(root, key, gfx_mod);") != null);
     }
 
     test "unifies labelle-core onto gfx's sub-packages (camera/spatial_grid/tilemap) — gfx#276 diamond" {
@@ -1188,16 +1191,20 @@ pub const BUILD_ZIG = struct {
         // tilemap sub-packages pin their OWN labelle-core, so without unifying
         // them onto `core_mod` the two `core.YAxis` enums don't match and the
         // example fails to compile ("expected 'YAxis', found 'YAxis'").
-        const build_zig = try h.genSokolBuildZigV2(std.testing.allocator, .{
+        const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .sokol,
+            .backend = .bgfx,
             .ecs = .mock,
         }, .{});
         defer std.testing.allocator.free(build_zig);
 
-        // The helper is defined and invoked from the deps section.
+        // The generic core-diamond walk is rooted at gfx_mod and recurses into
+        // every import that is not core/gfx itself, so it reaches the
+        // sub-packages and unifies their labelle-core onto core_mod.
+        try std.testing.expect(std.mem.indexOf(u8, build_zig, "unifyCoreDiamond(b.allocator, gfx_mod, core_mod, gfx_mod,") != null);
+        try std.testing.expect(std.mem.indexOf(u8, build_zig, "unifyCoreDiamond(gpa, entry.value_ptr.*, core_mod, gfx_mod, visited);") != null);
+        // The per-sub-package helper is still emitted.
         try std.testing.expect(std.mem.indexOf(u8, build_zig, "fn unifyGfxSubpackageCore(") != null);
-        try std.testing.expect(std.mem.indexOf(u8, build_zig, "unifyGfxSubpackageCore(gfx_mod, core_mod);") != null);
         // It targets each of gfx's sub-packages by name.
         try std.testing.expect(std.mem.indexOf(u8, build_zig, "\"camera\"") != null);
         try std.testing.expect(std.mem.indexOf(u8, build_zig, "\"spatial_grid\"") != null);
@@ -1230,9 +1237,9 @@ pub const BUILD_ZIG = struct {
     }
 
     test "resolved_gui wires gui_backend" {
-        const build_zig = try h.genSokolBuildZigV2(std.testing.allocator, .{
+        const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .sokol,
+            .backend = .bgfx,
             .ecs = .mock,
             .resolved_gui = testGuiRenderInterface("clay"),
         }, .{});
@@ -1242,9 +1249,9 @@ pub const BUILD_ZIG = struct {
     }
 
     test "resolved_gui raw_backend wires bridge artifact" {
-        const build_zig = try h.genSokolBuildZigV2(std.testing.allocator, .{
+        const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .sokol,
+            .backend = .bgfx,
             .ecs = .mock,
             .resolved_gui = testGuiRawBackend("imgui"),
         }, .{});
@@ -1254,9 +1261,9 @@ pub const BUILD_ZIG = struct {
     }
 
     test "no gui omits gui_mod" {
-        const build_zig = try h.genSokolBuildZigV2(std.testing.allocator, .{
+        const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .sokol,
+            .backend = .bgfx,
             .ecs = .mock,
         }, .{});
         defer std.testing.allocator.free(build_zig);
@@ -1264,9 +1271,9 @@ pub const BUILD_ZIG = struct {
     }
 
     test "emits test step rooted at __tests_root.zig wrapper" {
-        const build_zig = try h.genSokolBuildZigV2(std.testing.allocator, .{
+        const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .sokol,
+            .backend = .bgfx,
             .ecs = .mock,
         }, .{});
         defer std.testing.allocator.free(build_zig);
@@ -1281,9 +1288,9 @@ pub const BUILD_ZIG = struct {
     }
 
     test "test step reuses exe module imports" {
-        const build_zig = try h.genSokolBuildZigV2(std.testing.allocator, .{
+        const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .sokol,
+            .backend = .bgfx,
             .ecs = .zig_ecs,
         }, .{});
         defer std.testing.allocator.free(build_zig);
@@ -1296,13 +1303,13 @@ pub const BUILD_ZIG = struct {
     }
 
     test "is_tests_target trims exe assembly + run step (issue #83)" {
-        // The exe-trimming mechanism is backend-agnostic; use a bundled backend
-        // (sokol) so the unit test needs no external resolution. (The real
+        // The exe-trimming mechanism is backend-agnostic; use an in-tree fixture
+        // (bgfx_v2) so the unit test needs no external resolution. (The real
         // tests-target forces null — now external — which the examples-integration
         // covers end-to-end.)
-        const build_zig = try h.genSokolBuildZigV2(std.testing.allocator, .{
+        const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .sokol,
+            .backend = .bgfx,
             .ecs = .mock,
         }, .{ .is_tests_target = true });
         defer std.testing.allocator.free(build_zig);
@@ -1324,9 +1331,9 @@ pub const BUILD_ZIG = struct {
     }
 
     test "names desktop exe after the sanitized project name (#362)" {
-        const build_zig = try h.genSokolBuildZigV2(std.testing.allocator, .{
+        const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "energy flow!",
-            .backend = .sokol,
+            .backend = .bgfx,
             .ecs = .mock,
         }, .{});
         defer std.testing.allocator.free(build_zig);
@@ -1339,9 +1346,9 @@ pub const BUILD_ZIG = struct {
     }
 
     test "falls back to game when the sanitized exe name is empty (#362)" {
-        const build_zig = try h.genSokolBuildZigV2(std.testing.allocator, .{
+        const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "!!!",
-            .backend = .sokol,
+            .backend = .bgfx,
             .ecs = .mock,
         }, .{});
         defer std.testing.allocator.free(build_zig);
@@ -1353,9 +1360,9 @@ pub const BUILD_ZIG = struct {
     }
 
     test "chains in-project @libs/ plugin test step into test step (issue #82)" {
-        const build_zig = try h.genSokolBuildZigV2(std.testing.allocator, .{
+        const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .sokol,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = &.{
                 .{ .name = "pathfinder", .repo = "@libs/pathfinder" },
@@ -1375,9 +1382,9 @@ pub const BUILD_ZIG = struct {
     }
 
     test "chains every @libs/ plugin into test step (issue #82)" {
-        const build_zig = try h.genSokolBuildZigV2(std.testing.allocator, .{
+        const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .sokol,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = &.{
                 .{ .name = "pathfinder", .repo = "@libs/pathfinder" },
@@ -1393,9 +1400,9 @@ pub const BUILD_ZIG = struct {
     }
 
     test "no @libs/ plugins emits no lib test chaining (issue #82)" {
-        const build_zig = try h.genSokolBuildZigV2(std.testing.allocator, .{
+        const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .sokol,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = &.{},
         }, .{});
@@ -1406,9 +1413,9 @@ pub const BUILD_ZIG = struct {
     }
 
     test "out-of-project local: plugins are not chained as libs (issue #82)" {
-        const build_zig = try h.genSokolBuildZigV2(std.testing.allocator, .{
+        const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .sokol,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = &.{
                 // local: paths can escape the project root — not part of
@@ -1422,11 +1429,11 @@ pub const BUILD_ZIG = struct {
     }
 
     test "lib test chaining present in is_tests_target build (issue #82)" {
-        // Lib-chaining is backend-agnostic; use a bundled backend (sokol) so the
+        // Lib-chaining is backend-agnostic; use an in-tree fixture (bgfx_v2) so the
         // unit test needs no external resolution (null is external post-#386).
-        const build_zig = try h.genSokolBuildZigV2(std.testing.allocator, .{
+        const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .sokol,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = &.{
                 .{ .name = "pathfinder", .repo = "@libs/pathfinder" },
@@ -1460,9 +1467,9 @@ pub const PLUGINS = struct {
     }
 
     test "no plugins excludes pathfinding/physics from build.zig" {
-        const build_zig = try h.genSokolBuildZigV2(std.testing.allocator, .{
+        const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .sokol,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = &.{},
         }, .{});
@@ -1492,9 +1499,9 @@ pub const PLUGINS = struct {
     }
 
     test "plugins enabled includes pathfinding/physics in build.zig" {
-        const build_zig = try h.genSokolBuildZigV2(std.testing.allocator, .{
+        const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .sokol,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = &.{
                 .{ .name = "pathfinding", .repo = "github.com/labelle-toolkit/labelle-pathfinding", .version = "0.1.0" },
@@ -1510,9 +1517,9 @@ pub const PLUGINS = struct {
     }
 
     test "plugins receive all engine subsystem imports" {
-        const build_zig = try h.genSokolBuildZigV2(std.testing.allocator, .{
+        const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .sokol,
+            .backend = .bgfx,
             .ecs = .zig_ecs,
             .plugins = &.{
                 .{ .name = "physics", .repo = "github.com/labelle-toolkit/labelle-physics", .version = "0.1.0" },
@@ -1536,9 +1543,9 @@ pub const PLUGINS = struct {
     }
 
     test "plugins with mock ecs omit ecs_backend import" {
-        const build_zig = try h.genSokolBuildZigV2(std.testing.allocator, .{
+        const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .sokol,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = &.{
                 .{ .name = "physics", .repo = "github.com/labelle-toolkit/labelle-physics", .version = "0.1.0" },
@@ -1554,9 +1561,9 @@ pub const PLUGINS = struct {
     }
 
     test "plugins receive gui_backend when gui is active" {
-        const build_zig = try h.genSokolBuildZigV2(std.testing.allocator, .{
+        const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .sokol,
+            .backend = .bgfx,
             .ecs = .mock,
             .resolved_gui = testGuiRenderInterface("clay"),
             .plugins = &.{
@@ -1569,9 +1576,9 @@ pub const PLUGINS = struct {
     }
 
     test "plugins omit gui_backend when no gui" {
-        const build_zig = try h.genSokolBuildZigV2(std.testing.allocator, .{
+        const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .sokol,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = &.{
                 .{ .name = "physics", .repo = "github.com/labelle-toolkit/labelle-physics", .version = "0.1.0" },
@@ -1965,6 +1972,57 @@ pub const MANIFEST_V2_BGFX_DESKTOP_GOLDEN = struct {
     }
 };
 
+// ── bgfx-desktop dep_options variants (labelle-assembler#914) ──
+// The cfg inputs the declarative `dep_options` ValueSource predicates branch on
+// (gamepad on/off, hidapi on/off), plus a plugin + zig_ecs cell to show the
+// regions around the backend dep and link stay put. These were covered by the
+// sokol desktop byte anchor; they are generic manifest-v2 behaviour, so they
+// are pinned on the in-tree bgfx_v2 fixture as committed goldens. bgfx's
+// default (`.gamepad` unset → `.none`) is the plain bgfx-desktop golden above.
+pub const MANIFEST_V2_BGFX_DESKTOP_DEP_OPTIONS = struct {
+    const golden_gamepad_auto = @embedFile("goldens/bgfx_v2_desktop_gamepad_auto.build.zig");
+    const golden_hidapi = @embedFile("goldens/bgfx_v2_desktop_hidapi.build.zig");
+    const golden_plugins = @embedFile("goldens/bgfx_v2_desktop_plugins.build.zig");
+
+    fn expectMatchesGolden(cfg: generate.ProjectConfig, golden: []const u8) !void {
+        const out = try h.genBgfxV2BuildZig(std.testing.allocator, cfg, .{});
+        defer std.testing.allocator.free(out);
+        try std.testing.expectEqualStrings(golden, out);
+    }
+
+    test "golden: v2 bgfx-desktop matches committed golden, gamepad auto" {
+        try expectMatchesGolden(.{ .name = "anchor-game", .backend = .bgfx, .ecs = .mock, .gamepad = .auto }, golden_gamepad_auto);
+    }
+
+    test "golden: v2 bgfx-desktop matches committed golden, gamepad auto + hidapi on" {
+        try expectMatchesGolden(.{ .name = "anchor-game", .backend = .bgfx, .ecs = .mock, .gamepad = .auto, .gamepad_hidapi = true }, golden_hidapi);
+    }
+
+    test "golden: v2 bgfx-desktop matches committed golden, with plugins + zig_ecs" {
+        // A REAL plugin entry is load-bearing: plugin modules flow through the
+        // core-diamond region, so the cell only exercises the plugin-wiring path
+        // if a plugin is present. `generateBuildZig` emits the plugin dep/module
+        // decls from the config alone, so the plugin need not resolve on disk.
+        try expectMatchesGolden(.{
+            .name = "anchor-game",
+            .backend = .bgfx,
+            .ecs = .zig_ecs,
+            .plugins = &.{
+                .{ .name = "pathfinding", .repo = "github:labelle-toolkit/labelle-pathfinding", .version = "2.6.0" },
+            },
+        }, golden_plugins);
+    }
+
+    test "dep_options: the gamepad predicates reach the backend dep literal" {
+        const on = try h.genBgfxV2BuildZig(std.testing.allocator, .{ .name = "g", .backend = .bgfx, .ecs = .mock, .gamepad = .auto, .gamepad_hidapi = true }, .{});
+        defer std.testing.allocator.free(on);
+        try std.testing.expect(std.mem.indexOf(u8, on, ".gui_enabled = false, .gamepad_enabled = true, .gamepad_hidapi = true });") != null);
+        const off = try h.genBgfxV2BuildZig(std.testing.allocator, .{ .name = "g", .backend = .bgfx, .ecs = .mock, .gamepad = .none }, .{});
+        defer std.testing.allocator.free(off);
+        try std.testing.expect(std.mem.indexOf(u8, off, ".gui_enabled = false, .gamepad_enabled = false, .gamepad_hidapi = false });") != null);
+    }
+};
+
 pub const MANIFEST_V2_BGFX_ANDROID_GOLDEN = struct {
     const golden = @embedFile("goldens/bgfx_v2_android.build.zig");
 
@@ -2266,9 +2324,9 @@ pub const LIBS_CONSTANTS_WIRING = struct {
     const lib_names: []const []const u8 = &.{"needs_machine"};
 
     test "resolver-classified lib module gets constants + i18n; external plugin does not" {
-        const out = try h.genSokolBuildZigV2(std.testing.allocator, .{
+        const out = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "fp-game",
-            .backend = .sokol,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = libs_plugins,
         }, .{ .constants = true, .i18n = true, .lib_plugin_names = lib_names });
@@ -2303,9 +2361,9 @@ pub const LIBS_CONSTANTS_WIRING = struct {
         // the names when a data module exists, but the emission must gate on
         // the flags regardless). The committed desktop goldens already lock
         // the plugin-less cells byte-for-byte.
-        const out = try h.genSokolBuildZigV2(std.testing.allocator, .{
+        const out = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "fp-game",
-            .backend = .sokol,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = libs_plugins,
         }, .{ .lib_plugin_names = lib_names });
@@ -2318,9 +2376,9 @@ pub const LIBS_CONSTANTS_WIRING = struct {
         // The tests target compiles plugin modules into the test binary via the
         // same shared injection region, so a lib file reading C.* must resolve
         // there as well — otherwise migrating a lib constant breaks `labelle test`.
-        const out = try h.genSokolBuildZigV2(std.testing.allocator, .{
+        const out = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "fp-game",
-            .backend = .sokol,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = libs_plugins,
         }, .{ .is_tests_target = true, .constants = true, .lib_plugin_names = lib_names });
@@ -2333,9 +2391,9 @@ pub const LIBS_CONSTANTS_WIRING = struct {
         // The emission sits in the platform-shared region between the module
         // decls and the artifact branches, so android/ios/wasm get it from the
         // same line of code — pin one cross target to keep it that way.
-        const out = try h.genSokolBuildZigV2(std.testing.allocator, .{
+        const out = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "fp-game",
-            .backend = .sokol,
+            .backend = .bgfx,
             .platform = .android,
             .ecs = .mock,
             .plugins = libs_plugins,
@@ -2357,7 +2415,7 @@ pub const WINDOWS_ICON_RESOURCE = struct {
     const rc_line = "exe.root_module.addWin32ResourceFile(.{ .file = b.path(\"app_icon.rc\") });";
 
     test "desktop exe: the resource block follows the exe declaration and precedes the backend link" {
-        const out = try h.genSokolBuildZigV2(std.testing.allocator, .{ .name = "g", .backend = .sokol, .ecs = .mock }, .{});
+        const out = try h.genBgfxV2BuildZig(std.testing.allocator, .{ .name = "g", .backend = .bgfx, .ecs = .mock }, .{});
         defer std.testing.allocator.free(out);
         const block_idx = std.mem.indexOf(u8, out, generate.windows_icon_resource_block) orelse return error.NotFound;
         const exe_idx = std.mem.indexOf(u8, out, "const exe = b.addExecutable(") orelse return error.NotFound;
@@ -2369,22 +2427,20 @@ pub const WINDOWS_ICON_RESOURCE = struct {
     }
 
     test "tests target has no exe and therefore no resource block" {
-        const out = try h.genSokolBuildZigV2(std.testing.allocator, .{ .name = "g", .backend = .sokol, .ecs = .mock }, .{ .is_tests_target = true });
+        const out = try h.genBgfxV2BuildZig(std.testing.allocator, .{ .name = "g", .backend = .bgfx, .ecs = .mock }, .{ .is_tests_target = true });
         defer std.testing.allocator.free(out);
         try std.testing.expect(std.mem.indexOf(u8, out, "addWin32ResourceFile") == null);
     }
 
-    test "non-desktop goldens (android / ios / wasm) carry no resource block" {
+    test "non-desktop goldens (android / wasm) carry no resource block" {
         // These goldens are byte-checked against the generator elsewhere in this
         // file, so asserting on them pins the platform gate without re-running
         // the (manifest-needing) generators here.
         inline for (.{
-            @embedFile("goldens/sokol_android_v2.build.zig"),
             @embedFile("goldens/bgfx_v2_android.build.zig"),
-            @embedFile("goldens/sokol_ios_v2.build.zig"),
-            @embedFile("goldens/sokol_wasm_v2.build.zig"),
             @embedFile("goldens/bgfx_v2_wasm.build.zig"),
             @embedFile("goldens/raylib_v2_wasm.build.zig"),
+            @embedFile("goldens/wgpu_v2web_wasm.build.zig"),
         }) |golden| {
             try std.testing.expect(std.mem.indexOf(u8, golden, "addWin32ResourceFile") == null);
         }

@@ -11,7 +11,7 @@
     // must NOT swallow the error with `catch null` and silently emit enum-fallback
     // output, or the emitted build.zig / build.zig.zon pair would diverge.
     .manifest_version = 2,
-    .dir_name = "sokol",
-    .dep_name = "labelle_sokol",
+    .dir_name = "broken",
+    .dep_name = "broken_v2",
     .modules = 5,
 }

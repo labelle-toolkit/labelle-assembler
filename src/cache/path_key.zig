@@ -188,11 +188,11 @@ const testing = std.testing;
 test "path_key: firstBadByte — table over Windows and POSIX rules (#782)" {
     const Case = struct { s: []const u8, windows: ?u8, linux: ?u8 };
     const cases = [_]Case{
-        .{ .s = "github.com/labelle-toolkit/labelle-sokol", .windows = null, .linux = null },
+        .{ .s = "github.com/labelle-toolkit/labelle-bgfx", .windows = null, .linux = null },
         .{ .s = "1.2.3", .windows = null, .linux = null },
         .{ .s = "1.2.3-rc.1+build.5", .windows = null, .linux = null },
         .{ .s = "feature/foo", .windows = null, .linux = null },
-        .{ .s = "git+https://github.com/labelle-toolkit/labelle-sokol", .windows = ':', .linux = null },
+        .{ .s = "git+https://github.com/labelle-toolkit/labelle-bgfx", .windows = ':', .linux = null },
         .{ .s = "github.com/x/y?ref=main", .windows = '?', .linux = null },
         .{ .s = "a\"b", .windows = '"', .linux = null },
         .{ .s = "a|b", .windows = '|', .linux = null },
@@ -211,7 +211,7 @@ test "path_key: firstBadByte — table over Windows and POSIX rules (#782)" {
 
 test "path_key: pluginCachePathFor refuses before joining, keeps the layout otherwise (#782)" {
     const a = testing.allocator;
-    const repo = "git+https://github.com/labelle-toolkit/labelle-sokol";
+    const repo = "git+https://github.com/labelle-toolkit/labelle-bgfx";
 
     // Windows: refused — no path is ever produced for the filesystem to choke on.
     try testing.expectError(error.UnusableCachePath, pluginCachePathFor(a, .windows, "P", repo, "1.0.0"));
@@ -240,10 +240,10 @@ test "path_key: problem names the field and byte, and suggests the canonical spe
     defer arena.deinit();
     const a = arena.allocator();
 
-    const m = (try problem(a, .windows, "git+https://github.com/labelle-toolkit/labelle-sokol?ref=main", "1.0.0")).?;
-    try testing.expect(std.mem.indexOf(u8, m, "package repo 'git+https://github.com/labelle-toolkit/labelle-sokol?ref=main'") != null);
+    const m = (try problem(a, .windows, "git+https://github.com/labelle-toolkit/labelle-bgfx?ref=main", "1.0.0")).?;
+    try testing.expect(std.mem.indexOf(u8, m, "package repo 'git+https://github.com/labelle-toolkit/labelle-bgfx?ref=main'") != null);
     try testing.expect(std.mem.indexOf(u8, m, "contains ':', which windows does not allow") != null);
-    try testing.expect(std.mem.indexOf(u8, m, "Spell it 'github.com/labelle-toolkit/labelle-sokol'") != null);
+    try testing.expect(std.mem.indexOf(u8, m, "Spell it 'github.com/labelle-toolkit/labelle-bgfx'") != null);
 
     // A version problem names the version, with no repo suggestion.
     const v = (try problem(a, .windows, "github.com/x/y", "a|b")).?;

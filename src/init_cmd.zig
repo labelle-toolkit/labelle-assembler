@@ -477,7 +477,7 @@ test "scaffold writes a project.labelle with the requested fields" {
     try scaffold(alloc, io, .{
         .name = "init-fields",
         .dir = project_dir,
-        .backend = "sokol",
+        .backend = "bgfx",
         .ecs = "zflecs",
     });
 
@@ -490,7 +490,7 @@ test "scaffold writes a project.labelle with the requested fields" {
     defer alloc.free(labelle);
 
     try std.testing.expect(std.mem.indexOf(u8, labelle, ".name = \"init-fields\"") != null);
-    try std.testing.expect(std.mem.indexOf(u8, labelle, ".backend = .sokol") != null);
+    try std.testing.expect(std.mem.indexOf(u8, labelle, ".backend = .bgfx") != null);
     try std.testing.expect(std.mem.indexOf(u8, labelle, ".ecs = .zflecs") != null);
     try std.testing.expect(std.mem.indexOf(u8, labelle, ".assembler_version = ") != null);
     // RFC-Y-AXIS-CONVENTION (#370): a scaffolded project pins the explicit

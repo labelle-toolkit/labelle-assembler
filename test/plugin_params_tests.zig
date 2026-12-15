@@ -18,7 +18,7 @@
 //!   3. the byte-identity half: a schema-less plugin carrying the legacy
 //!      `.params = .{ .language = … }` — every published scripting pin —
 //!      generates with ZERO #591 markers, exactly as on main (the committed
-//!      goldens `sokol_desktop_v2_plugins.build.zig` + the language-policy
+//!      goldens `bgfx_v2_desktop_plugins.build.zig` + the language-policy
 //!      byte-identity suite pin the params-less bytes; these tests add the
 //!      explicit no-markers regression on the scripting shape).
 
@@ -49,6 +49,16 @@ fn sokolFixtureAbs(allocator: std.mem.Allocator) !generate.PluginDep {
     defer allocator.free(abs);
     const repo = try allocator.print("local:{s}", .{abs});
     return .{ .name = "sokol", .repo = repo };
+}
+
+/// The in-tree third-party `acme_callback` backend fixture (v2 manifest +
+/// desktop entry template) as an ABSOLUTE `local:` package, for the same
+/// reason. Caller frees `repo`.
+fn acmeCallbackFixtureAbs(allocator: std.mem.Allocator) !generate.PluginDep {
+    const abs = try std.Io.Dir.cwd().realPathFileAlloc(io, "backends/acme_callback", allocator);
+    defer allocator.free(abs);
+    const repo = try allocator.print("local:{s}", .{abs});
+    return .{ .name = "acme_callback", .repo = repo };
 }
 
 /// A staged tmp game project: `game/` with a local `plugins/acme/` plugin
@@ -100,7 +110,6 @@ const StagedProject = struct {
         _ = self;
         return .{
             .name = "params-game",
-            .backend = .sokol,
             .backend_package = backend,
             .ecs = .mock,
             .plugins = plugins,
@@ -139,7 +148,7 @@ pub const DELIVERY = struct {
         var staged = try StagedProject.init(allocator);
         defer staged.deinit(allocator);
 
-        const backend = try sokolFixtureAbs(allocator);
+        const backend = try acmeCallbackFixtureAbs(allocator);
         defer allocator.free(backend.repo);
 
         // Project sets an i64 + the required enum (via enum literal);
@@ -156,12 +165,12 @@ pub const DELIVERY = struct {
         try generate.generate(allocator, cfg, staged.out_abs, staged.game_abs, .{ .is_tests_target = true });
 
         // The staged module: exact bytes (resolve → render → stage golden).
-        const module = try staged.readOut(allocator, "sokol_desktop/plugin_acme_params.zig");
+        const module = try staged.readOut(allocator, "acme_callback_desktop/plugin_acme_params.zig");
         defer allocator.free(module);
         try std.testing.expectEqualStrings(expected_acme_module, module);
 
         // The generated build.zig wires it under the FIXED import name.
-        const build_zig = try staged.readOut(allocator, "sokol_desktop/build.zig");
+        const build_zig = try staged.readOut(allocator, "acme_callback_desktop/build.zig");
         defer allocator.free(build_zig);
         try std.testing.expect(std.mem.indexOf(u8, build_zig, "    const plugin_acme_params_mod = b.createModule(.{\n" ++
             "        .root_source_file = b.path(\"plugin_acme_params.zig\"),\n" ++
@@ -179,7 +188,7 @@ pub const DELIVERY = struct {
         var staged = try StagedProject.init(allocator);
         defer staged.deinit(allocator);
 
-        const backend = try sokolFixtureAbs(allocator);
+        const backend = try acmeCallbackFixtureAbs(allocator);
         defer allocator.free(backend.repo);
 
         const source: [:0]const u8 =
@@ -198,13 +207,12 @@ pub const DELIVERY = struct {
         var arena = std.heap.ArenaAllocator.init(allocator);
         defer arena.deinit();
         var cfg = try generate.plugin_params.parseProjectConfig(arena.allocator(), source);
-        cfg.backend = .sokol;
         cfg.backend_package = backend;
         cfg.ecs = .mock;
 
         try generate.generate(allocator, cfg, staged.out_abs, staged.game_abs, .{ .is_tests_target = true });
 
-        const module = try staged.readOut(allocator, "sokol_desktop/plugin_acme_params.zig");
+        const module = try staged.readOut(allocator, "acme_callback_desktop/plugin_acme_params.zig");
         defer allocator.free(module);
         try std.testing.expectEqualStrings(expected_acme_module, module);
     }
@@ -216,7 +224,7 @@ pub const GENERATE_GATE = struct {
         var staged = try StagedProject.init(allocator);
         defer staged.deinit(allocator);
 
-        const backend = try sokolFixtureAbs(allocator);
+        const backend = try acmeCallbackFixtureAbs(allocator);
         defer allocator.free(backend.repo);
 
         // `mode` is `.required = true` in the fixture schema — a bag
@@ -236,7 +244,7 @@ pub const GENERATE_GATE = struct {
         // dir is created — a rejected build leaves no stale output.
         try std.testing.expectError(
             error.FileNotFound,
-            staged.tmp.dir.access(io, "out/sokol_desktop", .{}),
+            staged.tmp.dir.access(io, "out/acme_callback_desktop", .{}),
         );
     }
 
@@ -245,7 +253,7 @@ pub const GENERATE_GATE = struct {
         var staged = try StagedProject.init(allocator);
         defer staged.deinit(allocator);
 
-        const backend = try sokolFixtureAbs(allocator);
+        const backend = try acmeCallbackFixtureAbs(allocator);
         defer allocator.free(backend.repo);
 
         // grid_size is .i64; a string is a type mismatch.
@@ -263,7 +271,7 @@ pub const GENERATE_GATE = struct {
         );
         try std.testing.expectError(
             error.FileNotFound,
-            staged.tmp.dir.access(io, "out/sokol_desktop", .{}),
+            staged.tmp.dir.access(io, "out/acme_callback_desktop", .{}),
         );
     }
 
@@ -272,7 +280,7 @@ pub const GENERATE_GATE = struct {
         var staged = try StagedProject.init(allocator);
         defer staged.deinit(allocator);
 
-        const backend = try sokolFixtureAbs(allocator);
+        const backend = try acmeCallbackFixtureAbs(allocator);
         defer allocator.free(backend.repo);
 
         const oov = [_]generate.plugin_params.Param{
@@ -300,7 +308,7 @@ pub const GENERATE_GATE = struct {
 
         try std.testing.expectError(
             error.FileNotFound,
-            staged.tmp.dir.access(io, "out/sokol_desktop", .{}),
+            staged.tmp.dir.access(io, "out/acme_callback_desktop", .{}),
         );
     }
 };
@@ -350,20 +358,20 @@ pub const BYTE_IDENTITY = struct {
     }
 
     test "params-less plugin project: unit build.zig output carries no #591 wiring (golden anchor unchanged)" {
-        // The committed `sokol_desktop_v2_plugins.build.zig` golden (the
+        // The committed `bgfx_v2_desktop_plugins.build.zig` golden (the
         // params-less plugin-bearing pin) stays byte-identical — its suite
         // enforces equality; here the same emitter output is checked for
         // marker ABSENCE so a future default-on regression fails HERE with
         // a readable message rather than as a 400-line golden diff.
         const cfg = generate.ProjectConfig{
             .name = "test-game",
-            .backend = .sokol,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = &.{
                 .{ .name = "physics", .repo = "github:x/physics", .version = "1.0.0" },
             },
         };
-        const build_zig = try h.genSokolBuildZigV2(std.testing.allocator, cfg, .{});
+        const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, cfg, .{});
         defer std.testing.allocator.free(build_zig);
         try std.testing.expect(std.mem.indexOf(u8, build_zig, "plugin_params") == null);
         try std.testing.expect(std.mem.indexOf(u8, build_zig, "params_mod") == null);

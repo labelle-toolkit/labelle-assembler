@@ -251,7 +251,7 @@ pub fn isLocalSlotPath(allocator: std.mem.Allocator, path: []const u8) bool {
 
 /// The slot `path` lies at or inside — the longest marker-bearing prefix
 /// under the reserved namespace. `…/local/gfx` → itself;
-/// `…/local/assembler/backends/sokol` → `…/local/assembler`. Caller owns
+/// `…/local/assembler/backends/bgfx_v2` → `…/local/assembler`. Caller owns
 /// the result.
 ///
 /// Needed because a resolved path may be a SUBPATH of its slot, and the
@@ -890,7 +890,7 @@ pub fn warnIfLocallySourced(
     if (config.isLocalVersion(version)) return;
 
     // The marker sits beside the slot ROOT, so a resolved subpath
-    // (`…/assembler/local/backends/sokol`) has to be trimmed back to it
+    // (`…/assembler/local/backends/bgfx_v2`) has to be trimmed back to it
     // before the lookup — otherwise every bundled package fell through to
     // the path-only message and dropped source and revision (#688 review).
     if (localSlotRoot(allocator, path)) |slot_root| {
@@ -957,7 +957,7 @@ test "localSlotRoot: the reserved namespace, subpaths inside it, and nothing els
     // the slot root so the marker is read beside it, not beside the subpath.
     try std.testing.expect(isLocalSlotPath(alloc, gfx_slot));
 
-    const sub = try std.fs.path.join(alloc, &.{ asm_slot, "backends", "sokol" });
+    const sub = try std.fs.path.join(alloc, &.{ asm_slot, "backends", "bgfx_v2" });
     defer alloc.free(sub);
     const root = localSlotRoot(alloc, sub) orelse return error.TestUnexpectedResult;
     defer alloc.free(root);

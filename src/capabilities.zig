@@ -420,12 +420,12 @@ test "requiredCapabilities: ASTC selection derives .compressed_textures" {
 }
 
 test "requiredCapabilities: a raw_backend GUI on the in-backend adapter (no bridge) derives .raw_gui_adapter" {
-    // sokol/bgfx render imgui through their OWN in-backend adapter — no
+    // bgfx renders imgui through its OWN in-backend adapter — no
     // GUI-bridge plugin is resolved for the backend, so `bridge_dir == null`.
     // That path DOES require the backend to declare `.raw_gui_adapter`.
     const cfg = ProjectConfig{
         .name = "g",
-        .backend = .sokol,
+        .backend = .bgfx,
         .resolved_gui = .{
             .name = "imgui",
             .rendering = .raw_backend,
@@ -461,10 +461,10 @@ test "requiredCapabilities: a raw_backend GUI rendered by a bridge (raylib/rlImG
     try testing.expect(!hasCap(req, .raw_gui_adapter));
 }
 
-test "capability gate end-to-end: raylib+imgui (bridge) generates; sokol/bgfx+imgui (in-backend) still gated" {
+test "capability gate end-to-end: raylib+imgui (bridge) generates; bgfx+imgui (in-backend) still gated" {
     // Prove BOTH directions against the real backend-manifest capability sets:
     //   raylib_v2 declares NO `.raw_gui_adapter` (bridge case) — must pass.
-    //   sokol/bgfx declare it (in-backend case) — the requirement is derived,
+    //   bgfx declares it (in-backend case) — the requirement is derived,
     //   and a manifest that omitted it would fail.
     const raylib_declared: []const Capability = &.{
         .screenshots, .compressed_textures, .fonts, .gamepad_polling, .wasm, .audio_ogg,
@@ -495,12 +495,12 @@ test "capability gate end-to-end: raylib+imgui (bridge) generates; sokol/bgfx+im
         try validate(req, raylib_declared, "labelle.raylib");
     }
 
-    // sokol/bgfx + imgui via the in-backend adapter (no bridge) — STILL requires
+    // bgfx + imgui via the in-backend adapter (no bridge) — STILL requires
     // .raw_gui_adapter; passes when the manifest declares it, fails when omitted.
     {
         const cfg = ProjectConfig{
-            .name = "example_sokol_imgui",
-            .backend = .sokol,
+            .name = "example_bgfx_imgui",
+            .backend = .bgfx,
             .resolved_gui = .{
                 .name = "imgui",
                 .rendering = .raw_backend,
@@ -512,11 +512,11 @@ test "capability gate end-to-end: raylib+imgui (bridge) generates; sokol/bgfx+im
         defer testing.allocator.free(req);
         try testing.expect(hasCap(req, .raw_gui_adapter));
         // Declared → validates. Omitted → hard UnsupportedCapability.
-        try validate(req, in_backend_declared, "labelle.sokol");
+        try validate(req, in_backend_declared, "labelle.bgfx");
         try testing.expectError(error.UnsupportedCapability, validate(
             req,
             &.{ .screenshots, .gamepad_polling }, // opted-in but omits .raw_gui_adapter
-            "labelle.sokol",
+            "labelle.bgfx",
         ));
     }
 }
@@ -543,7 +543,7 @@ test "validate: a satisfied requirement set is accepted" {
     try validate(
         &.{ .screenshots, .android },
         &.{ .screenshots, .android, .surface_loss },
-        "labelle.sokol",
+        "labelle.bgfx",
     );
 }
 
@@ -567,7 +567,7 @@ test "validate: no requirements is trivially ok even with no declarations" {
 
 test "validateSurfaceLossConsistency: manifest bit and hooks agree (both present)" {
     // A backend that implements the hooks (supports == true) AND advertises
-    // `.surface_loss` is consistent — e.g. the bgfx/sokol mobile backends.
+    // `.surface_loss` is consistent — e.g. the bgfx mobile backend.
     try validateSurfaceLossConsistency(
         true,
         &.{ .surface_loss, .screenshots },
@@ -605,7 +605,7 @@ test "validateSurfaceLossConsistency: under-advertised — hooks present but man
     try testing.expectError(error.SurfaceLossManifestMismatch, validateSurfaceLossConsistency(
         true,
         &.{ .screenshots, .fonts },
-        "labelle.sokol",
+        "labelle.bgfx",
     ));
 }
 

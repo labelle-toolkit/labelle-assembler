@@ -671,6 +671,15 @@ pub fn setBgfxAndroidLifecycle() void {
     generate.main_template.lifecycle_override = bgfx_android_lifecycle_decl;
 }
 
+/// Drive the generic third-party callback shape: loop_style `.callback` +
+/// `acme_callback`'s lifecycle decl (module runner + cleanup callback, nothing
+/// backend-private). The neutral fixture for callback-path codegen tests that
+/// do not exercise a backend-private block.
+pub fn setAcmeCallbackLifecycle() void {
+    generate.main_template.loop_style_override = .callback;
+    generate.main_template.lifecycle_override = acme_callback_lifecycle_decl;
+}
+
 /// Reset both lifecycle threadlocals to their null default. `defer` this after
 /// any `set*Lifecycle()` so the override never leaks into the next test.
 pub fn clearLifecycleOverrides() void {
@@ -812,13 +821,13 @@ pub fn genBgfxV2BuildZig(
     return generate.generateBuildZig(allocator, cfg, opts);
 }
 
-// A BROKEN-v2 backend fixture: `backends/sokol_v2broken` ships a
+// A BROKEN-v2 backend fixture: `backends/broken_v2` ships a
 // `backend.manifest.v2.zon` whose header parses (manifest_version = 2) but whose
 // body is invalid, so `manifest_v2.loadNamedManifest` fails. Used to prove #468
 // finding 1: a v2 manifest that fails to load must error BOTH the build.zig and
 // build.zig.zon generators (the zon path must not swallow the error with
 // `catch null` and silently fall back to enum output).
-pub const sokol_v2broken_fixture_package = generate.PluginDep{ .name = "sokol_v2broken", .repo = "local:backends/sokol_v2broken" };
+pub const broken_v2_fixture_package = generate.PluginDep{ .name = "broken_v2", .repo = "local:backends/broken_v2" };
 
 /// Drive the REAL `generate` entry point (the production codepath — NOT the
 /// `generateBuildZig` unit helper, which takes `backend_manifest_name` explicitly)
