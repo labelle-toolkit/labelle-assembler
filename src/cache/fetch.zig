@@ -328,13 +328,15 @@ fn archiveFetch(allocator: std.mem.Allocator, repo: []const u8, ref: []const u8,
 
     const slug = try slugify(allocator, ref);
     defer allocator.free(slug);
-    const archive = try env.getTempPath(allocator, "labelle-archive", slug);
-    defer allocator.free(archive);
-
+    // Unique per call (#894): a fixed `/tmp/labelle-archive-<ref>` let two
+    // concurrent installs of the same version delete each other's download.
+    // Removed on every exit, including a failed download or extract.
     const io = config.globalIo();
-    std.Io.Dir.cwd().deleteTree(io, archive) catch {};
+    const archive = try env.createUniqueTempFile(allocator, "labelle-archive", slug);
+    defer allocator.free(archive);
+    defer std.Io.Dir.cwd().deleteFile(io, archive) catch {};
+
     try downloadFile(allocator, url, archive);
-    defer std.Io.Dir.cwd().deleteTree(io, archive) catch {};
 
     // Fresh target: a partial/failed prior extract must not leave a half tree.
     std.Io.Dir.cwd().deleteTree(io, target) catch {};
