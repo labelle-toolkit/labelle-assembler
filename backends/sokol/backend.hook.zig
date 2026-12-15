@@ -279,11 +279,18 @@ pub fn libcTxt(
     sys_include_dir: []const u8,
     crt_dir: []const u8,
 ) ![]u8 {
+    // Zig 0.17: `gcc_dir` is now `cc_dir` and may not be empty on a Linux
+    // (incl. Android) target; the NDK keeps crtbegin/crtend in the per-API
+    // lib dir, i.e. `crt_dir`. Zig 0.17.1's parser also requires EVERY key,
+    // including the new `darwin_sdk_dir` (empty is fine off Darwin), or the
+    // compile fails with `missing field: darwin_sdk_dir`. Same body as
+    // labelle-sokol (labelle-sokol#48) and labelle-bgfx.
     return std.mem.concat(allocator, u8, &.{
         "include_dir=",     include_dir,           "\n",
         "sys_include_dir=", sys_include_dir,       "\n",
         "crt_dir=",         crt_dir,               "\n",
-        "msvc_lib_dir=\n",  "kernel32_lib_dir=\n", "gcc_dir=\n",
+        "cc_dir=",          crt_dir,               "\n",
+        "msvc_lib_dir=\n",  "kernel32_lib_dir=\n", "darwin_sdk_dir=\n",
     });
 }
 
@@ -291,7 +298,7 @@ pub fn libcTxt(
 /// `header_android` (`build_zig.txt:632`-`676`) so the residual behaves
 /// identically — env lookups go through `b.graph.environ_map`, FS probes through
 /// `std.Io.Dir.cwd().access(io, ...)` (Zig 0.16 removed the older APIs, #144).
-fn getAndroidNdkSysroot(b: *std.Build) ?[]const u8 {
+pub fn getAndroidNdkSysroot(b: *std.Build) ?[]const u8 {
     const io = b.graph.io;
     // Reads the environment and probes the host filesystem while build.zig
     // runs. Zig 0.17 caches the configure phase and neither is part of the
@@ -689,11 +696,39 @@ test "libcTxt: body points the compiler at the NDK sysroot (matches the enum blo
         "include_dir=/ndk/sysroot/usr/include\n" ++
             "sys_include_dir=/ndk/sysroot/usr/include/aarch64-linux-android\n" ++
             "crt_dir=/ndk/sysroot/usr/lib/aarch64-linux-android/34\n" ++
+            "cc_dir=/ndk/sysroot/usr/lib/aarch64-linux-android/34\n" ++
             "msvc_lib_dir=\n" ++
             "kernel32_lib_dir=\n" ++
-            "gcc_dir=\n",
+            "darwin_sdk_dir=\n",
         out,
     );
+}
+
+test "libcTxt: body parses with this Zig's libc.txt parser for Android" {
+    // The compiler reads the file only when an Android cross build compiles,
+    // which no host test reaches, so a key the parser starts requiring would
+    // otherwise only surface in a generated game (0.17.1 added
+    // `darwin_sdk_dir` and made `cc_dir` mandatory on Linux).
+    const io = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const body = try libcTxt(
+        testing.allocator,
+        "/ndk/usr/include",
+        "/ndk/usr/include/aarch64-linux-android",
+        "/ndk/usr/lib/aarch64-linux-android/34",
+    );
+    defer testing.allocator.free(body);
+    try tmp.dir.writeFile(io, .{ .sub_path = "android-libc.txt", .data = body });
+    const path = try tmp.dir.realPathFileAlloc(io, "android-libc.txt", testing.allocator);
+    defer testing.allocator.free(path);
+    for ([_]std.Target.Cpu.Arch{ .aarch64, .x86_64 }) |arch| {
+        const target = try std.zig.system.resolveTargetQuery(io, .{ .cpu_arch = arch, .os_tag = .linux, .abi = .android });
+        var lci = try std.zig.LibCInstallation.parse(testing.allocator, io, path, &target);
+        defer lci.deinit(testing.allocator);
+        try testing.expectEqualStrings("/ndk/usr/lib/aarch64-linux-android/34", lci.crt_dir.?);
+        try testing.expectEqualStrings("/ndk/usr/lib/aarch64-linux-android/34", lci.cc_dir.?);
+    }
 }
 
 test "HOOK_ABI_VERSION is 2 (matches manifest_v2)" {
