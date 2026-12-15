@@ -125,7 +125,16 @@ pub fn createUniqueTempDir(allocator: std.mem.Allocator, prefix: []const u8, suf
 
 fn createUniqueTemp(allocator: std.mem.Allocator, prefix: []const u8, suffix: []const u8, kind: enum { file, dir }) ![]const u8 {
     const io = config.globalIo();
-    const base = try getTempPath(allocator, prefix, suffix);
+    // The suffix is often a version, and a branch pin such as
+    // `feature/packages` is a legal one: a raw `/` (or `\\` on Windows) would
+    // name a subdirectory of tmp that nothing creates, so the exclusive
+    // create fails. Flatten anything outside a safe set to `-`.
+    const safe = try allocator.dupe(u8, suffix);
+    defer allocator.free(safe);
+    for (safe) |*c| {
+        if (!(std.ascii.isAlphanumeric(c.*) or c.* == '.' or c.* == '_' or c.* == '-')) c.* = '-';
+    }
+    const base = try getTempPath(allocator, prefix, safe);
     defer allocator.free(base);
 
     var attempts: usize = 0;
@@ -209,13 +218,20 @@ test "createUniqueTempDir: concurrent callers get distinct, existing dirs (#901)
     };
 
     var paths: [n]?[]const u8 = @splat(null);
-    var threads: [n]std.Thread = undefined;
-    for (&threads, &paths) |*t, *p| t.* = try std.Thread.spawn(.{}, Worker.run, .{p});
-    for (threads) |t| t.join();
+    // Registered first so it runs last: after every started worker is joined,
+    // even when a later spawn fails part-way.
     defer for (paths) |p| if (p) |path| {
         std.Io.Dir.cwd().deleteTree(io, path) catch {};
         allocator.free(path);
     };
+    {
+        var threads: [n]std.Thread = undefined;
+        var started: usize = 0;
+        defer for (threads[0..started]) |t| t.join();
+        while (started < n) : (started += 1) {
+            threads[started] = try std.Thread.spawn(.{}, Worker.run, .{&paths[started]});
+        }
+    }
 
     const base = try getTempPath(allocator, "labelle-assembler-fetch", "0.137.0");
     defer allocator.free(base);
@@ -231,4 +247,18 @@ test "createUniqueTempDir: concurrent callers get distinct, existing dirs (#901)
             try std.testing.expect(!std.mem.eql(u8, a, b));
         }
     }
+}
+
+test "createUniqueTempDir: a slash in the suffix stays inside tmp (#901 review)" {
+    const allocator = std.testing.allocator;
+    const io = config.globalIo();
+    const path = try createUniqueTempDir(allocator, "labelle-assembler-fetch", "feature/packages");
+    defer allocator.free(path);
+    defer std.Io.Dir.cwd().deleteTree(io, path) catch {};
+
+    const base = try getTempPath(allocator, "labelle-assembler-fetch", "feature-packages");
+    defer allocator.free(base);
+    try std.testing.expect(std.mem.startsWith(u8, path, base));
+    var dir = try std.Io.Dir.cwd().openDir(io, path, .{});
+    dir.close(io);
 }
