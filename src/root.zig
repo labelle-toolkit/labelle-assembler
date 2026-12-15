@@ -72,6 +72,7 @@ test {
     _ = @import("gui_resolve.zig");
     _ = @import("zon_escape.zig");
     _ = @import("write_if_changed.zig"); // #674
+    _ = @import("rel_path.zig"); // #904
     _ = @import("deps_sync.zig"); // #674
     _ = @import("junction.zig");
     _ = @import("plugin_manifest.zig");

@@ -31,14 +31,15 @@ pub fn lookup(name: []const u8) ?Removed {
     return null;
 }
 
-/// The removed backend the source's top-level `.backend` names, if any.
-/// A source that does not parse returns null: the strict typed parse owns
-/// that diagnostic.
+/// The removed backend the source names, if any: through its top-level
+/// `.backend` enum tag, or through a `.backend_package` whose `.repo` is the
+/// removed backend's own package (`.../labelle-sokol`). A source that does not
+/// parse returns null: the strict typed parse owns that diagnostic.
 pub fn findRemovedBackend(gpa: std.mem.Allocator, source: [:0]const u8) !?Removed {
     var ast = try std.zig.Ast.parse(gpa, source, .{ .mode = .zon });
     defer ast.deinit(gpa);
     if (ast.errors.len != 0) return null;
-    var zoir = try std.zig.ZonGen.generate(gpa, ast, .{ .parse_str_lits = false });
+    var zoir = try std.zig.ZonGen.generate(gpa, ast, .{});
     defer zoir.deinit(gpa);
     if (zoir.hasCompileErrors()) return null;
 
@@ -47,11 +48,38 @@ pub fn findRemovedBackend(gpa: std.mem.Allocator, source: [:0]const u8) !?Remove
         else => return null,
     };
     for (root.names, 0..) |name, i| {
-        if (!std.mem.eql(u8, name.get(&zoir), "backend")) continue;
-        return switch (root.vals.at(@intCast(i)).get(&zoir)) {
-            .enum_literal => |tag| lookup(tag.get(&zoir)),
-            else => null, // a type error: the typed parse's call
+        const key = name.get(&zoir);
+        const val = root.vals.at(@intCast(i)).get(&zoir);
+        if (std.mem.eql(u8, key, "backend")) {
+            switch (val) {
+                .enum_literal => |tag| if (lookup(tag.get(&zoir))) |r| return r,
+                else => {}, // a type error: the typed parse's call
+            }
+        } else if (std.mem.eql(u8, key, "backend_package")) {
+            if (lookupPackage(&zoir, val)) |r| return r;
+        }
+    }
+    return null;
+}
+
+/// The removed backend a `.backend_package = .{ .repo = "..." }` literal points
+/// at: the repo's last path segment is `labelle-<name>` for a removed `<name>`.
+fn lookupPackage(zoir: *const std.zig.Zoir, val: std.zig.Zoir.Node) ?Removed {
+    const fields = switch (val) {
+        .struct_literal => |f| f,
+        else => return null,
+    };
+    for (fields.names, 0..) |name, i| {
+        if (!std.mem.eql(u8, name.get(zoir), "repo")) continue;
+        const repo = switch (fields.vals.at(@intCast(i)).get(zoir)) {
+            .string_literal => |str| str,
+            else => return null,
         };
+        const trimmed = std.mem.trimEnd(u8, repo, "/");
+        const last = trimmed[(if (std.mem.lastIndexOfAny(u8, trimmed, "/:")) |j| j + 1 else 0)..];
+        const prefix = "labelle-";
+        if (!std.mem.startsWith(u8, last, prefix)) return null;
+        return lookup(last[prefix.len..]);
     }
     return null;
 }
@@ -109,6 +137,24 @@ test "removed backends: .backend = .sokol is named, with the replacement" {
     try writeHint(&w, lookup("sokol").?);
     try testing.expect(std.mem.indexOf(u8, w.buffered(), "the sokol backend was removed from labelle") != null);
     try testing.expect(std.mem.indexOf(u8, w.buffered(), "`.backend = .bgfx`") != null);
+}
+
+test "removed backends: a .backend_package pointing at labelle-sokol is named too" {
+    const srcs = [_][:0]const u8{
+        ".{ .name = \"g\", .backend_package = .{ .name = \"sokol\", .repo = \"github.com/labelle-toolkit/labelle-sokol\", .version = \"0.6.1\" } }",
+        ".{ .name = \"g\", .backend_package = .{ .name = \"s\", .repo = \"local:../labelle-sokol/\" } }",
+    };
+    for (srcs) |src| {
+        const r = (try findRemovedBackend(testing.allocator, src)) orelse return error.TestExpectedRemovedBackend;
+        try testing.expectEqualStrings("sokol", r.name);
+        try testing.expectError(error.BackendRemoved, check(testing.allocator, src));
+    }
+    // A live backend package, or a third-party one merely NAMED sokol, passes.
+    const ok = [_][:0]const u8{
+        ".{ .name = \"g\", .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.43.0\" } }",
+        ".{ .name = \"g\", .backend_package = .{ .name = \"sokol\", .repo = \"github.com/acme/acme-sokol\", .version = \"1.0.0\" } }",
+    };
+    for (ok) |src| try testing.expect((try findRemovedBackend(testing.allocator, src)) == null);
 }
 
 test "removed backends: a live backend, a missing key and malformed ZON pass" {

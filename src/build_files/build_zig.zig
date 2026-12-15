@@ -1028,11 +1028,7 @@ pub fn generateBuildZig(allocator: std.mem.Allocator, cfg: ProjectConfig, opts: 
         // engine dep decls WITHOUT the unrolled overrideImport diamond — the
         // generic `unifyCoreDiamond` walk (emitted after the backend-dep section)
         // replaces it (design §5/§7).
-        if (desktopUsesGenericV2(v2_manifest, cfg)) {
-            try manifest_v2_splice.renderDesktopDepsDeclsV2(w);
-        } else {
-            try tpl.writeSection(build_zig_tmpl, "deps", w);
-        }
+        try manifest_v2_splice.renderDesktopDepsDeclsV2(w);
         // Bind the `game` module right after deps so the exe/tests
         // module imports below can reference `game_mod`. See
         // labelle-assembler#116.
