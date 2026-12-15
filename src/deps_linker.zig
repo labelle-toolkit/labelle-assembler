@@ -6,6 +6,7 @@
 /// hardlinks fail (e.g. cross-device).
 const std = @import("std");
 const config = @import("config.zig");
+const relpath = @import("rel_path.zig");
 const cache = @import("cache.zig");
 const backend_registry = @import("backend_registry.zig");
 const deps_sync = @import("deps_sync.zig");
@@ -655,7 +656,11 @@ fn computeRelativePath(allocator: std.mem.Allocator, from_dir: []const u8, to_pa
     const resolved_to = try std.fs.path.resolveAlloc(allocator, &.{to_path});
     defer allocator.free(resolved_to);
 
-    const rel = try std.fs.path.relativeAlloc(allocator, "", null, from_dir, resolved_to);
+    // Resolved against the REAL cwd (#904). Every caller passes realPath'd
+    // dirs today, so this is the both-absolute fast path; it keeps the math
+    // right if a relative path ever reaches here (an empty cwd mishandles
+    // "." paths on Zig 0.17.1, #895).
+    const rel = try relpath.relativeFromCwd(allocator, config.globalIo(), from_dir, resolved_to);
 
     // ZON files should always use forward slashes.
     if (comptime @import("builtin").target.os.tag == .windows) {
@@ -680,6 +685,24 @@ test "computeRelativePath: same parent" {
     const result = try computeRelativePath(alloc, "/a/b/deps/pkg1", "/a/b/deps/pkg2");
     defer alloc.free(result);
     try std.testing.expectEqualStrings("../pkg2", result);
+}
+
+test "computeRelativePath: `--project-root .`-style relative inputs (#904)" {
+    if (@import("builtin").target.os.tag == .windows) return error.SkipZigTest;
+    const alloc = std.testing.allocator;
+    // "." -> "./…": the shape that panicked Zig 0.17.1's `relative` with an
+    // empty cwd (#895).
+    const a = try computeRelativePath(alloc, ".", "./.labelle/deps/labelle-fsm");
+    defer alloc.free(a);
+    try std.testing.expectEqualStrings(".labelle/deps/labelle-fsm", a);
+    // Absolute dest dir against a cwd-relative target.
+    const cwd = try std.Io.Dir.cwd().realPathFileAlloc(config.globalIo(), ".", alloc);
+    defer alloc.free(cwd);
+    const dest = try std.fs.path.join(alloc, &.{ cwd, ".labelle", "deps", "pkg" });
+    defer alloc.free(dest);
+    const b = try computeRelativePath(alloc, dest, "./libs/fsm");
+    defer alloc.free(b);
+    try std.testing.expectEqualStrings("../../../libs/fsm", b);
 }
 
 test "computeRelativePath: child directory" {
