@@ -186,7 +186,8 @@ pub fn preferCompressedPackTextures(
 ///   - `error.UnknownResourceDependency` — a `depends_on_resources` entry
 ///     names a resource absent from the merged resource list (#575).
 ///   - `error.MissingPackAtlas` — an atlas the pack declares in `.resources`
-///     is missing or unreadable at the pack source (#874, #882).
+///     has its JSON or its texture missing or unreadable at the pack source
+///     (#874, #882, #885).
 ///
 /// Copy each pack's `assets/` into the target with its atlas frame keys
 /// namespaced (#574), namespace the `sprite_name` refs of any own prefab
@@ -249,6 +250,9 @@ pub fn processOnePack(
     //    is written to the target: skipping it would let a `<pack>/x` ref to it
     //    validate against a bare `x` in another own atlas (#874), and the
     //    merged resource list would still ship a stale target copy (#882).
+    //    The same holds for the atlas's texture: the asset copy only copies
+    //    what exists and never prunes the target, so a texture gone from the
+    //    source would still be served from an older generate's copy (#885).
     var own_frames: std.ArrayList([]const u8) = .empty;
     defer {
         for (own_frames.items) |f| allocator.free(f);
@@ -275,14 +279,26 @@ pub fn processOnePack(
             errdefer allocator.free(rel);
             try skip.append(allocator, rel);
         }
-        const src_bytes = (try readSourceAtlas(allocator, pack_src_dir, res.json)) orelse {
-            std.debug.print(
-                "labelle-assembler: pack '{s}' declares atlas resource \"{s}\" but its JSON \"{s}\" is missing or unreadable at the pack source ({s}).\n",
-                .{ pack_name, res.name, res.json, pack_src_dir },
-            );
-            return error.MissingPackAtlas;
+        const src_bytes = switch (try readSourceAtlasDetailed(allocator, pack_src_dir, res.json)) {
+            .bytes => |b| b,
+            .failed => |err| {
+                var buf: [64]u8 = undefined;
+                std.debug.print(
+                    "labelle-assembler: pack '{s}' declares atlas resource \"{s}\" but its JSON \"{s}\" is {s} at the pack source ({s}).\n",
+                    .{ pack_name, res.name, res.json, sourceErrorReason(&buf, err), pack_src_dir },
+                );
+                return error.MissingPackAtlas;
+            },
         };
         defer allocator.free(src_bytes);
+        if (try checkSourceTexture(allocator, pack_src_dir, res.texture)) |err| {
+            var buf: [64]u8 = undefined;
+            std.debug.print(
+                "labelle-assembler: pack '{s}' declares atlas resource \"{s}\" but its texture \"{s}\" is {s} at the pack source ({s}).\n",
+                .{ pack_name, res.name, res.texture, sourceErrorReason(&buf, err), pack_src_dir },
+            );
+            return error.MissingPackAtlas;
+        }
         const frames = try collectAtlasFramesFromBytes(allocator, src_bytes);
         defer {
             for (frames) |f| allocator.free(f);
@@ -402,18 +418,68 @@ test "sourceAtlasRel: normalizes the path below assets/ (#800)" {
     }
 }
 
-/// Read a pack atlas JSON from the pack SOURCE. Null when it can't be read
-/// (missing, too large, …); the target copy is never read instead (#863).
-/// `processOnePack` turns null into `error.MissingPackAtlas` (#874); the scan
-/// (`collectSourceFrames`) just skips it. Only allocation failure is an error.
-fn readSourceAtlas(allocator: std.mem.Allocator, pack_src_dir: []const u8, json: []const u8) !?[]u8 {
+/// Read cap for a pack atlas JSON at the source.
+const source_atlas_max_bytes = 16 * 1024 * 1024;
+
+/// A pack atlas JSON read from the pack SOURCE: its bytes (caller owns them),
+/// or why it could not be read.
+const SourceAtlasRead = union(enum) {
+    bytes: []u8,
+    failed: anyerror,
+};
+
+/// Read a pack atlas JSON from the pack SOURCE; the target copy is never read
+/// instead (#863). A read failure (missing, too large, …) is returned as
+/// `.failed` so `processOnePack` can say why in its `error.MissingPackAtlas`
+/// message (#874, #885). Only allocation failure is an error.
+fn readSourceAtlasDetailed(allocator: std.mem.Allocator, pack_src_dir: []const u8, json: []const u8) !SourceAtlasRead {
     const io = config.globalIo();
     const path = try std.fs.path.join(allocator, &.{ pack_src_dir, json });
     defer allocator.free(path);
-    return std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(16 * 1024 * 1024)) catch |err| switch (err) {
+    const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(source_atlas_max_bytes)) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
-        else => return null,
+        else => return .{ .failed = err },
     };
+    return .{ .bytes = bytes };
+}
+
+/// `readSourceAtlasDetailed`, with any read failure as null: the scan
+/// (`collectSourceFrames`) just skips such an atlas.
+fn readSourceAtlas(allocator: std.mem.Allocator, pack_src_dir: []const u8, json: []const u8) !?[]u8 {
+    return switch (try readSourceAtlasDetailed(allocator, pack_src_dir, json)) {
+        .bytes => |b| b,
+        .failed => null,
+    };
+}
+
+/// Why an atlas texture can't be used from the pack SOURCE, or null when it
+/// is there (#885). Only allocation failure is an error.
+fn checkSourceTexture(allocator: std.mem.Allocator, pack_src_dir: []const u8, texture: []const u8) !?anyerror {
+    const io = config.globalIo();
+    const path = try std.fs.path.join(allocator, &.{ pack_src_dir, texture });
+    defer allocator.free(path);
+    std.Io.Dir.cwd().access(io, path, .{}) catch |err| {
+        const why: ?anyerror = err;
+        return why;
+    };
+    return null;
+}
+
+/// The words for a source read failure in a `MissingPackAtlas` message:
+/// "not found", "over the 16 MiB read cap", or "unreadable (<error>)".
+fn sourceErrorReason(buf: []u8, err: anyerror) []const u8 {
+    return switch (err) {
+        error.FileNotFound => "not found",
+        error.StreamTooLong => std.fmt.comptimePrint("over the {d} MiB read cap", .{source_atlas_max_bytes / (1024 * 1024)}),
+        else => std.fmt.bufPrint(buf, "unreadable ({s})", .{@errorName(err)}) catch "unreadable",
+    };
+}
+
+test "sourceErrorReason: tells not found and over the read cap apart (#885)" {
+    var buf: [64]u8 = undefined;
+    try testing.expectEqualStrings("not found", sourceErrorReason(&buf, error.FileNotFound));
+    try testing.expectEqualStrings("over the 16 MiB read cap", sourceErrorReason(&buf, error.StreamTooLong));
+    try testing.expectEqualStrings("unreadable (AccessDenied)", sourceErrorReason(&buf, error.AccessDenied));
 }
 
 /// The pack's OWN bare frame names, read from the SOURCE of each atlas JSON it
@@ -1466,6 +1532,7 @@ test "pack .resources: an atlas outside assets/ is applied by the scan, once —
     try writeTestFile(tmp.dir, "src/terrain/extra/fb.json",
         \\{ "frames": { "terrain/a.png": { "frame": {} } }, "meta": { "image": "fb.png" } }
     );
+    try writeTestFile(tmp.dir, "src/terrain/extra/fb.png", "PNGDATA");
     // A leftover target copy of the outside-`assets/` atlas: never read back
     // or namespaced in place, it is overwritten from the source (#863).
     try writeTestFile(tmp.dir, "target/packs/terrain/extra/fb.json",
@@ -1574,6 +1641,9 @@ test "pack .resources: an assets/ atlas unreadable at the source fails generate 
     };
     const entry = PackEntry{ .plugin = .{ .name = "terrain" }, .manifest = manifest };
     try testing.expectError(error.MissingPackAtlas, processOnePack(allocator, entry, &.{}, src_path, target_path));
+    // The message says why: over the read cap, not missing (#885).
+    const read = try readSourceAtlasDetailed(allocator, src_path, "assets/big.json");
+    try testing.expectEqual(error.StreamTooLong, read.failed);
 
     const big = try tmp.dir.readFileAlloc(tio, "target/packs/terrain/assets/big.json", allocator, .limited(32 << 20));
     defer allocator.free(big);
@@ -1712,6 +1782,82 @@ test "pack .resources: a missing atlas no prefab refers to fails generate instea
     defer allocator.free(fb);
     try testing.expectEqualStrings(stale, fb);
     try testing.expectError(error.FileNotFound, tmp.dir.access(tio, "target/packs/terrain/assets/tiles.json", .{}));
+}
+
+test "pack .resources: an atlas texture missing at the source fails generate instead of shipping its stale target copy (#885)" {
+    const allocator = testing.allocator;
+    const tio = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    // `fb.json` is still at the source but `fb.png` is gone; an older generate
+    // left a target copy of the PNG. The asset copy never prunes the target,
+    // so without the check the merged resource list would serve that stale PNG.
+    try writeTestFile(tmp.dir, "src/terrain/assets/tiles.json",
+        \\{ "frames": { "grass.png": { "frame": {} } }, "meta": { "image": "tiles.png" } }
+    );
+    try writeTestFile(tmp.dir, "src/terrain/assets/tiles.png", "PNGDATA");
+    try writeTestFile(tmp.dir, "src/terrain/assets/fb.json",
+        \\{ "frames": { "a.png": { "frame": {} } }, "meta": { "image": "fb.png" } }
+    );
+    try writeTestFile(tmp.dir, "target/packs/terrain/assets/fb.png", "STALEPNG");
+
+    const src_path = try tmp.dir.realPathFileAlloc(tio, "src/terrain", allocator);
+    defer allocator.free(src_path);
+    const target_path = try tmp.dir.realPathFileAlloc(tio, "target", allocator);
+    defer allocator.free(target_path);
+
+    const manifest = plugin_manifest.PackManifest{
+        .name = "terrain",
+        .manifest_version = 1,
+        .convention_dirs = .copy_and_scan,
+        .resources = &.{
+            .{ .name = "tiles", .json = "assets/tiles.json", .texture = "assets/tiles.png" },
+            .{ .name = "fb", .json = "assets/fb.json", .texture = "assets/fb.png" },
+        },
+        .allocator = allocator,
+    };
+    const entry = PackEntry{ .plugin = .{ .name = "terrain" }, .manifest = manifest };
+    try testing.expectError(error.MissingPackAtlas, processOnePack(allocator, entry, &.{}, src_path, target_path));
+
+    // Raised before the asset copy: nothing in the target was touched.
+    const fb = try tmp.dir.readFileAlloc(tio, "target/packs/terrain/assets/fb.png", allocator, .limited(1 << 20));
+    defer allocator.free(fb);
+    try testing.expectEqualStrings("STALEPNG", fb);
+    try testing.expectError(error.FileNotFound, tmp.dir.access(tio, "target/packs/terrain/assets/fb.json", .{}));
+    try testing.expectError(error.FileNotFound, tmp.dir.access(tio, "target/packs/terrain/assets/tiles.png", .{}));
+}
+
+test "pack .resources: an atlas texture outside assets/ missing at the source fails generate (#885)" {
+    const allocator = testing.allocator;
+    const tio = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    // No earlier copy at all: without the check this would only fail at
+    // runtime, when the loader asks for `packs/terrain/extra/fb.png`.
+    try writeTestFile(tmp.dir, "src/terrain/extra/fb.json",
+        \\{ "frames": { "a.png": { "frame": {} } }, "meta": { "image": "fb.png" } }
+    );
+    try tmp.dir.createDirPath(tio, "target");
+
+    const src_path = try tmp.dir.realPathFileAlloc(tio, "src/terrain", allocator);
+    defer allocator.free(src_path);
+    const target_path = try tmp.dir.realPathFileAlloc(tio, "target", allocator);
+    defer allocator.free(target_path);
+
+    const manifest = plugin_manifest.PackManifest{
+        .name = "terrain",
+        .manifest_version = 1,
+        .convention_dirs = .copy_and_scan,
+        .resources = &.{
+            .{ .name = "fb", .json = "extra/fb.json", .texture = "extra/fb.png" },
+        },
+        .allocator = allocator,
+    };
+    const entry = PackEntry{ .plugin = .{ .name = "terrain" }, .manifest = manifest };
+    try testing.expectError(error.MissingPackAtlas, processOnePack(allocator, entry, &.{}, src_path, target_path));
+    try testing.expectError(error.FileNotFound, tmp.dir.access(tio, "target/packs/terrain/extra/fb.json", .{}));
 }
 
 test "generated resource loader for a merged pack atlas compiles under AstGen" {
