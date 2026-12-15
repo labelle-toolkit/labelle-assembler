@@ -387,7 +387,9 @@ fn slotComplete(allocator: std.mem.Allocator, path: []const u8, ref: []const u8)
 ///      renaming it aside first, never deleting in place, then retry. Should
 ///      what we moved aside turn out to be a concurrent winner's complete
 ///      slot, it is put back.
-///   4. Anything else, or still failing after a few rounds → the error.
+///   4. It failed and `target` is absent (another process moved a stale
+///      slot aside meanwhile) → retry the publish.
+///   5. Still failing after a few rounds → the error.
 fn publishSlot(allocator: std.mem.Allocator, staging: []const u8, target: []const u8, ref: []const u8) !void {
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
@@ -395,7 +397,11 @@ fn publishSlot(allocator: std.mem.Allocator, staging: []const u8, target: []cons
     while (true) : (attempts += 1) {
         cwd.rename(staging, cwd, target, io) catch |err| {
             if (slotComplete(allocator, target, ref)) return;
-            if (attempts >= 8 or !pathExists(target)) return err;
+            if (attempts >= 8) return err;
+            // A concurrent publisher moved a stale slot aside between our
+            // rename and this check: the path is free now, so retry the
+            // publish instead of failing a complete staging tree.
+            if (!pathExists(target)) continue;
 
             var rnd: [8]u8 = undefined;
             io.random(&rnd);
