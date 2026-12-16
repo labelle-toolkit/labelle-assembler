@@ -451,13 +451,10 @@ fn copyOwnFileOutsideAssets(
     presence: enum { required, optional },
 ) !void {
     if (rel.len == 0) return;
+    if (!staysInsidePack(rel)) return;
     const norm = try std.fs.path.resolvePosix(allocator, &.{rel});
     defer allocator.free(norm);
     if (std.mem.startsWith(u8, norm, "assets/")) return;
-    // Never write outside `<dst_base>`: a path that climbs out of the pack
-    // (`../x.png`) or is absolute would land in another pack's target dir or
-    // anywhere on disk. Such a path is left uncopied here.
-    if (std.fs.path.isAbsolute(rel) or std.mem.eql(u8, norm, "..") or std.mem.startsWith(u8, norm, "../")) return;
 
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
@@ -487,6 +484,37 @@ fn copyOwnFileOutsideAssets(
     defer dst_dir.close(io);
     if (write_if_changed.sameFiles(io, src_dir, name, dst_dir, name)) return;
     try src_dir.copyFile(name, dst_dir, name, io, .{});
+}
+
+/// Whether `rel` is a relative path that stays below the pack dir, so
+/// `<dst_base>/<rel>` cannot land outside `<dst_base>`: no `..` segment,
+/// not absolute, and no drive or stream colon. `\` counts as a separator on
+/// every host: on Windows the native copy treats it as one, so `..\x.png`
+/// must be caught there, and refusing it on POSIX too keeps one rule for
+/// every host (#888 review). Such a path is left uncopied; refusing it at
+/// generate time is #974.
+fn staysInsidePack(rel: []const u8) bool {
+    if (std.fs.path.isAbsolutePosix(rel) or std.fs.path.isAbsoluteWindows(rel)) return false;
+    if (std.mem.indexOfScalar(u8, rel, ':') != null) return false;
+    var it = std.mem.tokenizeAny(u8, rel, "/\\");
+    while (it.next()) |seg| {
+        if (std.mem.eql(u8, seg, "..")) return false;
+    }
+    return true;
+}
+
+test "staysInsidePack: refuses .. in either separator, absolute and drive paths (#888)" {
+    const inside = [_][]const u8{ "extra/fb.png", "extra\\fb.png", "./ui/cursor.png", "a/./b.png", "x..y.png" };
+    for (inside) |p| try testing.expect(staysInsidePack(p));
+    const outside = [_][]const u8{
+        "../shared.png", "..\\shared.png", "extra/../../x.png",        "extra\\..\\..\\x.png",
+        "..",            "/etc/passwd",    "\\\\server\\share\\x.png", "C:\\x.png",
+        "C:x.png",       "\\x.png",
+    };
+    for (outside) |p| testing.expect(!staysInsidePack(p)) catch |err| {
+        std.debug.print("accepted as inside the pack: {s}\n", .{p});
+        return err;
+    };
 }
 
 /// An own atlas JSON built in its final form from the pack source (#800).
@@ -2327,6 +2355,15 @@ test "pack .resources: a declared path that climbs out of the pack is never copi
     const dst_base = try std.fs.path.join(allocator, &.{ target_path, "packs", "terrain" });
     defer allocator.free(dst_base);
 
-    try copyOwnFilesOutsideAssets(allocator, &.{.{ .name = "s", .image = "../shared.png" }}, src_path, dst_base);
+    const abs_shared = try tmp.dir.realPathFileAlloc(tio, "src/shared.png", allocator);
+    defer allocator.free(abs_shared);
+    try copyOwnFilesOutsideAssets(allocator, &.{
+        .{ .name = "s", .image = "../shared.png" },
+        // Windows separators: the native copy would follow `..\` there.
+        .{ .name = "w", .image = "..\\shared.png" },
+        .{ .name = "a", .image = abs_shared },
+    }, src_path, dst_base);
     try testing.expectError(error.FileNotFound, tmp.dir.statFile(tio, "target/packs/shared.png", .{}));
+    // Nothing was written below the pack's own target dir either.
+    try testing.expectError(error.FileNotFound, tmp.dir.statFile(tio, "target/packs/terrain", .{}));
 }
