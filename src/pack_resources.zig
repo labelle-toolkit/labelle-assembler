@@ -165,7 +165,9 @@ pub fn preferCompressedPackTextures(
         defer parent_allocator.free(src_dir);
         for (e.manifest.resources) |res| {
             defer idx += 1;
-            if (res.texture.len == 0 or !std.mem.endsWith(u8, res.texture, ".png")) continue;
+            // Case-INSENSITIVE, like the game swap (`swapAstcTexturePaths`):
+            // `assets/tiles.PNG` is an accepted image spelling everywhere else.
+            if (res.texture.len == 0 or !std.ascii.endsWithIgnoreCase(res.texture, ".png")) continue;
             const stem = res.texture[0 .. res.texture.len - 4];
             if (astc) |picker| {
                 if (try astc_block.findSibling(parent_allocator, io, src_dir, stem, picker.blockFor(res.name, res.astc_block))) |astc_rel| {
@@ -429,7 +431,7 @@ fn copyOwnFilesOutsideAssets(
         switch (res.kind()) {
             .atlas => {
                 try copyOwnFileOutsideAssets(allocator, pack_src_dir, dst_base, res.texture, .required);
-                if (std.mem.endsWith(u8, res.texture, ".png")) {
+                if (std.ascii.endsWithIgnoreCase(res.texture, ".png")) {
                     const stem = res.texture[0 .. res.texture.len - 4];
                     for ([_][]const u8{ ".astc", ".rgba" }) |ext| {
                         const sib = try std.mem.concat(allocator, u8, &.{ stem, ext });
@@ -1364,6 +1366,60 @@ test "preferCompressedPackTextures: per-block sibling first, by the pack atlas's
     defer merged2.deinit();
     try preferCompressedPackTextures(allocator, tio, &merged2, 0, &.{entry}, "/nonexistent-game-dir", with, false);
     try testing.expectEqualStrings("packs/terrain/assets/tiles.4x4.astc", merged2.resources[0].texture);
+}
+
+test "preferCompressedPackTextures and the outside-assets copy: an uppercase `.PNG` gets the same siblings (#984)" {
+    const allocator = testing.allocator;
+    const tio = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const atlas_json =
+        \\{ "frames": { "a.png": { "frame": {} } }, "meta": { "image": "x.PNG" } }
+    ;
+    try writeTestFile(tmp.dir, "src/terrain/assets/tiles.json", atlas_json);
+    try writeTestFile(tmp.dir, "src/terrain/assets/props.json", atlas_json);
+    try writeTestFile(tmp.dir, "src/terrain/assets/tiles.PNG", "PNGDATA");
+    try writeTestFile(tmp.dir, "src/terrain/assets/tiles.8x8.astc", "ASTC8");
+    try writeTestFile(tmp.dir, "src/terrain/assets/props.PNG", "PNGDATA");
+    try writeTestFile(tmp.dir, "src/terrain/assets/props.rgba", "RGBA");
+    try writeTestFile(tmp.dir, "src/terrain/extra/fb.json",
+        \\{ "frames": { "a.png": { "frame": {} } }, "meta": { "image": "fb.PNG" } }
+    );
+    try writeTestFile(tmp.dir, "src/terrain/extra/fb.PNG", "PNG");
+    try writeTestFile(tmp.dir, "src/terrain/extra/fb.8x8.astc", "ASTC8");
+    try tmp.dir.createDirPath(tio, "target");
+
+    const src_path = try tmp.dir.realPathFileAlloc(tio, "src/terrain", allocator);
+    defer allocator.free(src_path);
+    const target_path = try tmp.dir.realPathFileAlloc(tio, "target", allocator);
+    defer allocator.free(target_path);
+
+    const resources = [_]ResourceDef{
+        .{ .name = "tiles", .json = "assets/tiles.json", .texture = "assets/tiles.PNG" },
+        .{ .name = "props", .json = "assets/props.json", .texture = "assets/props.PNG" },
+        .{ .name = "fb", .json = "extra/fb.json", .texture = "extra/fb.PNG" },
+    };
+    const manifest = plugin_manifest.PackManifest{
+        .name = "terrain",
+        .manifest_version = 1,
+        .convention_dirs = .copy_and_scan,
+        .resources = &resources,
+        .allocator = allocator,
+    };
+    var entry = PackEntry{ .plugin = .{ .name = "terrain" }, .manifest = manifest };
+    entry.src_dir = src_path;
+    const picker: astc_block.Picker = .{ .caps = .{ .blocks = .initMany(&.{ .@"4x4", .@"8x8" }), .default_block = .@"8x8" } };
+
+    var merged = try mergePackResources(allocator, &.{}, &.{entry});
+    defer merged.deinit();
+    try processOnePack(allocator, entry, merged.resources, src_path, target_path);
+    try preferCompressedPackTextures(allocator, tio, &merged, 0, &.{entry}, "/nonexistent-game-dir", picker, false);
+    try testing.expectEqualStrings("packs/terrain/assets/tiles.8x8.astc", merged.resources[0].texture);
+    try testing.expectEqualStrings("packs/terrain/assets/props.rgba", merged.resources[1].texture);
+    try testing.expectEqualStrings("packs/terrain/extra/fb.8x8.astc", merged.resources[2].texture);
+    // The sibling of the `.PNG` outside assets/ rode along with it.
+    _ = try tmp.dir.statFile(tio, "target/packs/terrain/extra/fb.8x8.astc", .{});
 }
 
 test "preferCompressedPackTextures: wasm keeps the pack PNG as texture_fallback (labelle-bgfx#134)" {
