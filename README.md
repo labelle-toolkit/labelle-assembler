@@ -171,7 +171,7 @@ when `supported` is false:
     "name": "bgfx",
     "id": "labelle.bgfx",
     "repo": "github.com/labelle-toolkit/labelle-bgfx",
-    "version": "0.53.0",
+    "version": "0.54.0",
     "local_path": null
   },
   "asset_format": "png",

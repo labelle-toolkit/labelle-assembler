@@ -122,12 +122,19 @@ pub fn build(b: *std.Build) void {
     // 3.1.0 (additive). No bgfx -> core 3.1.0 floor: bgfx#295 guards its
     // `core.android` call with `@hasDecl(core, "android")`.
     //
+    // core 3.1.0 / gfx 3.0.0 / engine 6.2.0 (v0.142.0): engine 6.2.0 moves
+    // the tilemap runtime table from `Game.tilemaps` to `World.tilemaps`
+    // (per-world tilemaps, labelle-engine#949). It still pins gfx 3.0.0 and
+    // floors core >= 3.0.0, so core and gfx stay. The bgfx default moved to
+    // 0.54.0 in the same release; it pins core 3.1.0 / gfx 3.0.0, which now
+    // match the trio exactly.
+    //
     // Bump all three together when moving the engine default (their
     // build.zig.zon pins/floors must agree — read them from the tags), and
     // keep `src/version_floors.zig`'s "scaffold pins a MUTUALLY COMPATIBLE trio"
     // test satisfied — it encodes the floors below as assertions.
     const core_version: []const u8 = b.option([]const u8, "core_version", "Default core library version") orelse "3.1.0";
-    const engine_version: []const u8 = b.option([]const u8, "engine_version", "Default engine library version") orelse "6.1.0";
+    const engine_version: []const u8 = b.option([]const u8, "engine_version", "Default engine library version") orelse "6.2.0";
     const gfx_version: []const u8 = b.option([]const u8, "gfx_version", "Default gfx library version") orelse "3.0.0";
     // Version this assembler binary stamps into a freshly scaffolded
     // project.labelle's `assembler_version` field.
