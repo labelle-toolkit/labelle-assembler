@@ -136,8 +136,8 @@ const BuiltinSnapshot = struct {
 };
 
 const builtin_snapshots = [_]BuiltinSnapshot{
-    // labelle-bgfx v0.52.0 backend.manifest.v2.zon
-    .{ .backend = .bgfx, .version = "0.52.0", .capabilities = &.{ .android, .surface_loss, .compressed_textures, .screenshots, .gamepad_polling, .raw_gui_adapter, .wasm } },
+    // labelle-bgfx v0.53.0 backend.manifest.v2.zon
+    .{ .backend = .bgfx, .version = "0.53.0", .capabilities = &.{ .android, .surface_loss, .compressed_textures, .screenshots, .gamepad_polling, .raw_gui_adapter, .wasm } },
     // labelle-wgpu v0.8.0 backend.manifest.v2.zon
     .{ .backend = .wgpu, .version = "0.8.0", .capabilities = &.{ .compressed_textures, .gamepad_polling, .screenshots, .audio_ogg, .fonts, .wasm } },
     // labelle-null v0.5.0

@@ -51,12 +51,12 @@ shutil.copyfile(archives[url], sys.argv[sys.argv.index('-o') + 1])
     .name = "clean_home", .labelle_version = "1.61.2",
     .core_version = "3.0.0", .engine_version = "6.0.0", .gfx_version = "3.0.0",
     .backend = .bgfx, .ecs = .mock, .gamepad = .none,
-    .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.52.0" },
+    .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.53.0" },
 ''' + pin_field + '\n}\n')
         expected = [
             ('labelle-core', '3.0.0'), ('labelle-engine', '6.0.0'),
             ('labelle-gfx', '3.0.0'), ('labelle-assembler', version),
-            ('labelle-bgfx', '0.52.0'), ('labelle-null', '0.5.0'),
+            ('labelle-bgfx', '0.53.0'), ('labelle-null', '0.5.0'),
         ]
         fixtures = {}
         for index, (repo, release) in enumerate(expected):
