@@ -137,10 +137,14 @@ pub fn Mixin(comptime Self: type) type {
             // backend release carries the holes.
             const legacy_editor_hole: []const u8 = "";
 
-            // The plugins tick block: runner + plugin systems inside the
-            // `scaled_dt > 0` gate, then the event dispatch and the
-            // profiling pointers.
+            // The plugins tick block: the always-run plugin phase
+            // (engine#957 `frameBegin`: every frame, paused or not, real
+            // dt), then runner + plugin systems inside the `scaled_dt > 0`
+            // gate, then the event dispatch and the profiling pointers.
+            // `frameBegin` is guarded by `@hasDecl` so the generated main
+            // still compiles against an engine that predates the phase.
             const plugins_tick_head =
+                "        if (comptime @hasDecl(PluginSystems, \"frameBegin\")) PluginSystems.frameBegin(&g, dt);\n" ++
                 "        const scaled_dt = dt * g.time_scale;\n" ++
                 "        if (scaled_dt > 0) {\n" ++
                 "            runner.tick(&g, scaled_dt);\n" ++
