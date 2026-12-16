@@ -354,10 +354,19 @@ test "removed targets: a backend manifest that declares ios is named (#951)" {
         try testing.expectError(error.BackendManifestDeclaresRemovedTarget, checkBackendManifest(testing.allocator, c.src, "backend.manifest.v2.zon"));
     }
 
-    var buf: [384]u8 = undefined;
-    var w: std.Io.Writer = .fixed(&buf);
-    try writeManifestHint(&w, .{ .target = lookup("ios").?, .key = "platforms" });
-    try testing.expect(std.mem.startsWith(u8, w.buffered(), "declares `.platforms.ios`, but the 'ios' target was removed from labelle"));
+    // The exact hint, per key.
+    const hints = [_]struct { key: []const u8, want: []const u8 }{
+        .{ .key = "platforms", .want = "declares `.platforms.ios`, but the 'ios' target was removed from labelle (labelle-ios is archived; labelle-assembler#951). Build for desktop, android or wasm. Remove the ios entries from the backend manifest." },
+        .{ .key = "frameworks", .want = "declares `.frameworks.ios`, but the 'ios' target was removed from labelle (labelle-ios is archived; labelle-assembler#951). Build for desktop, android or wasm. Remove the ios entries from the backend manifest." },
+        .{ .key = "system_libs", .want = "declares `.system_libs.ios`, but the 'ios' target was removed from labelle (labelle-ios is archived; labelle-assembler#951). Build for desktop, android or wasm. Remove the ios entries from the backend manifest." },
+        .{ .key = "capabilities", .want = "declares the `.ios` capability, but the 'ios' target was removed from labelle (labelle-ios is archived; labelle-assembler#951). Build for desktop, android or wasm. Remove the ios entries from the backend manifest." },
+    };
+    for (hints) |hnt| {
+        var buf: [384]u8 = undefined;
+        var w: std.Io.Writer = .fixed(&buf);
+        try writeManifestHint(&w, .{ .target = lookup("ios").?, .key = hnt.key });
+        try testing.expectEqualStrings(hnt.want, w.buffered());
+    }
 
     const ok = [_][:0]const u8{
         ".{ .manifest_version = 2, .platforms = .{ .desktop = .{} }, .frameworks = .{ .desktop = .{ .macos = .{\"IOSurface\"} } } }",

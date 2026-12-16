@@ -1,0 +1,7 @@
+// A plain project: `--platform ios` / `--target ios` on it must fail with
+// the "removed" error and exit 2 (labelle-assembler#951, build.zig CLI checks).
+.{
+    .name = "g",
+    .y_axis = .up,
+    .backend = .bgfx,
+}

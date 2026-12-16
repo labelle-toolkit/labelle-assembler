@@ -1,0 +1,8 @@
+// A project that still carries an (empty) `.ios` block: `check` must fail
+// with the "removed" hint and exit 1 (labelle-assembler#951, build.zig CLI checks).
+.{
+    .name = "g",
+    .y_axis = .up,
+    .backend = .bgfx,
+    .ios = .{},
+}

@@ -48,6 +48,19 @@ pub const CheckOptions = struct {
     emit_warnings: bool = true,
 };
 
+/// The problem message for a backend manifest that could not be loaded. A
+/// manifest that still declares the removed ios target (#951) gets its own
+/// message instead of the bare error name.
+pub fn manifestReadMessage(arena: std.mem.Allocator, err: anyerror, backend: []const u8, file: []const u8, pkg_dir: []const u8) ![]const u8 {
+    if (err == error.BackendManifestDeclaresRemovedTarget) return arena.print(
+        "labelle-assembler: backend '{s}': {s} at '{s}' still declares the removed 'ios' target " ++
+            "(labelle-ios is archived; labelle-assembler#951). Remove its ios entries " ++
+            "(`.platforms.ios`, `.frameworks.ios`, `.system_libs.ios`, the `.ios` capability).",
+        .{ backend, file, pkg_dir },
+    );
+    return arena.print("labelle-assembler: backend '{s}': {s} at '{s}' could not be read ({s}).", .{ backend, file, pkg_dir, @errorName(err) });
+}
+
 /// THE provider/manifest validation `generate` runs before any codegen,
 /// shared with `describe` (labelle-cli#471 D1) so the two cannot drift.
 /// In `generate`'s order:
@@ -111,7 +124,7 @@ pub fn checkProvider(
     // `.platforms.<p>.entry` (`templates.loadBackendTemplate`).
     if (!has_v2) {
         const pm = manifest_splice.loadProviderManifest(arena, cfg, game_dir) catch |err| {
-            v.problem = .{ .err = err, .message = try arena.print("labelle-assembler: backend '{s}': {s} at '{s}' could not be read ({s}).", .{ name, manifest_splice.LEGACY_MANIFEST_NAME, pkg_dir, @errorName(err) }) };
+            v.problem = .{ .err = err, .message = try manifestReadMessage(arena, err, name, manifest_splice.LEGACY_MANIFEST_NAME, pkg_dir) };
             return v;
         };
         v.id = try validatedId(arena, cfg, if (pm) |x| x.id else null);
@@ -132,12 +145,7 @@ pub fn checkProvider(
 
     // The v2 build-graph manifest, parsed.
     const m = manifest_v2.loadNamedManifest(arena, cfg, game_dir, manifest_v2.V2_MANIFEST_NAME) catch |err| {
-        v.problem = .{ .err = err, .message = if (err == error.BackendManifestDeclaresRemovedTarget)
-            try arena.print("labelle-assembler: backend '{s}': {s} at '{s}' still declares the removed 'ios' target " ++
-                "(labelle-ios is archived; labelle-assembler#951). Remove its ios entries " ++
-                "(`.platforms.ios`, `.frameworks.ios`, `.system_libs.ios`, the `.ios` capability).", .{ name, manifest_v2.V2_MANIFEST_NAME, pkg_dir })
-        else
-            try arena.print("labelle-assembler: backend '{s}': {s} at '{s}' could not be read ({s}).", .{ name, manifest_v2.V2_MANIFEST_NAME, pkg_dir, @errorName(err) }) };
+        v.problem = .{ .err = err, .message = try manifestReadMessage(arena, err, name, manifest_v2.V2_MANIFEST_NAME, pkg_dir) };
         return v;
     };
     v.manifest_loaded = true;

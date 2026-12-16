@@ -847,14 +847,18 @@ fn validateSteps(plugin_name: []const u8, block_label: []const u8, steps: []cons
             }
         }
         for (step.platforms) |p| {
-            // A removed target (`ios`, #951) keeps a released plugin
-            // loading: the step simply never runs for it.
+            // A removed target (`ios`, #951) is accepted so a released
+            // plugin keeps loading, but the entry can never match a
+            // platform: `.platforms` is still the step's REQUIRED list, so
+            // `generate` fails (`PluginBuildUnsupportedPlatform`) on any
+            // platform the step does not list. A step that lists only
+            // removed targets therefore fails every generate.
             if (removed_targets.lookup(p)) |r| {
                 if (!removed_targets.firstTime(&.{ "build_step", plugin_name, block_label, step.name, p })) continue;
-                var buf: [384]u8 = undefined;
+                var buf: [512]u8 = undefined;
                 var w: std.Io.Writer = .fixed(&buf);
-                removed_targets.writeReason(&w, r) catch {};
-                std.log.warn("labelle: plugin '{s}' {s} step '{s}' names platform \"{s}\", which is ignored: {s}", .{ plugin_name, block_label, step.name, p, w.buffered() });
+                writeRemovedPlatformWarning(&w, plugin_name, block_label, step.name, r) catch {};
+                std.log.warn("labelle: {s}", .{w.buffered()});
                 continue;
             }
             const known = blk: {
@@ -872,6 +876,23 @@ fn validateSteps(plugin_name: []const u8, block_label: []const u8, steps: []cons
             }
         }
     }
+}
+
+/// The warning for a step whose `.platforms` lists a removed target (#951).
+pub fn writeRemovedPlatformWarning(
+    w: *std.Io.Writer,
+    plugin_name: []const u8,
+    block_label: []const u8,
+    step_name: []const u8,
+    r: removed_targets.Removed,
+) std.Io.Writer.Error!void {
+    try w.print("plugin '{s}' {s} step '{s}' lists platform \"{s}\", which can no longer match: ", .{ plugin_name, block_label, step_name, r.name });
+    try removed_targets.writeReason(w, r);
+    try w.print(
+        " The step still requires one of the other platforms it lists, so generating for any platform it does not list fails. " ++
+            "Remove \"{s}\" from the step's `.platforms`.",
+        .{r.name},
+    );
 }
 
 /// `loadFromDir` over an in-memory manifest source (the file-less seam the
@@ -1151,7 +1172,7 @@ test "loadFromSource: bad step name and unknown platform rejected" {
     ));
 }
 
-test "loadFromSource: a step naming the removed ios platform still loads and never runs there (#951)" {
+test "loadFromSource: a step listing the removed ios platform loads; its other platforms still gate generate (#951)" {
     const loaded = (try loadSrc(
         \\.{
         \\    .name = "fixture",
@@ -1162,9 +1183,32 @@ test "loadFromSource: a step naming the removed ios platform still loads and nev
     var steps = loaded;
     defer steps.deinit();
     const s = steps.steps[0];
+    // `.platforms` stays the REQUIRED list: android passes, the rest are
+    // refused (root.zig turns false into PluginBuildUnsupportedPlatform).
     try testing.expect(stepAllowsPlatform(s, .android));
     try testing.expect(!stepAllowsPlatform(s, .desktop));
     try testing.expect(!stepAllowsPlatform(s, .wasm));
+
+    // A step that lists ONLY ios loads, but no platform satisfies it.
+    var ios_only = (try loadSrc(
+        \\.{
+        \\    .name = "fixture",
+        \\    .manifest_version = 1,
+        \\    .build = .{ .steps = .{ .{ .name = "s", .command = .{ "true" }, .platforms = .{ "ios" } } } },
+        \\}
+    )) orelse return error.TestExpectedBuild;
+    defer ios_only.deinit();
+    inline for (@typeInfo(config.Platform).@"enum".field_names) |name| {
+        try testing.expect(!stepAllowsPlatform(ios_only.steps[0], @field(config.Platform, name)));
+    }
+
+    var buf: [512]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buf);
+    try writeRemovedPlatformWarning(&w, "box", ".build", "s", removed_targets.lookup("ios").?);
+    try testing.expectEqualStrings(
+        "plugin 'box' .build step 's' lists platform \"ios\", which can no longer match: the 'ios' target was removed from labelle (labelle-ios is archived; labelle-assembler#951). Build for desktop, android or wasm. The step still requires one of the other platforms it lists, so generating for any platform it does not list fails. Remove \"ios\" from the step's `.platforms`.",
+        w.buffered(),
+    );
 }
 
 test "stepAllowsPlatform: empty allowlist = all; named list gates" {

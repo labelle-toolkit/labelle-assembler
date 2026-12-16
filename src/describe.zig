@@ -780,6 +780,9 @@ const Case = struct {
     expect_id: ?[]const u8 = null,
 };
 
+const ios_v2_manifest = ".{ .manifest_version = 2, .dir_name = \"x\", .dep_name = \"labelle_x\", .id = \"acme.acme\", .capabilities = .{ .screenshots }, .modules = .{}, .frameworks = .{ .ios = .{ \"UIKit\" } }, .platforms = .{ " ++ loop_desktop ++ " } }";
+const ios_legacy_manifest = ".{ .id = \"acme.acme\", .capabilities = .{ .screenshots, .ios } }";
+
 const cases = [_]Case{
     .{ .name = "happy: loop backend with its id", .cfg = wgpu_cfg, .pkg = wgpu_dir, .id = "labelle.wgpu", .expect = null, .expect_id = "labelle.wgpu" },
     .{ .name = "happy: built-in without .id derives labelle.<name>", .cfg = wgpu_cfg, .pkg = wgpu_dir, .expect = null, .expect_id = "labelle.wgpu" },
@@ -806,6 +809,10 @@ const cases = [_]Case{
     .{ .name = "unknown builtin root build dep", .cfg = acme_cfg, .pkg = acme_dir, .id = "acme.acme", .platforms = ".desktop = .{ .entry = \"t/d.txt\", .loop_style = .loop, .target = .native, .package = .binary, .root_build_deps = .{ .{ .name = \"ndk\", .resolution = .builtin } } },", .expect = "UnknownBuiltinRootDep", .expect_id = "acme.acme" },
     .{ .name = "declared build hook missing", .cfg = acme_cfg, .pkg = acme_dir, .raw = "BUILD_HOOK", .expect = "FileNotFound", .expect_id = "acme.acme" },
     .{ .name = "version floor (bgfx 0.30.0 on core 1.32.0)", .cfg = ".{ .name = \"g\", .y_axis = .up, .backend = .bgfx, .core_version = \"1.32.0\", .engine_version = \"2.12.2\", .gfx_version = \"1.30.1\" }", .pkg = bgfx_dir, .id = "labelle.bgfx", .expect = "VersionFloorViolation", .expect_id = "labelle.bgfx" },
+    // The removed ios target (#951), in a v2 manifest and in a legacy-only
+    // identity manifest: a named error, not a silent drop or a bare parse error.
+    .{ .name = "v2 manifest still declares ios", .cfg = acme_cfg, .pkg = acme_dir, .raw = ios_v2_manifest, .expect = "BackendManifestDeclaresRemovedTarget" },
+    .{ .name = "legacy-only manifest declares the ios capability", .cfg = acme_cfg, .pkg = acme_dir, .file = manifest_splice.LEGACY_MANIFEST_NAME, .raw = ios_legacy_manifest, .expect = "BackendManifestDeclaresRemovedTarget" },
     .{ .name = "entry template is a directory", .cfg = acme_cfg, .pkg = acme_dir, .id = "acme.acme", .platforms = ".desktop = .{ .entry = \"t\", .loop_style = .loop, .target = .native, .package = .binary },", .expect = "TemplateNotFound", .expect_id = "acme.acme" },
 };
 
@@ -840,6 +847,30 @@ test "describe: agrees with generate's provider check on every case (supported/r
         }
         // A manifest that was not parsed never reads as the capability source.
         if (!v.manifest_loaded) try testing.expect(d.capabilities_source != .manifest);
+    }
+}
+
+test "describe: a backend manifest that declares ios gets the exact removal message, v2 and legacy (#951)" {
+    const rows = [_]struct { file: []const u8, raw: []const u8 }{
+        .{ .file = manifest_v2.V2_MANIFEST_NAME, .raw = ios_v2_manifest },
+        .{ .file = manifest_splice.LEGACY_MANIFEST_NAME, .raw = ios_legacy_manifest },
+    };
+    for (rows) |row| {
+        var f = try Fixture.init();
+        defer f.deinit();
+        const a = f.arena();
+        try f.installFile(acme_dir, row.file, row.raw);
+        const cfg = try f.parse(acme_cfg);
+        const d = try describeWith(a, cfg, f.dir, "desktop", .{});
+        try testing.expect(!d.supported);
+        const pkg_dir = try backend_registry.resolveBackendPackage(a, cfg, f.dir);
+        const want = try a.print(
+            "labelle-assembler: backend 'acme': {s} at '{s}' still declares the removed 'ios' target " ++
+                "(labelle-ios is archived; labelle-assembler#951). Remove its ios entries " ++
+                "(`.platforms.ios`, `.frameworks.ios`, `.system_libs.ios`, the `.ios` capability).",
+            .{ row.file, pkg_dir },
+        );
+        try testing.expectEqualStrings(want, d.reason.?);
     }
 }
 

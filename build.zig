@@ -534,6 +534,50 @@ pub fn build(b: *std.Build) void {
         }),
     });
     test_step.dependOn(&b.addRunArtifact(wgpu_web_hook_tests).step);
+
+    // ── The removed ios target, through the real binary (#951) ─────────
+    // Exit codes and stderr are the CLI contract the `labelle` CLI reads,
+    // so they are checked on the built executable, not on helpers.
+    const removed_ios_reason = "the 'ios' target was removed from labelle (labelle-ios is archived; labelle-assembler#951). Build for desktop, android or wasm.";
+    const removed_ios_project = b.path("test/fixtures/removed_ios/project");
+    const removed_ios_block = b.path("test/fixtures/removed_ios/ios_block");
+    const removed_ios_step = b.step("test-removed-ios-cli", "Check the CLI's ios-removed errors and exit codes (#951)");
+    for ([_][]const []const u8{
+        &.{ "--platform", "ios" },
+        &.{"--platform=ios"},
+        &.{ "--target", "ios" },
+        &.{"--target=ios"},
+    }) |flag| {
+        const run = b.addRunArtifact(assembler_exe);
+        run.addArgs(&.{ "generate", "--project-root" });
+        run.addDirectoryArg(removed_ios_project);
+        run.addArgs(flag);
+        run.expectExitCode(2);
+        run.expectStdErrMatch(removed_ios_reason);
+        removed_ios_step.dependOn(&run.step);
+    }
+    {
+        // describe is a query: supported=false with the same reason, exit 0.
+        const run = b.addRunArtifact(assembler_exe);
+        run.addArgs(&.{ "describe", "--project-root" });
+        run.addDirectoryArg(removed_ios_project);
+        run.addArgs(&.{ "--target", "ios", "--json" });
+        run.expectExitCode(0);
+        run.expectStdOutMatch("\"supported\": false");
+        run.expectStdOutMatch(removed_ios_reason);
+        removed_ios_step.dependOn(&run.step);
+    }
+    {
+        // check on a project that still has an `.ios` block.
+        const run = b.addRunArtifact(assembler_exe);
+        run.addArgs(&.{ "check", "--project-root" });
+        run.addDirectoryArg(removed_ios_block);
+        run.expectExitCode(1);
+        run.expectStdErrMatch("the `.ios` block: " ++ removed_ios_reason ++ " Delete the `.ios` block.");
+        run.expectStdErrMatch("labelle-assembler check: TargetRemoved");
+        removed_ios_step.dependOn(&run.step);
+    }
+    test_step.dependOn(removed_ios_step);
 }
 
 /// Configure-time guard for `zig build test-materials` (#741).
