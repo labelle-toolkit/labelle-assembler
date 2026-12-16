@@ -36,6 +36,7 @@ const cache = @import("cache.zig");
 const scene_manifest = @import("scene_manifest.zig");
 const scene_name_lint = @import("scene_name_lint.zig");
 const generate_phases = @import("root/generate_phases.zig");
+const astc_block = @import("astc_block.zig");
 
 const ResourceDef = config.ResourceDef;
 const PackEntry = generate_phases.PackEntry;
@@ -137,6 +138,11 @@ fn repath(a: std.mem.Allocator, pack_name: []const u8, path: []const u8) ![]cons
 /// paths they replace). No-op when no sibling exists: the resource keeps its
 /// `.png` (the additive fallback contract).
 ///
+/// `astc` is null when the target does not use ASTC. Otherwise it picks the
+/// block size for each atlas (by the atlas's own name in the pack manifest),
+/// and the `.astc` sibling is `<stem>.<block>.astc`, else `<stem>.astc`
+/// (`astc_block.findSibling`, labelle-assembler#984).
+///
 /// `png_fallback` (true only for a `.wasm` target, labelle-bgfx#134): an
 /// `.astc` swap also records the repathed source `.png` in
 /// `texture_fallback`, so the generated code can pick the PNG on a browser
@@ -148,7 +154,7 @@ pub fn preferCompressedPackTextures(
     game_resource_count: usize,
     pack_entries: []const PackEntry,
     game_dir: []const u8,
-    astc_enabled: bool,
+    astc: ?astc_block.Picker,
     png_fallback: bool,
 ) !void {
     const a = merged.arena.allocator();
@@ -161,19 +167,20 @@ pub fn preferCompressedPackTextures(
             defer idx += 1;
             if (res.texture.len == 0 or !std.mem.endsWith(u8, res.texture, ".png")) continue;
             const stem = res.texture[0 .. res.texture.len - 4];
-            const exts: []const []const u8 = if (astc_enabled) &.{ ".astc", ".rgba" } else &.{".rgba"};
-            for (exts) |ext| {
-                const sib_rel = try std.mem.concat(parent_allocator, u8, &.{ stem, ext });
-                defer parent_allocator.free(sib_rel);
-                const abs = try std.fs.path.join(parent_allocator, &.{ src_dir, sib_rel });
-                defer parent_allocator.free(abs);
-                std.Io.Dir.cwd().access(io, abs, .{}) catch continue;
-                if (png_fallback and std.mem.eql(u8, ext, ".astc")) {
-                    merged.resources[idx].texture_fallback = merged.resources[idx].texture;
+            if (astc) |picker| {
+                if (try astc_block.findSibling(parent_allocator, io, src_dir, stem, picker.blockFor(res.name, res.astc_block))) |astc_rel| {
+                    defer parent_allocator.free(astc_rel);
+                    if (png_fallback) merged.resources[idx].texture_fallback = merged.resources[idx].texture;
+                    merged.resources[idx].texture = try repath(a, e.plugin.name, astc_rel);
+                    continue;
                 }
-                merged.resources[idx].texture = try repath(a, e.plugin.name, sib_rel);
-                break;
             }
+            const rgba_rel = try std.mem.concat(parent_allocator, u8, &.{ stem, ".rgba" });
+            defer parent_allocator.free(rgba_rel);
+            const abs = try std.fs.path.join(parent_allocator, &.{ src_dir, rgba_rel });
+            defer parent_allocator.free(abs);
+            std.Io.Dir.cwd().access(io, abs, .{}) catch continue;
+            merged.resources[idx].texture = try repath(a, e.plugin.name, rgba_rel);
         }
     }
 }
@@ -1290,7 +1297,7 @@ test "preferCompressedPackTextures: probes the pack SOURCE dir, astc wins, png f
     var merged = try mergePackResources(allocator, &game, &.{entry});
     defer merged.deinit();
 
-    try preferCompressedPackTextures(allocator, tio, &merged, game.len, &.{entry}, "/nonexistent-game-dir", true, false);
+    try preferCompressedPackTextures(allocator, tio, &merged, game.len, &.{entry}, "/nonexistent-game-dir", .{}, false);
 
     // Game entry untouched; sibling-backed pack atlas swapped; no-sibling
     // atlas keeps its .png (the additive fallback).
@@ -1301,7 +1308,7 @@ test "preferCompressedPackTextures: probes the pack SOURCE dir, astc wins, png f
     // With compression off, .astc is NOT preferred (rgba-only probe).
     var merged2 = try mergePackResources(allocator, &game, &.{entry});
     defer merged2.deinit();
-    try preferCompressedPackTextures(allocator, tio, &merged2, game.len, &.{entry}, "/nonexistent-game-dir", false, false);
+    try preferCompressedPackTextures(allocator, tio, &merged2, game.len, &.{entry}, "/nonexistent-game-dir", null, false);
     try testing.expectEqualStrings("packs/terrain/assets/tiles.png", merged2.resources[1].texture);
 }
 
@@ -1337,7 +1344,7 @@ test "preferCompressedPackTextures: wasm keeps the pack PNG as texture_fallback 
     // does NOT (every backend decodes it, no browser caps involved).
     var web = try mergePackResources(allocator, &.{}, &.{entry});
     defer web.deinit();
-    try preferCompressedPackTextures(allocator, tio, &web, 0, &.{entry}, "/nonexistent-game-dir", true, true);
+    try preferCompressedPackTextures(allocator, tio, &web, 0, &.{entry}, "/nonexistent-game-dir", .{}, true);
     try testing.expectEqualStrings("packs/terrain/assets/tiles.astc", web.resources[0].texture);
     try testing.expectEqualStrings("packs/terrain/assets/tiles.png", web.resources[0].texture_fallback.?);
     try testing.expectEqualStrings("packs/terrain/assets/props.rgba", web.resources[1].texture);
@@ -1352,7 +1359,7 @@ test "preferCompressedPackTextures: wasm keeps the pack PNG as texture_fallback 
     // Any other target (android here): swapped, but no fallback kept.
     var apk = try mergePackResources(allocator, &.{}, &.{entry});
     defer apk.deinit();
-    try preferCompressedPackTextures(allocator, tio, &apk, 0, &.{entry}, "/nonexistent-game-dir", true, false);
+    try preferCompressedPackTextures(allocator, tio, &apk, 0, &.{entry}, "/nonexistent-game-dir", .{}, false);
     try testing.expectEqualStrings("packs/terrain/assets/tiles.astc", apk.resources[0].texture);
     try testing.expect(apk.resources[0].texture_fallback == null);
 }

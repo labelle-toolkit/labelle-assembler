@@ -63,7 +63,13 @@ const describe_cmd = @import("describe_cmd.zig");
 /// Same (still unreleased) protocol, RFC #471 D2: `upgrade backend
 /// [version]` bumps the backend provider pin against the version floors.
 /// The CLI's `upgrade all` delegates to it at protocol >= 7.
-pub const PROTOCOL_VERSION: u32 = 7;
+///
+/// v8 (labelle-assembler#984): `generate --astc-block <atlas>=<block>`, and
+/// the ASTC swap looks for `<stem>.<block>.astc` before `<stem>.astc`.
+/// Additive: an older CLI never passes the flag and writes `<stem>.astc`,
+/// which is still found. A CLI that writes per-block names (labelle-cli#401)
+/// or passes the flag requires protocol >= 8.
+pub const PROTOCOL_VERSION: u32 = 8;
 
 const usage =
     \\labelle-assembler — code generator for the labelle game toolkit
@@ -102,6 +108,10 @@ const usage =
     \\  --platform <name>       Override target platform (desktop, wasm, android)
     \\  --target <name>         Alias for --platform (the CLI's target name)
     \\  --backend <name>        Override graphics backend (sdl, bgfx, wgpu)
+    \\  --astc-block <atlas>=<block>
+    \\                          The ASTC block size `labelle astc` encoded <atlas>
+    \\                          at, when it differs from the backend's choice
+    \\                          (4x4, 5x5, 6x6, 8x8, 10x10, 12x12). Repeatable.
     \\  --wasm-threads          Threaded wasm build (Emscripten pthreads, labelle-web#24);
     \\                          equivalent to LABELLE_WASM_THREADS=1. Wasm-only —
     \\                          ignored on every other platform. Serve the result
@@ -212,6 +222,9 @@ fn cmdGenerate(allocator: std.mem.Allocator, io: std.Io, args: *std.process.Args
     // name can be reported against the backend it resolved to.
     var target_override: ?[]const u8 = null;
     var wasm_threads = false;
+    // `--astc-block <atlas>=<block>`, repeatable (labelle-assembler#984).
+    var astc_overrides: std.ArrayList(gen.astc_block.Override) = .empty;
+    defer astc_overrides.deinit(allocator);
 
     while (args.next()) |arg| {
         if (std.mem.eql(u8, arg, "--project-root")) {
@@ -221,6 +234,16 @@ fn cmdGenerate(allocator: std.mem.Allocator, io: std.Io, args: *std.process.Args
             };
         } else if (std.mem.startsWith(u8, arg, "--project-root=")) {
             project_root = arg["--project-root=".len..];
+        } else if (std.mem.eql(u8, arg, "--astc-block") or std.mem.startsWith(u8, arg, "--astc-block=")) {
+            const val = if (arg.len > "--astc-block".len) arg["--astc-block=".len..] else args.next() orelse {
+                std.log.err("labelle-assembler: --astc-block requires a value (<atlas>=<block>)", .{});
+                std.process.exit(2);
+            };
+            const o = gen.astc_block.parseOverride(val) orelse {
+                std.log.err("labelle-assembler: --astc-block '{s}': expected <atlas>=<block>, with <block> one of 4x4, 5x5, 6x6, 8x8, 10x10, 12x12", .{val});
+                std.process.exit(2);
+            };
+            try astc_overrides.append(allocator, o);
         } else if (std.mem.eql(u8, arg, "--scene")) {
             scene_override = args.next() orelse {
                 std.log.err("labelle-assembler: --scene requires a value", .{});
@@ -307,7 +330,7 @@ fn cmdGenerate(allocator: std.mem.Allocator, io: std.Io, args: *std.process.Args
     const output_dir = try std.fs.path.join(allocator, &.{ root, ".labelle" });
     defer allocator.free(output_dir);
 
-    gen.generate(allocator, cfg, output_dir, root, .{}) catch |err| {
+    gen.generate(allocator, cfg, output_dir, root, .{ .astc_block_overrides = astc_overrides.items }) catch |err| {
         std.log.err("labelle-assembler: generate failed: {s}", .{@errorName(err)});
         std.process.exit(1);
     };

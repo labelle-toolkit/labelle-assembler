@@ -30,6 +30,7 @@ const main_zig = @import("../main_zig.zig");
 const pack_root_gen = @import("../codegen/pack_root.zig");
 const scan = @import("../codegen/scan.zig");
 const pack_scan = @import("pack_scan.zig");
+const astc_block = @import("../astc_block.zig");
 
 const ProjectConfig = config.ProjectConfig;
 const ResourceDef = config.ResourceDef;
@@ -488,7 +489,13 @@ pub fn rejectInternalResourceFields(resources: []const ResourceDef) !void {
 /// Swap `.texture = "...png"` to the pre-converted `.astc` sibling when the
 /// target platform opts into ASTC (`asset_compression`) and `labelle astc`
 /// produced one (labelle-gfx#269 / #340). Done BEFORE the `.rgba` swap so ASTC
-/// wins. Falls back to the source PNG when no `.astc` sibling exists. Returns
+/// wins.
+///
+/// The sibling is `<stem>.<block>.astc` (labelle-assembler#984), with
+/// `<block>` the block size `picker` gives for the atlas (see `astc_block`:
+/// the same rule `labelle astc` encodes with). When that file is missing it
+/// is the older `<stem>.astc`, which a CLI from before labelle-cli#401
+/// writes. When neither exists the source PNG stays. Returns
 /// the owned list of allocated `.astc` rel-paths — the swapped `res.texture`
 /// slices point INTO it, so the CALLER holds the cleanup `defer` (the paths
 /// must outlive this call for the rest of `generate`).
@@ -503,6 +510,7 @@ pub fn swapAstcTexturePaths(
     cfg: ProjectConfig,
     mutable_resources: []ResourceDef,
     game_dir: []const u8,
+    picker: astc_block.Picker,
 ) !std.ArrayList([]const u8) {
     var astc_path_allocs: std.ArrayList([]const u8) = .empty;
     errdefer {
@@ -518,14 +526,9 @@ pub fn swapAstcTexturePaths(
             // spelling everywhere else, so it must get the same sibling
             // preference (a `.grid` on such a sheet is accepted the same way).
             if (!std.ascii.endsWithIgnoreCase(res.texture, ".png")) continue;
-            const astc_rel = try std.mem.concat(allocator, u8, &.{ res.texture[0 .. res.texture.len - 4], ".astc" });
+            const stem = res.texture[0 .. res.texture.len - 4];
+            const astc_rel = (try astc_block.findSibling(allocator, io, game_dir, stem, picker.blockFor(res.name, res.astc_block))) orelse continue;
             errdefer allocator.free(astc_rel);
-            const abs = try std.fs.path.join(allocator, &.{ game_dir, astc_rel });
-            defer allocator.free(abs);
-            std.Io.Dir.cwd().access(io, abs, .{}) catch {
-                allocator.free(astc_rel);
-                continue;
-            };
             try astc_path_allocs.append(allocator, astc_rel);
             if (keep_png_fallback) res.texture_fallback = res.texture;
             res.texture = astc_rel;
@@ -1719,6 +1722,7 @@ test "expandGridResources: `.texture` stays a .png so the astc/rgba swaps still 
         .{ .name = "g", .asset_compression = .{ .desktop = .astc }, .platform = .desktop },
         &resources,
         game_dir,
+        .{},
     );
     defer {
         for (astc_allocs.items) |s| allocator.free(s);
@@ -2001,7 +2005,7 @@ test "swapAstcTexturePaths: an uppercase `.PNG` gets the same sibling preference
     }};
     const cfg: ProjectConfig = .{ .name = "g", .asset_compression = .{ .desktop = .astc }, .platform = .desktop };
 
-    var allocs = try swapAstcTexturePaths(allocator, testing.io, cfg, &resources, game_dir);
+    var allocs = try swapAstcTexturePaths(allocator, testing.io, cfg, &resources, game_dir, .{});
     defer {
         for (allocs.items) |s| allocator.free(s);
         allocs.deinit(allocator);
@@ -2067,7 +2071,7 @@ fn swapAndEmitTiles(platform: config.Platform, with_sibling: bool) ![]u8 {
         .asset_compression = .{ .android = .astc, .web = .astc },
         .platform = platform,
     };
-    var allocs = try swapAstcTexturePaths(allocator, testing.io, cfg, &resources, game_dir);
+    var allocs = try swapAstcTexturePaths(allocator, testing.io, cfg, &resources, game_dir, .{});
     defer {
         for (allocs.items) |s| allocator.free(s);
         allocs.deinit(allocator);
@@ -2107,13 +2111,88 @@ test "swapAstcTexturePaths: wasm keeps the source PNG as texture_fallback (label
 
     var resources = [_]ResourceDef{.{ .name = "tiles", .json = "assets/tiles.json", .texture = "assets/tiles.png" }};
     const cfg: ProjectConfig = .{ .name = "g", .asset_compression = .{ .web = .astc }, .platform = .wasm };
-    var allocs = try swapAstcTexturePaths(allocator, testing.io, cfg, &resources, game_dir);
+    var allocs = try swapAstcTexturePaths(allocator, testing.io, cfg, &resources, game_dir, .{});
     defer {
         for (allocs.items) |s| allocator.free(s);
         allocs.deinit(allocator);
     }
     try testing.expectEqualStrings("assets/tiles.astc", resources[0].texture);
     try testing.expectEqualStrings("assets/tiles.png", resources[0].texture_fallback.?);
+}
+
+/// Write `files` beside `assets/tiles.png`, run the desktop ASTC swap with
+/// `picker` over a `tiles` atlas pinned to `pin`, and return the texture path
+/// it ends on. Caller owns the result.
+fn swapTilesWith(files: []const []const u8, picker: astc_block.Picker, pin: ?config.AstcBlockSize) ![]u8 {
+    const allocator = testing.allocator;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try writeTestFile(tmp.dir, "assets/tiles.png", "png");
+    for (files) |f| try writeTestFile(tmp.dir, f, f);
+    const game_dir = try tmp.dir.realPathFileAlloc(testing.io, ".", allocator);
+    defer allocator.free(game_dir);
+
+    var resources = [_]ResourceDef{.{ .name = "tiles", .json = "assets/tiles.json", .texture = "assets/tiles.png", .astc_block = pin }};
+    const cfg: ProjectConfig = .{ .name = "g", .asset_compression = .{ .desktop = .astc }, .platform = .desktop };
+    var allocs = try swapAstcTexturePaths(allocator, testing.io, cfg, &resources, game_dir, picker);
+    defer {
+        for (allocs.items) |s| allocator.free(s);
+        allocs.deinit(allocator);
+    }
+    return allocator.dupe(u8, resources[0].texture);
+}
+
+fn expectSwap(expected: []const u8, files: []const []const u8, picker: astc_block.Picker, pin: ?config.AstcBlockSize) !void {
+    const got = try swapTilesWith(files, picker, pin);
+    defer testing.allocator.free(got);
+    try testing.expectEqualStrings(expected, got);
+}
+
+/// A backend like bgfx 0.54.0 on desktop: 4x4 and 8x8, default 8x8.
+const bgfx_desktop_picker: astc_block.Picker = .{ .caps = .{
+    .blocks = .initMany(&.{ .@"4x4", .@"8x8" }),
+    .default_block = .@"8x8",
+} };
+
+test "swapAstcTexturePaths: per-block file only (#984)" {
+    try expectSwap("assets/tiles.8x8.astc", &.{"assets/tiles.8x8.astc"}, bgfx_desktop_picker, null);
+}
+
+test "swapAstcTexturePaths: legacy file only (#984)" {
+    try expectSwap("assets/tiles.astc", &.{"assets/tiles.astc"}, bgfx_desktop_picker, null);
+}
+
+test "swapAstcTexturePaths: both present, the per-block file wins (#984)" {
+    try expectSwap("assets/tiles.8x8.astc", &.{ "assets/tiles.astc", "assets/tiles.8x8.astc" }, bgfx_desktop_picker, null);
+}
+
+test "swapAstcTexturePaths: neither present keeps the PNG (#984)" {
+    try expectSwap("assets/tiles.png", &.{}, bgfx_desktop_picker, null);
+    // A file for another block size is not this build's: still the PNG.
+    try expectSwap("assets/tiles.png", &.{"assets/tiles.4x4.astc"}, bgfx_desktop_picker, null);
+}
+
+test "swapAstcTexturePaths: the atlas pin picks the file when the backend supports it (#984)" {
+    const files: []const []const u8 = &.{ "assets/tiles.4x4.astc", "assets/tiles.8x8.astc", "assets/tiles.6x6.astc" };
+    try expectSwap("assets/tiles.4x4.astc", files, bgfx_desktop_picker, .@"4x4");
+    // 6x6 is not uploadable here: the CLI encodes at the default, so look there.
+    try expectSwap("assets/tiles.8x8.astc", files, bgfx_desktop_picker, .@"6x6");
+}
+
+test "swapAstcTexturePaths: --astc-block wins over the pin and the default (#984)" {
+    const files: []const []const u8 = &.{ "assets/tiles.4x4.astc", "assets/tiles.8x8.astc", "assets/tiles.12x12.astc" };
+    const overrides = [_]astc_block.Override{.{ .atlas = "tiles", .block = .@"12x12" }};
+    var picker = bgfx_desktop_picker;
+    picker.overrides = &overrides;
+    try expectSwap("assets/tiles.12x12.astc", files, picker, .@"4x4");
+    // An override for another atlas changes nothing here.
+    const other = [_]astc_block.Override{.{ .atlas = "ui", .block = .@"12x12" }};
+    picker.overrides = &other;
+    try expectSwap("assets/tiles.4x4.astc", files, picker, .@"4x4");
+}
+
+test "swapAstcTexturePaths: a backend without texture_caps looks for the 4x4 file (#984)" {
+    try expectSwap("assets/tiles.4x4.astc", &.{ "assets/tiles.4x4.astc", "assets/tiles.8x8.astc" }, .{}, null);
 }
 
 test "wasm + astc + sibling: both files embedded behind pickCompressedTexture (labelle-bgfx#134)" {
