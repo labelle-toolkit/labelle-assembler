@@ -73,7 +73,7 @@ const usage =
     \\  labelle-assembler --help
     \\  labelle-assembler generate --project-root <path> [options]
     \\  labelle-assembler install [--project-root <path>] [pkg [version]]
-    \\  labelle-assembler clean [--dry-run] [--project-root <path>]
+    \\  labelle-assembler clean [--dry-run] [--force] [--project-root <path>]
     \\  labelle-assembler upgrade --project-root <path> [pkg [version]]
     \\  labelle-assembler init <name> [dir] [options]
     \\  labelle-assembler check --project-root <path>
