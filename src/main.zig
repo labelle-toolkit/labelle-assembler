@@ -99,7 +99,7 @@ const usage =
     \\Generate options:
     \\  --project-root <path>   Path to game project (containing project.labelle)
     \\  --scene <name>          Override the initial prefab from project.labelle
-    \\  --platform <name>       Override target platform (desktop, wasm, ios, android)
+    \\  --platform <name>       Override target platform (desktop, wasm, android)
     \\  --target <name>         Alias for --platform (the CLI's target name)
     \\  --backend <name>        Override graphics backend (sdl, bgfx, wgpu)
     \\  --wasm-threads          Threaded wasm build (Emscripten pthreads, labelle-web#24);
@@ -352,6 +352,7 @@ fn enumFieldList(comptime E: type) []const u8 {
 /// with code 2 on null.
 fn parsePlatform(val: []const u8) ?gen.Platform {
     if (std.meta.stringToEnum(gen.Platform, val)) |p| return p;
+    if (logRemovedTarget(val)) return null;
     std.log.err("labelle-assembler: unknown platform '{s}'\n  expected one of:{s}", .{ val, enumFieldList(gen.Platform) });
     return null;
 }
@@ -384,8 +385,21 @@ test "targetFromCommandLine: --platform or --target (either, or both) counts; ne
 /// return null. Caller is expected to exit with code 2 on null.
 fn targetToPlatform(cfg: gen.ProjectConfig, target: []const u8) ?gen.Platform {
     if (gen.describe.parseTarget(target)) |p| return p;
+    if (logRemovedTarget(target)) return null;
     std.log.err("labelle-assembler: backend '{s}' has no target '{s}'\n  this assembler generates for:{s}", .{ cfg.backendName(), target, gen.describe.target_list });
     return null;
+}
+
+/// Log the "removed" error for a `--platform` / `--target` value that names
+/// a removed target (`ios`, labelle-assembler#951) and return true; false
+/// when `name` names none.
+fn logRemovedTarget(name: []const u8) bool {
+    const r = gen.removed_targets.lookup(name) orelse return false;
+    var buf: [256]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buf);
+    gen.removed_targets.writeReason(&w, r) catch {};
+    std.log.err("labelle-assembler: {s}", .{w.buffered()});
+    return true;
 }
 
 /// Parse a --backend value into the Backend enum, or log an error

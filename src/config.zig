@@ -74,7 +74,10 @@ test "wasmThreadsEnvEnabled: '1'/'true' enable; '0'/'false'/empty/garbage don't"
 /// removed: a project that still names one fails with a "removed" hint
 /// (`removed_backends.zig`), not an enum error.
 pub const Backend = enum { sdl, bgfx, wgpu, null };
-pub const Platform = enum { desktop, ios, android, wasm };
+/// The targets this assembler generates for. `ios` was removed
+/// (labelle-assembler#951): a project or command line that still names it
+/// fails with a "removed" hint (`removed_targets.zig`), not an enum error.
+pub const Platform = enum { desktop, android, wasm };
 
 /// A capability a backend provider may declare it supports (and a project may
 /// require). This is the DECLARATIVE MIRROR of the `@hasDecl`-gated optional
@@ -94,7 +97,7 @@ pub const Platform = enum { desktop, ios, android, wasm };
 ///   - `raw_gui_adapter`     — in-backend imgui adapter (not just the C++ bridge).
 ///   - `headless`            — can run with no window surface.
 ///   - `surface_loss`        — implements `surfaceLost` / `surfaceRestored` (mobile).
-///   - `wasm` / `android` / `ios` — the provider supports building for that platform.
+///   - `wasm` / `android` — the provider supports building for that platform.
 ///   - `audio_ogg`           — the provider decodes OGG/Vorbis audio.
 ///
 /// Shared by the manifest parser (`BackendManifest.capabilities`) and the
@@ -112,7 +115,6 @@ pub const Capability = enum {
     surface_loss,
     wasm,
     android,
-    ios,
     audio_ogg,
 };
 
@@ -157,7 +159,7 @@ pub const AstcBlockSize = enum {
 };
 
 /// Per-target `AssetFormat` selection. ASTC support is mandatory on
-/// Android/iOS GLES/Metal and desktop GLES/Metal/Vulkan, but spotty on the web
+/// Android GLES and desktop GLES/Metal/Vulkan, but spotty on the web
 /// (Safari yes, desktop browsers via extensions) — so the default is `.png`
 /// everywhere and each target opts into `.astc` explicitly.
 ///
@@ -170,7 +172,6 @@ pub const AstcBlockSize = enum {
 pub const AssetCompression = struct {
     desktop: AssetFormat = .png,
     android: AssetFormat = .png,
-    ios: AssetFormat = .png,
     wasm: ?AssetFormat = null,
     /// Alias for `wasm`. Optional so an absent key is distinguishable from
     /// an explicit `.png`: an explicit `.wasm` always wins over it.
@@ -181,7 +182,6 @@ pub const AssetCompression = struct {
         return switch (platform) {
             .desktop => self.desktop,
             .android => self.android,
-            .ios => self.ios,
             .wasm => self.wasm orelse self.web orelse .png,
         };
     }
@@ -329,17 +329,6 @@ pub const PluginDep = struct {
         return self.repo;
     }
 };
-
-// ── iOS Configuration ──────────────────────────────────────────────
-
-/// The project.labelle `.ios` block — DEPRECATED, and empty on purpose
-/// (labelle-cli#471, item I4). The assembler's codegen never read it; its
-/// former keys (`app_name`, `bundle_id`, `team_id`, `minimum_ios`,
-/// `orientation`, `device_family`) configured the CLI's legacy iOS packaging,
-/// which moved to the labelle-ios provider (`providers/ios.json`). A strict
-/// parse that meets one fails with a "move it" hint (`ios_moved_keys.zig`);
-/// `.ios = .{}` still parses so an emptied block is not an error.
-pub const IosConfig = struct {};
 
 // ── Android Configuration ──────────────────────────────────────────
 
@@ -1318,12 +1307,6 @@ pub const ProjectConfig = struct {
     /// Defaults to a single "running" state when omitted.
     states: []const []const u8 = &.{"running"},
 
-    /// DEPRECATED `.ios` block — kept only so an emptied `.ios = .{}` parses;
-    /// every former key moved to `providers/ios.json` (labelle-ios provider,
-    /// labelle-cli#471 I4) and fails with a hint (`ios_moved_keys.zig`).
-    /// Codegen never reads it.
-    ios: ?IosConfig = null,
-
     /// Android configuration — parsed from project.labelle `.android` section.
     android: ?AndroidConfig = null,
 
@@ -1655,12 +1638,11 @@ pub const ProjectConfig = struct {
 
 test "AssetCompression.formatFor maps platforms; default is png everywhere" {
     const def = AssetCompression{};
-    inline for (.{ Platform.desktop, .android, .ios, .wasm }) |p| {
+    inline for (.{ Platform.desktop, .android, .wasm }) |p| {
         try std.testing.expectEqual(AssetFormat.png, def.formatFor(p));
     }
-    const mixed = AssetCompression{ .android = .astc, .ios = .astc, .desktop = .astc, .web = .png };
+    const mixed = AssetCompression{ .android = .astc, .desktop = .astc, .web = .png };
     try std.testing.expectEqual(AssetFormat.astc, mixed.formatFor(.android));
-    try std.testing.expectEqual(AssetFormat.astc, mixed.formatFor(.ios));
     try std.testing.expectEqual(AssetFormat.astc, mixed.formatFor(.desktop));
     try std.testing.expectEqual(AssetFormat.png, mixed.formatFor(.wasm)); // web -> wasm
 }

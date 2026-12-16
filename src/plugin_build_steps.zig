@@ -29,7 +29,7 @@
 //!      and the next `zig build` re-runs the (internally incremental)
 //!      tool; a generate-time exec would go stale until the next generate;
 //!   2. the concrete cross-compilation triple only EXISTS at build time on
-//!      android/ios (the v2 backend `resolve_target` hooks run inside
+//!      android (the v2 backend `resolve_target` hook runs inside
 //!      build.zig), so a `{target}`-parameterised command cannot be
 //!      resolved at generate time;
 //!   3. `labelle generate && zig build` (the acceptance shape) behaves
@@ -134,6 +134,7 @@
 const std = @import("std");
 const zon_owned = @import("zon_owned.zig");
 const config = @import("config.zig");
+const removed_targets = @import("removed_targets.zig");
 const cache = @import("cache.zig");
 
 /// Directory (under the generated build root) that holds every plugin's
@@ -846,6 +847,16 @@ fn validateSteps(plugin_name: []const u8, block_label: []const u8, steps: []cons
             }
         }
         for (step.platforms) |p| {
+            // A removed target (`ios`, #951) keeps a released plugin
+            // loading: the step simply never runs for it.
+            if (removed_targets.lookup(p)) |r| {
+                if (!removed_targets.firstTime(&.{ "build_step", plugin_name, block_label, step.name, p })) continue;
+                var buf: [384]u8 = undefined;
+                var w: std.Io.Writer = .fixed(&buf);
+                removed_targets.writeReason(&w, r) catch {};
+                std.log.warn("labelle: plugin '{s}' {s} step '{s}' names platform \"{s}\", which is ignored: {s}", .{ plugin_name, block_label, step.name, p, w.buffered() });
+                continue;
+            }
             const known = blk: {
                 inline for (@typeInfo(config.Platform).@"enum".field_names) |f_name| {
                     if (std.mem.eql(u8, p, f_name)) break :blk true;
@@ -854,7 +865,7 @@ fn validateSteps(plugin_name: []const u8, block_label: []const u8, steps: []cons
             };
             if (!known) {
                 diag(
-                    "plugin '{s}' {s} step '{s}' names unknown platform \"{s}\" (known: desktop, ios, android, wasm)",
+                    "plugin '{s}' {s} step '{s}' names unknown platform \"{s}\" (known: desktop, android, wasm)",
                     .{ plugin_name, block_label, step.name, p },
                 );
                 return error.PluginBuildUnknownPlatform;
@@ -1138,6 +1149,22 @@ test "loadFromSource: bad step name and unknown platform rejected" {
         \\    .build = .{ .steps = .{ .{ .name = "s", .command = .{ "true" }, .platforms = .{ "amiga" } } } },
         \\}
     ));
+}
+
+test "loadFromSource: a step naming the removed ios platform still loads and never runs there (#951)" {
+    const loaded = (try loadSrc(
+        \\.{
+        \\    .name = "fixture",
+        \\    .manifest_version = 1,
+        \\    .build = .{ .steps = .{ .{ .name = "s", .command = .{ "true" }, .platforms = .{ "ios", "android" } } } },
+        \\}
+    )) orelse return error.TestExpectedBuild;
+    var steps = loaded;
+    defer steps.deinit();
+    const s = steps.steps[0];
+    try testing.expect(stepAllowsPlatform(s, .android));
+    try testing.expect(!stepAllowsPlatform(s, .desktop));
+    try testing.expect(!stepAllowsPlatform(s, .wasm));
 }
 
 test "stepAllowsPlatform: empty allowlist = all; named list gates" {

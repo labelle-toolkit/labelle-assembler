@@ -114,7 +114,7 @@ fn backendPackageDir(allocator: std.mem.Allocator, cfg: ProjectConfig, project_d
 /// field.
 ///
 /// This is deliberately DECOUPLED from codegen: identity + capability negotiation
-/// happen at resolve time on EVERY target (android/wasm/ios included). A provider
+/// happen at resolve time on EVERY target (android/wasm included). A provider
 /// ships one manifest; this reads the platform-independent half of it. (The v2
 /// codegen path reads identity/capabilities off `BackendManifestV2` directly; this
 /// is the fallback for a backend that ships only a legacy `backend.manifest.zon`.)
@@ -150,6 +150,10 @@ pub fn loadProviderManifest(allocator: std.mem.Allocator, cfg: ProjectConfig, pr
     defer allocator.free(raw);
     const raw_z = try allocator.dupeSentinel(u8, raw, 0);
     defer allocator.free(raw_z);
+
+    // A removed target in the legacy manifest (the `.ios` capability, #951):
+    // name it rather than fail as a bare parse error.
+    try @import("../removed_targets.zig").checkBackendManifest(allocator, raw_z, LEGACY_MANIFEST_NAME);
 
     return zon_owned.fromSliceAlloc(ProviderManifest, allocator, raw_z, null, .{
         .ignore_unknown_fields = true,

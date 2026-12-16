@@ -132,7 +132,12 @@ pub fn checkProvider(
 
     // The v2 build-graph manifest, parsed.
     const m = manifest_v2.loadNamedManifest(arena, cfg, game_dir, manifest_v2.V2_MANIFEST_NAME) catch |err| {
-        v.problem = .{ .err = err, .message = try arena.print("labelle-assembler: backend '{s}': {s} at '{s}' could not be read ({s}).", .{ name, manifest_v2.V2_MANIFEST_NAME, pkg_dir, @errorName(err) }) };
+        v.problem = .{ .err = err, .message = if (err == error.BackendManifestDeclaresRemovedTarget)
+            try arena.print("labelle-assembler: backend '{s}': {s} at '{s}' still declares the removed 'ios' target " ++
+                "(labelle-ios is archived; labelle-assembler#951). Remove its ios entries " ++
+                "(`.platforms.ios`, `.frameworks.ios`, `.system_libs.ios`, the `.ios` capability).", .{ name, manifest_v2.V2_MANIFEST_NAME, pkg_dir })
+        else
+            try arena.print("labelle-assembler: backend '{s}': {s} at '{s}' could not be read ({s}).", .{ name, manifest_v2.V2_MANIFEST_NAME, pkg_dir, @errorName(err) }) };
         return v;
     };
     v.manifest_loaded = true;
@@ -169,7 +174,7 @@ pub fn checkProvider(
         v.problem = .{ .err = error.V2PlatformUnsupported, .message = try arena.print("labelle: v2 backend '{s}' declares no `.platforms.{s}` entry — the platform is unsupported by this backend.", .{ name, @tagName(cfg.platform) }) };
         return v;
     };
-    // A non-desktop header imports the backend hook (android/ios
+    // A non-desktop header imports the backend hook (android's
     // `resolve_target`, wasm's emcc `post_wire`): no hook, no build.
     if (manifest_v2_splice.platformNeedsBuildHook(cfg.platform) and m.build_hook == null) {
         v.problem = .{ .err = error.V2PlatformNeedsBuildHook, .message = try manifest_v2_splice.missingBuildHookMessage(arena, name, cfg.platform) };
@@ -316,7 +321,7 @@ fn contractProblem(arena: std.mem.Allocator, cfg: ProjectConfig, in: ContractInp
 ///
 /// Reads the identity/capability slice via `loadProviderManifest`, which is
 /// DECOUPLED from the desktop-only splice gate (`manifestPathEnabled`) — these
-/// checks apply on every target (android/wasm/ios included). A provider that
+/// checks apply on every target (android/wasm included). A provider that
 /// ships no manifest yields a null slice: identity is derived, capabilities are
 /// un-enforced (the back-compat path).
 /// `is_tests_target` scopes the CAPABILITY gate OUT for the tests target

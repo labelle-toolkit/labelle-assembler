@@ -48,6 +48,7 @@
 const std = @import("std");
 const config = @import("config.zig");
 const removed_studio = @import("removed_studio.zig");
+const removed_targets = @import("removed_targets.zig");
 const capabilities = @import("capabilities.zig");
 const backend_registry = @import("backend_registry.zig");
 const manifest_v2 = @import("codegen/manifest_v2.zig");
@@ -112,7 +113,7 @@ pub fn parseTarget(target: []const u8) ?config.Platform {
     return std.meta.stringToEnum(config.Platform, target);
 }
 
-/// " desktop ios android wasm" — the accepted target names, for messages.
+/// " desktop android wasm" — the accepted target names, for messages.
 pub const target_list = blk: {
     var out: []const u8 = "";
     for (@typeInfo(config.Platform).@"enum".field_names) |f_name| out = out ++ " " ++ f_name;
@@ -288,7 +289,12 @@ fn describeTarget(arena: std.mem.Allocator, cfg_in: ProjectConfig, project_dir: 
             }
         }
         desc.supported = false;
-        desc.reason = try arena.print("backend '{s}' has no target '{s}': this assembler generates for{s}", .{ name, target, target_list });
+        // A removed target (`ios`, #951) gets the same reason `generate`
+        // gives, not a bare "has no target".
+        desc.reason = if (removed_targets.lookup(target)) |r|
+            try removed_targets.message(arena, r)
+        else
+            try arena.print("backend '{s}' has no target '{s}': this assembler generates for{s}", .{ name, target, target_list });
         return desc;
     }
 
@@ -555,21 +561,35 @@ test "describe: a third-party .backend_package with no .backend names the target
     try testing.expectEqualStrings(i.target_dir[".labelle/".len..], gen_name);
 }
 
-test "describe: an unsupported pair (wgpu + ios) is supported=false with a reason" {
+test "describe: an unsupported pair (wgpu + android) is supported=false with a reason" {
     var f = try Fixture.init();
     defer f.deinit();
     const cfg = try f.parse(".{ .name = \"g\", .backend = .wgpu }");
-    const d = try describe(f.arena(), cfg, f.dir, "ios");
+    const d = try describe(f.arena(), cfg, f.dir, "android");
     try testing.expect(!d.supported);
     // `capabilities.validate`'s own diagnostic: the message generate prints.
     try testing.expectEqualStrings(
-        "labelle-assembler: backend provider 'labelle.wgpu' does not support capability 'ios' required by this project.\n  Choose a provider that advertises 'ios', or remove the requirement.",
+        "labelle-assembler: backend provider 'labelle.wgpu' does not support capability 'android' required by this project.\n  Choose a provider that advertises 'android', or remove the requirement.\nlabelle-assembler: backend provider 'labelle.wgpu' does not support capability 'surface_loss' required by this project.\n  Choose a provider that advertises 'surface_loss', or remove the requirement.",
         d.reason.?,
     );
     // The same backend is fine on wasm.
     const w = try describe(f.arena(), cfg, f.dir, "wasm");
     try testing.expect(w.supported);
     try testing.expect(w.reason == null);
+}
+
+test "describe: the removed ios target is unsupported with the removal reason (#951)" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    const cfg = try f.parse(".{ .name = \"g\", .backend = .bgfx }");
+    const d = try describe(f.arena(), cfg, f.dir, "ios");
+    try testing.expect(!d.supported);
+    try testing.expectEqualStrings(
+        "labelle-assembler: the 'ios' target was removed from labelle (labelle-ios is archived; labelle-assembler#951). Build for desktop, android or wasm.",
+        d.reason.?,
+    );
+    // The accepted target list no longer offers it.
+    try testing.expect(std.mem.indexOf(u8, target_list, "ios") == null);
 }
 
 test "describe: an unknown target is unsupported and names the backend and the target" {
@@ -608,15 +628,15 @@ test "describe: offline — nothing is fetched or written to the cache" {
 test "describe: JSON shape (golden)" {
     var f = try Fixture.init();
     defer f.deinit();
-    const cfg = try f.parse(".{ .name = \"g\", .backend = .wgpu, .asset_compression = .{ .ios = .astc } }");
-    const d = try describe(f.arena(), cfg, f.dir, "ios");
+    const cfg = try f.parse(".{ .name = \"g\", .backend = .wgpu, .asset_compression = .{ .android = .astc } }");
+    const d = try describe(f.arena(), cfg, f.dir, "android");
     var out: std.Io.Writer.Allocating = .init(f.arena());
     try writeJson(&out.writer, d);
     const golden =
         \\{
         \\  "schema": "labelle.describe/v1",
-        \\  "target": "ios",
-        \\  "target_dir": ".labelle/wgpu_ios",
+        \\  "target": "android",
+        \\  "target_dir": ".labelle/wgpu_android",
         \\  "backend": {
         \\    "name": "wgpu",
         \\    "id": "labelle.wgpu",
@@ -626,7 +646,7 @@ test "describe: JSON shape (golden)" {
         \\  },
         \\  "asset_format": "astc",
         \\  "supported": false,
-        \\  "reason": "labelle-assembler: backend provider 'labelle.wgpu' does not support capability 'ios' required by this project.\n  Choose a provider that advertises 'ios', or remove the requirement.",
+        \\  "reason": "labelle-assembler: backend provider 'labelle.wgpu' does not support capability 'android' required by this project.\n  Choose a provider that advertises 'android', or remove the requirement.\nlabelle-assembler: backend provider 'labelle.wgpu' does not support capability 'surface_loss' required by this project.\n  Choose a provider that advertises 'surface_loss', or remove the requirement.",
         \\  "capabilities_source": "builtin"
         \\}
         \\
@@ -666,11 +686,11 @@ test "describe: human output" {
     var f = try Fixture.init();
     defer f.deinit();
     const cfg = try f.parse(".{ .name = \"g\", .backend = .wgpu }");
-    const d = try describe(f.arena(), cfg, f.dir, "ios");
+    const d = try describe(f.arena(), cfg, f.dir, "android");
     var out: std.Io.Writer.Allocating = .init(f.arena());
     try writeText(&out.writer, d);
     const text = out.written();
-    try testing.expect(std.mem.indexOf(u8, text, "target dir    .labelle/wgpu_ios\n") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "target dir    .labelle/wgpu_android\n") != null);
     try testing.expect(std.mem.indexOf(u8, text, "backend       wgpu (labelle.wgpu)\n") != null);
     try testing.expect(std.mem.indexOf(u8, text, "supported     NO") != null);
     try testing.expect(std.mem.indexOf(u8, text, "reason      labelle-assembler: backend provider 'labelle.wgpu'") != null);

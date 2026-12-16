@@ -4,7 +4,7 @@
 //! declarative `BackendManifestV2` (PR 1) instead of the v1 raw-text fragments.
 //!
 //! Every backend's build.zig is rendered from its v2 manifest (the enum/v1
-//! path was deleted in #461). Each platform cell (desktop, android, ios, wasm)
+//! path was deleted in #461). Each platform cell (desktop, android, wasm)
 //! is generated from the typed manifest data and gated by a reviewed golden.
 //! The former sokol-desktop byte anchor (a verbatim, unrolled sokol residual)
 //! was removed with the sokol backend (labelle-assembler#914).
@@ -22,14 +22,12 @@
 //!                                          packaging, root build-deps).
 //!   - `manifest_v2_splice/desktop.zig`  — desktop generic emitters.
 //!   - `manifest_v2_splice/android.zig`  — android header/deps/backend-dep/link.
-//!   - `manifest_v2_splice/ios.zig`      — ios header/deps/backend-dep/link.
 //!   - `manifest_v2_splice/wasm.zig`     — wasm header/deps/backend-dep/link/footer.
 //!   - `manifest_v2_splice/dispatch.zig` — the backend-dep + link section routers.
 
 const common = @import("manifest_v2_splice/common.zig");
 const desktop = @import("manifest_v2_splice/desktop.zig");
 const android = @import("manifest_v2_splice/android.zig");
-const ios = @import("manifest_v2_splice/ios.zig");
 const wasm = @import("manifest_v2_splice/wasm.zig");
 const dispatch = @import("manifest_v2_splice/dispatch.zig");
 
@@ -55,10 +53,6 @@ pub const renderDesktopTestLinkGenericV2 = desktop.renderDesktopTestLinkGenericV
 pub const renderAndroidHeaderV2 = android.renderAndroidHeaderV2;
 pub const renderAndroidDepsDeclsV2 = android.renderAndroidDepsDeclsV2;
 
-// ── iOS emitters (manifest_v2_splice/ios.zig) ────────────────────────
-pub const renderIosHeaderV2 = ios.renderIosHeaderV2;
-pub const renderIosDepsDeclsV2 = ios.renderIosDepsDeclsV2;
-
 // ── WASM emitters (manifest_v2_splice/wasm.zig) ──────────────────────
 pub const renderWasmHeaderV2 = wasm.renderWasmHeaderV2;
 pub const renderWasmDepsDeclsV2 = wasm.renderWasmDepsDeclsV2;
@@ -70,7 +64,6 @@ test {
     _ = common;
     _ = desktop;
     _ = android;
-    _ = ios;
     _ = wasm;
     _ = dispatch;
 }

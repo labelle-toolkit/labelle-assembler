@@ -1,5 +1,5 @@
 //! WASM manifest-v2 codegen (behavior-preserving split of `manifest_v2_splice.zig`,
-//! PR 7, golden cell). wasm is the emcc residual (design §2 (c)). Unlike ios/android
+//! PR 7, golden cell). wasm is the emcc residual (design §2 (c)). Unlike android
 //! it has NO `resolve_target`: its target is the STATIC `.triple`
 //! "wasm32-emscripten" (design §3), resolved directly in the generated build.zig.
 //! Its `post_wire` supplies residual (c) — the emcc `emLinkStep`, reconstructed
@@ -8,7 +8,7 @@
 //! route packaging through `renderPackageV2(.web)`; post_wire owns it. The manifest
 //! declares `.root_build_deps = emsdk`, which the assembler emits into the generated
 //! build.zig.zon so the hook's `b.dependency("emsdk", .{})` resolves (design §3
-//! `RootBuildDep`, review #459 finding 2). Like android/ios this is a GOLDEN cell
+//! `RootBuildDep`, review #459 finding 2). Like android this is a GOLDEN cell
 //! (§7): the residual moved into the imported hook and the unrolled core-diamond
 //! overrides became the generic `unifyCoreDiamond` loop, so the text legitimately
 //! DIFFERS from the deleted enum wasm path.
@@ -176,7 +176,8 @@ pub fn renderWasmLinkV2(m: BackendManifestV2, cfg: ProjectConfig, w: anytype) !v
 
     // GENERATED (H-post): the emcc residual (design §2 (c)) — delegated to the
     // backend hook's `post_wire`. wasm carries no SDK context (`ios_sdk_path` /
-    // `android_target_sdk` are null); the hook resolves emsdk via
+    // `android_target_sdk` are null; `ios_sdk_path` is reserved in the hook
+    // ABI, no backend implements ios); the hook resolves emsdk via
     // `b.dependency("emsdk", .{})`, declared by the manifest's `.root_build_deps`.
     try w.print(
         \\
@@ -241,7 +242,7 @@ pub const wasm_threads_walk =
 /// (byte-identical to the enum `wasm_footer`/`android_footer` tails),
 /// WITHOUT the enum `wasm_footer`'s install/run block (post_wire owns install/run
 /// on the wasm v2 path). The generic `unifyCoreDiamond` def is appended after this
-/// by `emitCoreDiamondWalk`, exactly as on the android/ios paths.
+/// by `emitCoreDiamondWalk`, exactly as on the android path.
 pub fn renderWasmFooterV2(w: anytype) !void {
     try w.writeAll(wasm_footer_helpers);
 }
@@ -253,7 +254,7 @@ pub fn renderWasmFooterV2(w: anytype) !void {
 // wasm v2 path's `post_wire` owns install/run; the enum `wasm_footer`'s
 // `emcc_step` local cannot escape a void hook). Ends with a trailing blank line
 // so the appended `emitCoreDiamondWalk` sits two blank lines below, matching the
-// android/ios footer→walk spacing. The drift-guard test below locks this to the
+// android footer→walk spacing. The drift-guard test below locks this to the
 // live `android_footer` section (its tail) so an edit to one representation but
 // not the other fails loudly. Deleted with the enum sections in PR 12.
 // ──────────────────────────────────────────────────────────────────────────

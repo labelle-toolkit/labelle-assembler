@@ -42,7 +42,7 @@ test "materials are one shared core module in desktop game and test imports" {
 }
 
 // ── PR #466 Finding 1: promoted scripts must not leave `target` undefined ──
-// The `android_target_alias`/`ios_target_alias` section (`const target =
+// The `android_target_alias` section (`const target =
 // <platform>_target;`) was emitted only under `plugins|ecs|gui`, but
 // `emitPromotedScriptModules` unconditionally emits `.target = target,`. A game
 // with promoted (FlowNodes-bearing) scripts and NO plugins/ECS/GUI therefore
@@ -114,22 +114,6 @@ pub const PR466_FINDING3_STAGE_HOOK = struct {
         const want = try std.Io.Dir.cwd().readFileAlloc(io, "backends/bgfx_v2/backend.hook.zig", std.testing.allocator, .limited(256 * 1024));
         defer std.testing.allocator.free(want);
         try std.testing.expectEqualStrings(want, got);
-    }
-};
-
-// ── #776: `-Dios_sdk_path` goes ONLY to iOS builds ──
-// Off iOS, `ios_sdk_path_plugins` must not reach any plugin dependency (Zig
-// rejects an option a dependency's build.zig does not declare).
-pub const IOS_SDK_PATH_OFF_IOS = struct {
-    test "desktop: ios_sdk_path_plugins is ignored off iOS (#776)" {
-        const out = try h.genBgfxV2BuildZig(std.testing.allocator, .{
-            .name = "anchor-game",
-            .backend = .bgfx,
-            .ecs = .mock,
-            .plugins = &.{.{ .name = "box2d", .repo = "github.com/labelle-toolkit/labelle-box2d", .version = "1.0.0" }},
-        }, .{ .ios_sdk_path_plugins = &.{"box2d"} });
-        defer std.testing.allocator.free(out);
-        try std.testing.expect(std.mem.indexOf(u8, out, "ios_sdk_path") == null);
     }
 };
 
@@ -1854,7 +1838,7 @@ pub const LIBS_CONSTANTS_WIRING = struct {
 
     test "cross-compile targets share the wiring (android)" {
         // The emission sits in the platform-shared region between the module
-        // decls and the artifact branches, so android/ios/wasm get it from the
+        // decls and the artifact branches, so android/wasm get it from the
         // same line of code — pin one cross target to keep it that way.
         const out = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "fp-game",

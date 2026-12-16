@@ -49,7 +49,7 @@ The binary is written to `zig-out/bin/labelle-assembler`.
 |------|-------------|
 | `--project-root <path>` | Path to game project (containing `project.labelle`) |
 | `--scene <name>` | Override the initial prefab |
-| `--platform <name>` | Override target platform (`desktop`, `wasm`, `ios`, `android`) |
+| `--platform <name>` | Override target platform (`desktop`, `wasm`, `android`) |
 | `--target <name>` | Alias for `--platform`, spelled the way the CLI names targets. An unknown name exits 2 with a message naming the resolved backend and the target |
 | `--backend <name>` | Override graphics backend (`sdl`, `bgfx`, `wgpu`, `null`) |
 
@@ -62,11 +62,19 @@ naming bgfx as the replacement. The bgfx default
 needs `.core_version` >= 2.1.0, and `generate` refuses an older core with a
 diagnostic that names the floor.
 
+The `ios` target was removed (labelle-assembler#951; labelle-ios is
+archived). `--platform ios`, `--target ios`, `.platform = .ios` and an
+`.ios` block in `project.labelle` (even an empty `.ios = .{}`) fail with a
+"removed" error that says to build for desktop, android or wasm; delete the
+`.ios` block. `describe --target ios` answers `supported: false` with the
+same reason.
+
 `.asset_compression` is keyed by target name (labelle-cli RFC #471 P1):
-`.desktop`, `.android`, `.ios` and `.wasm` select `.png` (the default) or
+`.desktop`, `.android` and `.wasm` select `.png` (the default) or
 `.astc` for that target. Any other identifier key is accepted and ignored,
 with a warning, so a project written for a newer target set still
-generates. `.web` is the original spelling of `.wasm` and stays accepted
+generates. `.ios` is ignored the same way, and its warning says the target
+was removed. `.web` is the original spelling of `.wasm` and stays accepted
 as a warned alias; `.wasm` wins when both are set. The `.platform` key in
 `project.labelle` is deprecated: the target comes from the command line
 (the `labelle` CLI always passes it). `generate` warns about the key only
@@ -228,27 +236,12 @@ metadata kept), and the floors judge it as its `MAJOR.MINOR.PATCH`
 
 ### Plugin build options supplied by the assembler
 
-Some `-D` options only the assembler knows the value of. Today that's
-`ios_sdk_path`, the iOS SDK root that a plugin compiling C needs for system
-headers. On an iOS generate, the assembler passes it to a plugin's
-`b.dependency(...)` **only when the plugin takes it**. Zig rejects a `-D`
-option that the dependency's `build.zig` doesn't declare, so passing it to
-every plugin broke the others (#776). A plugin takes it when either of these
-is true:
-
-- its `plugin.labelle` declares it. This is the contract; an unknown name
-  fails the manifest load:
-
-  ```zig
-  .build_options = .{ "ios_sdk_path" },
-  ```
-
-- its `build.zig` declares the option: a `b.option(<type>, "ios_sdk_path", ...)`
-  call with that string literal as the second argument. This keeps existing
-  plugins such as labelle-box2d working unchanged. The string anywhere else
-  (a comment, a constant, a message) doesn't count; a plugin that passes the
-  name indirectly, or declares it in an imported file, must use the manifest
-  key.
+A plugin's `plugin.labelle` may list, in `.build_options`, `-D` options that
+only the assembler knows the value of (#776). An unknown name fails the
+manifest load. The assembler supplies none today: the only one,
+`ios_sdk_path`, went with the `ios` target (#951). A manifest that still
+lists it keeps loading, with a warning that the option is ignored; remove it
+from `.build_options`.
 
 ### Plugins that live in a monorepo directory (`.subdir`)
 

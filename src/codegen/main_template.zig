@@ -33,7 +33,6 @@ const context = @import("context.zig");
 const hooks_block = @import("blocks/hooks.zig");
 const resource_loader = @import("blocks/resource_loader.zig");
 const manifest_v2 = @import("manifest_v2.zig");
-const ios_selfinfo = @import("ios_selfinfo.zig");
 
 /// Manifest-driven run-loop splice (pluggable-backends RFC, assembler#378).
 /// When non-null, the run-loop style was resolved from the backend manifest's
@@ -307,8 +306,6 @@ pub fn generateMainZigWithAnimations(
         // set by root.zig. False for every existing call site (tests,
         // preview, locale-less projects), so those emit byte-identical output.
         .i18n = i18n_enabled,
-        // ios-only (#774): skip the assembler's SelfInfo override when a
-        // template already declares a root `debug`.
     };
 
     var data = tpl.TemplateData{
@@ -583,12 +580,7 @@ pub fn generateMainZigWithAnimations(
         defer allocator.free(with_axis);
         return @import("preview/wasm_workaround.zig").finalize(allocator, with_axis);
     }
-    if (cfg.platform != .ios) return with_axis;
-    // iOS (#774): the SelfInfo override's owner is decided on the FINAL
-    // rendered text — `ios_selfinfo.finalize` resolves the slot the hook
-    // imports block wrote (override, nothing, or a clear error).
-    defer allocator.free(with_axis);
-    return ios_selfinfo.finalize(allocator, with_axis);
+    return with_axis;
 }
 
 /// Override the value of the engine template's single source-of-truth

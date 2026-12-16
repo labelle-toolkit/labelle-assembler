@@ -131,15 +131,12 @@ pub const PluginManifest = struct {
     consumes_events: []const []const u8 = &.{},
 
     /// Assembler-provided build options this plugin's `build.zig` declares
-    /// (assembler#776) — e.g. `.build_options = .{ "ios_sdk_path" }`. The
-    /// generated build.zig passes such an option to this plugin's
-    /// `b.dependency(...)` ONLY when it is listed here (or, for back-compat,
-    /// when the plugin's `build.zig` visibly declares it — see
-    /// `plugin_build_options.zig`): Zig rejects an undeclared `-D` option, so
-    /// passing it to every plugin broke any plugin that does not take it.
-    /// Validated at load against `plugin_build_options.provided` (a typo must
-    /// not silently drop the option). Empty/absent = the plugin takes none
-    /// → byte-identical output.
+    /// (assembler#776). Validated at load against
+    /// `plugin_build_options.provided` (a typo must not silently drop the
+    /// option). The assembler supplies none today: the only one,
+    /// `ios_sdk_path`, went with the `ios` target (#951) and is accepted with
+    /// a warning (`plugin_build_options.retired`). Empty/absent = the plugin
+    /// takes none → byte-identical output.
     build_options: []const []const u8 = &.{},
 
     /// Allocator that owns the parsed strings and slice. Stored on
@@ -382,6 +379,12 @@ pub fn loadFromDir(
     // typo (or an option this assembler cannot supply), and ignoring it
     // would silently leave the plugin without the option it asked for.
     for (parsed.build_options) |opt| {
+        // A retired option (`ios_sdk_path`, #951) keeps the manifest
+        // loading: the option is ignored, with a warning.
+        if (plugin_build_options.isRetired(opt)) {
+            plugin_build_options.warnRetired(expected_name, opt);
+            continue;
+        }
         if (!plugin_build_options.isProvided(opt)) {
             std.debug.print(
                 "labelle: plugin '{s}' declares `.build_options` entry \"{s}\"\n" ++

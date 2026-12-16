@@ -8,6 +8,7 @@ const config = @import("config.zig");
 pub const material_pipeline = @import("material_pipeline.zig");
 pub const version_floors = @import("version_floors.zig");
 pub const removed_backends = @import("removed_backends.zig");
+pub const removed_targets = @import("removed_targets.zig");
 pub const removed_studio = @import("removed_studio.zig");
 pub const component_collisions = @import("component_collisions.zig");
 const plugin_event_collisions = @import("plugin_event_collisions.zig");
@@ -100,8 +101,8 @@ test {
     _ = @import("pack_resources.zig");
     _ = @import("plugin_params.zig");
     _ = @import("android_moved_keys.zig");
-    _ = @import("ios_moved_keys.zig");
     _ = @import("removed_backends.zig");
+    _ = @import("removed_targets.zig");
     _ = @import("removed_scripting.zig");
     _ = @import("removed_studio.zig");
     _ = @import("target_keys.zig");
@@ -130,7 +131,6 @@ test {
     _ = @import("codegen/core_diamond.zig");
     _ = @import("codegen/emsdk_preflight.zig");
     _ = @import("codegen/main_template.zig");
-    _ = @import("codegen/ios_selfinfo.zig");
     _ = @import("capabilities.zig");
     _ = @import("root/game_shim.zig");
     _ = @import("root/provider_contracts.zig");
@@ -149,7 +149,6 @@ pub const ResolvedGui = config.ResolvedGui;
 pub const RenderingMode = config.RenderingMode;
 pub const GuiLifecycle = config.GuiLifecycle;
 pub const PluginDep = config.PluginDep;
-pub const IosConfig = config.IosConfig;
 pub const AndroidConfig = config.AndroidConfig;
 pub const LayerSpace = config.LayerSpace;
 pub const LayerDef = config.LayerDef;
@@ -1504,15 +1503,6 @@ pub fn generate(
     // modules (`pack__<prefix>_mod`, #498 PR 2) ride `pack_modules`
     // instead — a third wiring category driven by `pack_scans`, never by
     // `cfg.plugins`.
-    // Plugins that take the assembler-provided `ios_sdk_path` option
-    // (#776): manifest `.build_options` opt-in, or a build.zig that declares
-    // it. Only an iOS generate passes the option at all.
-    const ios_sdk_path_plugins: []const []const u8 = if (cfg_modules.platform == .ios)
-        try plugin_build_options.pluginsTakingOption(allocator, cfg_modules, game_dir, plugin_build_options.ios_sdk_path)
-    else
-        &.{};
-    defer if (cfg_modules.platform == .ios) allocator.free(ios_sdk_path_plugins);
-
     const build_zig = try build_files.generateBuildZig(allocator, cfg_modules, .{
         .materials = material_names,
         .material_toolchain = material_toolchain,
@@ -1523,7 +1513,6 @@ pub fn generate(
         .promoted_scripts = promoted_scripts,
         .pack_modules = pack_modules.items,
         .plugin_hooks = plugin_hooks,
-        .ios_sdk_path_plugins = ios_sdk_path_plugins,
         // Declarative plugin build steps (#586): system-command + artifact
         // link wiring emitted after the game artifact is assembled. Empty
         // when no plugin declares `.build` — byte-identical build.zig.
@@ -2209,7 +2198,7 @@ pub fn generateTestsTarget(
 fn testsTargetConfig(cfg_in: ProjectConfig) ProjectConfig {
     var cfg = cfg_in;
     cfg.backend = .null;
-    // Force the host platform too. For wasm/ios/android projects, leaving
+    // Force the host platform too. For wasm/android projects, leaving
     // cfg.platform as-is would route the tests target through the
     // cross-compile build template (which omits the test step entirely),
     // producing a build.zig that builds cleanly but never runs tests. The

@@ -13,7 +13,7 @@
 //! Today "unify every `labelle-core` onto the app's single `core_mod`" is
 //! enforced by scattered `overrideImport` calls, each with a subtly different key
 //! spelling and target module, each an `if`-guarded landmine (§5 table). The
-//! concrete sites in `build_zig.txt` (repeated per-platform in `.deps`/`.ios_deps`/
+//! concrete sites in `build_zig.txt` (repeated per-platform in `.deps`/
 //! `.android_deps` footers), that this ONE walk generalizes:
 //!
 //!   * `:28`  `gfx_mod`   ← `labelle-core`  (fixed diamond)

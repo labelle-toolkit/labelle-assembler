@@ -827,21 +827,7 @@ pub const BuildZigOptions = struct {
     /// the plugin read `@import("plugin_params")` comptime. Defaults to
     /// empty — params-less projects keep a byte-identical build.zig.
     plugin_params: []const plugin_params.ResolvedPluginParams = &.{},
-    /// Plugins that take the assembler-provided `ios_sdk_path` build option
-    /// (labelle-assembler#776): their manifest lists it in
-    /// `.build_options`, or their build.zig declares it
-    /// (`plugin_build_options.pluginsTakingOption`). On an iOS generate
-    /// ONLY these get `.ios_sdk_path = …` in their `b.dependency` args —
-    /// Zig rejects an undeclared option, so passing it to every plugin
-    /// broke the build for any plugin that does not take it. Ignored off
-    /// iOS. Defaults to empty.
-    ios_sdk_path_plugins: []const []const u8 = &.{},
 };
-
-fn takesIosSdkPath(opts: BuildZigOptions, plugin_name: []const u8) bool {
-    for (opts.ios_sdk_path_plugins) |n| if (std.mem.eql(u8, n, plugin_name)) return true;
-    return false;
-}
 
 /// True when the DESKTOP build takes the manifest-v2 GENERIC declarative path
 /// (loop-form `unifyCoreDiamond` walk + manifest-driven artifact/framework link,
@@ -883,8 +869,8 @@ fn androidNeedsAppImport(m: manifest_v2.BackendManifestV2, cfg: ProjectConfig) b
     return false;
 }
 
-/// Whether an iOS/Android build.zig needs the `const target = <platform>_target;`
-/// alias. The cross-compile headers define only `ios_target`/`android_target`;
+/// Whether an Android build.zig needs the `const target = <platform>_target;`
+/// alias. The cross-compile header defines only `android_target`;
 /// every emitted consumer of the bare `target` name is enumerated HERE so the
 /// alias can never go missing for one of them (PR #466 Finding 1, PR #733
 /// review: a materials-only game passes `target` to `material_build.zig`).
@@ -975,10 +961,6 @@ pub fn generateBuildZig(allocator: std.mem.Allocator, cfg: ProjectConfig, opts: 
         // STATIC wasm32-emscripten target inline (design §3 — a fixed .triple, so NO
         // resolve_target hook).
         try manifest_v2_splice.renderWasmHeaderV2(manifest, cfg.wasm_threads, w);
-    } else if (cfg.platform == .ios) {
-        // manifest-v2 ios: the header imports the backend hook and resolves BOTH the
-        // ios target and the SDK path via `resolve_target` (design §4).
-        try manifest_v2_splice.renderIosHeaderV2(manifest, w);
     } else if (cfg.platform == .android) {
         // manifest-v2 android: the header imports the backend hook and resolves the
         // android target via `resolve_target` (design §4).
@@ -987,22 +969,7 @@ pub fn generateBuildZig(allocator: std.mem.Allocator, cfg: ProjectConfig, opts: 
         try tpl.writeSection(build_zig_tmpl, "header", w);
     }
 
-    if (cfg.platform == .ios) {
-        // `target` (the alias for `ios_target`) is consumed by the deps/plugin
-        // decls AND by `emitPromotedScriptModules` (`.target = target`). Emit the
-        // alias whenever ANY consumer needs it — including promoted scripts on an
-        // otherwise plugin/ECS/GUI-free game (PR #466 Finding 1) and the
-        // game-owned materials module (`materials.emit` passes `target` to
-        // `material_build.zig`; PR #733 review).
-        if (needsTargetAlias(cfg, opts)) {
-            try tpl.writeSection(build_zig_tmpl, "ios_target_alias", w);
-        }
-        // manifest-v2 ios: emit the core/gfx/engine dep decls WITHOUT the unrolled
-        // overrideImport diamond — the generic `unifyCoreDiamond` walk (emitted after
-        // the backend-dep section) replaces it (design §5).
-        try manifest_v2_splice.renderIosDepsDeclsV2(w);
-        try tpl.writeSection(build_zig_tmpl, "game_mod_decl_ios", w);
-    } else if (cfg.platform == .android) {
+    if (cfg.platform == .android) {
         // `target` (the alias for `android_target`) is consumed by the deps/plugin
         // decls AND by `emitPromotedScriptModules` (`.target = target`). Include the
         // promoted-scripts condition so `target` is defined whenever any consumer
@@ -1037,21 +1004,14 @@ pub fn generateBuildZig(allocator: std.mem.Allocator, cfg: ProjectConfig, opts: 
 
     // Plugin dep/module declarations (for all declared plugins)
     for (cfg.plugins) |plugin| {
-        if (cfg.platform == .ios and takesIosSdkPath(opts, plugin.name)) {
-            // Pass the iOS SDK path so a plugin's C dependencies find system
-            // headers — ONLY to a plugin that takes it (#776): Zig rejects an
-            // option the dependency's build.zig does not declare.
-            try w.print("    const plugin_{s}_dep = b.dependency(\"labelle_{s}\", .{{ .target = target, .optimize = optimize, .ios_sdk_path = @as(?[]const u8, sdk_path) }});\n", .{ plugin.name, plugin.name });
-        } else {
-            try w.print("    const plugin_{s}_dep = b.dependency(\"labelle_{s}\", .{{ .target = target, .optimize = optimize }});\n", .{ plugin.name, plugin.name });
-        }
+        try w.print("    const plugin_{s}_dep = b.dependency(\"labelle_{s}\", .{{ .target = target, .optimize = optimize }});\n", .{ plugin.name, plugin.name });
         try w.print("    const plugin_{s}_mod = plugin_{s}_dep.module(\"labelle_{s}\");\n", .{ plugin.name, plugin.name, plugin.name });
     }
 
     // Backend dep — always the standard backend (never a merged GUI+backend
     // package). manifest-v2 codegen (design §3/§5/§7): render the b.dependency
     // literal + modules + artifacts from typed manifest data. Desktop is the
-    // generic-declarative golden; android/ios/wasm are golden cells —
+    // generic-declarative golden; android/wasm are golden cells —
     // the backend-dep emitter also appends the generic core-diamond walk calls.
     try manifest_v2_splice.renderBackendDepSectionV2(allocator, manifest, cfg, w);
 
@@ -1249,7 +1209,7 @@ pub fn generateBuildZig(allocator: std.mem.Allocator, cfg: ProjectConfig, opts: 
 
         // manifest-v2 wasm footer: the build-fn close + helper defs (post_wire owns
         // install/run), then the generic `unifyCoreDiamond` walk (design §5) as a
-        // top-level helper — same footer→walk shape as android/ios.
+        // top-level helper — same footer→walk shape as android.
         try manifest_v2_splice.renderWasmFooterV2(w);
         try w.writeByte('\n');
         try manifest_v2_splice.emitCoreDiamondWalk(w);
@@ -1258,67 +1218,6 @@ pub fn generateBuildZig(allocator: std.mem.Allocator, cfg: ProjectConfig, opts: 
         // top-level fn appended after the footer, same footer→helper shape as the
         // core-diamond walk (labelle-assembler#492).
         try emsdk_preflight.emitHelperFn(w);
-    } else if (cfg.platform == .ios) {
-        // iOS: build executable for simulator, link frameworks manually.
-        // Named after the project like the desktop binary (#362, #774); the
-        // labelle-ios provider wraps whichever single exe `zig-out/bin` holds.
-        const exe_name = try sanitizeExeName(allocator, cfg.name);
-        defer allocator.free(exe_name);
-        try tpl.renderSection(build_zig_tmpl, "ios_exe_start", .{ .exe_name = exe_name }, w);
-
-        for (cfg.plugins) |plugin| {
-            try w.print("                .{{ .name = \"{s}\", .module = plugin_{s}_mod }},\n", .{ plugin.name, plugin.name });
-        }
-
-        if (cfg.ecs != .mock) {
-            try tpl.writeSection(build_zig_tmpl, "ios_exe_ecs_import", w);
-        }
-        if (cfg.hasGui()) {
-            try tpl.writeSection(build_zig_tmpl, "ios_exe_gui_import", w);
-        }
-        try tpl.writeSection(build_zig_tmpl, "ios_exe_game_import", w);
-
-        try tpl.writeSection(build_zig_tmpl, "ios_exe_end", w);
-
-        // Promoted game-script modules → iOS exe root module (#240 Gap 2).
-        try emitPromotedScriptImports(w, "exe", opts.promoted_scripts);
-        try emitConstantsImport(w, "exe", opts.constants);
-        try materials.emitImport(w, opts.materials, "exe");
-        try emitI18nImport(w, "exe", opts.i18n);
-        try emitPackImports(w, "exe", opts.pack_modules);
-
-        // Plugin native build hooks (#518).
-        try emitPluginBuildHooks(w, "exe", opts.plugin_hooks);
-
-        // Declarative plugin build steps (#586).
-        try emitPluginBuildSteps(allocator, w, "exe", opts.plugin_build_steps);
-
-        // manifest-v2 ios: the generic link (linkLibrary + link_libc + linkFramework
-        // from `.frameworks.ios`) plus the `post_wire` hook call for the SDK
-        // include/lib/framework paths residual (design §4).
-        try manifest_v2_splice.renderLinkSectionV2(allocator, manifest, cfg, w);
-
-        // Bridge artifact (raw_backend GUIs)
-        if (cfg.resolved_gui) |gui| {
-            if (gui.rendering == .raw_backend and gui.bridge_dir != null) {
-                try tpl.renderSection(build_zig_tmpl, "gui_bridge", .{ .bridge_artifact_name = gui.bridge_artifact }, w);
-                try tpl.writeSection(build_zig_tmpl, "ios_link_gui_bridge", w);
-            }
-        }
-
-        // manifest-v2 packaging seam (design §3/§6): ios ships `.binary` (a NO-OP),
-        // so this emits nothing — but it keeps every v2 platform path routing
-        // packaging through the shared packager off the typed `PlatformEntry.package`
-        // recipe.
-        try manifest_v2_splice.renderPackageV2(manifest, cfg.platform, w);
-
-        try tpl.writeSection(build_zig_tmpl, "ios_footer", w);
-
-        // manifest-v2 ios emits the generic `unifyCoreDiamond` walk (design §5) as a
-        // top-level helper AFTER the build fn + the footer's `overrideImport` def it
-        // calls.
-        try w.writeByte('\n');
-        try manifest_v2_splice.emitCoreDiamondWalk(w);
     } else if (cfg.platform == .android) {
         // Android: build shared library for NativeActivity, link NDK libs
         try tpl.writeSection(build_zig_tmpl, "android_exe_start", w);
@@ -1453,7 +1352,7 @@ pub fn generateBuildZig(allocator: std.mem.Allocator, cfg: ProjectConfig, opts: 
         // ── Test step (desktop only) ───────────────────────────────
         // Emits the same plugin/ecs/gui import shape as the exe so test
         // files have access to the full game module graph. Cross-compile
-        // targets (wasm/ios/android) skip this — tests run on the host.
+        // targets (wasm/android) skip this — tests run on the host.
         try tpl.writeSection(build_zig_tmpl, "tests_start", w);
         for (cfg.plugins) |plugin| {
             try w.print("                        .{{ .name = \"{s}\", .module = plugin_{s}_mod }},\n", .{ plugin.name, plugin.name });
@@ -1529,7 +1428,7 @@ pub fn generateBuildZig(allocator: std.mem.Allocator, cfg: ProjectConfig, opts: 
 
         // manifest-v2 GENERIC desktop (PR 8) emits the generic `unifyCoreDiamond`
         // walk (design §5) as a top-level helper AFTER the build fn + the footer's
-        // `overrideImport` def it calls — same footer→walk shape as android/ios
+        // `overrideImport` def it calls — same footer→walk shape as android
         // (guarded by `desktopUsesGenericV2`).
         if (desktopUsesGenericV2(v2_manifest, cfg)) {
             try w.writeByte('\n');
@@ -1571,7 +1470,7 @@ test "emitPluginBuildHooks: emits the postWire CALL for a plugin native hook" {
 }
 
 test "emitPluginBuildHooks: threads the given artifact name (wasm/lib/exe)" {
-    // The same seam serves every platform's artifact variable — desktop/ios
+    // The same seam serves every platform's artifact variable — desktop
     // `exe`, wasm `wasm`, android `lib`.
     var aw: std.Io.Writer.Allocating = .init(testing.allocator);
     defer aw.deinit();
@@ -1885,7 +1784,7 @@ test "emitPluginBuildSteps: the crystal shape — {crystal_target} const, artifa
 }
 
 test "generateBuildZig: a materials-only Android game defines `target` before material_build.zig consumes it (#733 review)" {
-    // The cross-compile headers define only `ios_target`/`android_target`; the
+    // The cross-compile header defines only `android_target`; the
     // bare `target` name exists solely via the guarded alias section. A game
     // with NO plugins/ECS/GUI/promoted scripts but a `materials/` directory
     // emits `material_build.zig".create(b, target, ...)` — so the alias must be
