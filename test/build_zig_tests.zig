@@ -4,7 +4,7 @@ const generate = @import("generator");
 const h = @import("helpers.zig");
 
 const engine_template = h.engine_template;
-const raylib_lifecycle = h.raylib_lifecycle;
+const loop_lifecycle = h.loop_lifecycle;
 const null_lifecycle = h.null_lifecycle;
 const empty_names = h.empty_names;
 const ScriptEntry = h.ScriptEntry;
@@ -293,6 +293,65 @@ pub const MANIFEST_V2_WGPU_GOLDEN = struct {
         try std.testing.expect(std.mem.indexOf(u8, out, "test_root.root_module.linkFramework(\"Metal\", .{})") != null);
         try std.testing.expect(std.mem.indexOf(u8, out, "test_root.root_module.linkFramework(\"Foundation\", .{})") != null);
         try std.testing.expect(std.mem.indexOf(u8, out, "test_root.root_module.linkFramework(\"QuartzCore\", .{})") != null);
+    }
+};
+
+// ── manifest-v2 desktop golden: per-OS frameworks AND system libs (#940) ──
+// `backends/wgpu_v2syslibs` is the wgpu desktop manifest plus `.system_libs.desktop`
+// for Linux/Windows. The generic desktop path must emit ONE per-OS switch that
+// holds the macOS `linkFramework` calls and the Linux/Windows `linkSystemLibrary`
+// calls, on the exe and on `test_root`. This replaces the raylib-desktop golden's
+// coverage of that path (raylib goes in #941). The golden differs from
+// `wgpu_v2.build.zig` only by the `.linux`/`.windows` arms.
+pub const MANIFEST_V2_DESKTOP_SYSLIBS_GOLDEN = struct {
+    const golden = @embedFile("goldens/wgpu_v2_desktop_syslibs.build.zig");
+
+    fn gen() ![]const u8 {
+        return h.genWgpuV2SyslibsBuildZig(std.testing.allocator, .{
+            .name = "anchor-game",
+            .backend = .wgpu,
+            .ecs = .mock,
+        }, .{});
+    }
+
+    test "golden: v2 desktop build.zig with per-OS system libs matches the committed golden" {
+        const out = try gen();
+        defer std.testing.allocator.free(out);
+        try std.testing.expectEqualStrings(golden, out);
+    }
+
+    test "golden: v2 desktop build.zig with per-OS system libs is syntactically valid Zig" {
+        const out = try gen();
+        defer std.testing.allocator.free(out);
+        const dup = try std.testing.allocator.dupeSentinel(u8, out, 0);
+        defer std.testing.allocator.free(dup);
+        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .{});
+        defer ast.deinit(std.testing.allocator);
+        try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
+    }
+
+    test "v2 desktop: macOS frameworks + Linux/Windows system libs share one switch, on exe AND test_root" {
+        const out = try gen();
+        defer std.testing.allocator.free(out);
+        inline for (.{ "exe", "test_root" }) |unit| {
+            const sw = "    switch (target.result.os.tag) {\n" ++
+                "        .macos => {\n" ++
+                "            " ++ unit ++ ".root_module.linkFramework(\"Foundation\", .{});\n" ++
+                "            " ++ unit ++ ".root_module.linkFramework(\"QuartzCore\", .{});\n" ++
+                "            " ++ unit ++ ".root_module.linkFramework(\"Metal\", .{});\n" ++
+                "        },\n" ++
+                "        .linux => {\n" ++
+                "            " ++ unit ++ ".root_module.linkSystemLibrary(\"X11\", .{});\n" ++
+                "            " ++ unit ++ ".root_module.linkSystemLibrary(\"dl\", .{});\n" ++
+                "        },\n" ++
+                "        .windows => {\n" ++
+                "            " ++ unit ++ ".root_module.linkSystemLibrary(\"d3dcompiler_47\", .{});\n" ++
+                "            " ++ unit ++ ".root_module.linkSystemLibrary(\"ws2_32\", .{});\n" ++
+                "        },\n" ++
+                "        else => {},\n" ++
+                "    }\n";
+            try std.testing.expect(std.mem.indexOf(u8, out, sw) != null);
+        }
     }
 };
 
@@ -1046,7 +1105,7 @@ pub const PLUGINS = struct {
     test "no plugins excludes pathfinding/physics from build.zig.zon" {
         const zon = try generate.generateBuildZigZon(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = &.{},
         }, null, null, null, .{});
@@ -1079,7 +1138,7 @@ pub const PLUGINS = struct {
     test "plugins enabled includes pathfinding/physics in build.zig.zon" {
         const zon = try generate.generateBuildZigZon(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = &.{
                 .{ .name = "pathfinding", .repo = "github.com/labelle-toolkit/labelle-pathfinding", .version = "0.1.0" },
@@ -1186,7 +1245,7 @@ pub const PLUGINS = struct {
     test "single plugin only includes that plugin" {
         const zon = try generate.generateBuildZigZon(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = &.{
                 .{ .name = "pathfinding", .repo = "github.com/labelle-toolkit/labelle-pathfinding", .version = "0.1.0" },
@@ -1750,6 +1809,43 @@ pub const MANIFEST_V2_BGFX_WASM_GOLDEN = struct {
         try std.testing.expect(std.mem.indexOf(u8, out, "getAndroidNdkSysroot(") == null);
     }
 
+    // The bgfx fixture pinned, as `generateBuildZigZon` is called directly: a
+    // bare cfg would resolve through the enum/provider path and never read
+    // `backends/bgfx_v2/backend.manifest.v2.zon`. These carry over the
+    // raylib-wasm zon checks (raylib goes in #941).
+    const wasm_v2_cfg: generate.ProjectConfig = .{
+        .name = "bgfxgame",
+        .backend = .bgfx,
+        .platform = .wasm,
+        .backend_package = h.bgfx_v2_fixture_package,
+    };
+
+    test "v2 bgfx-wasm build.zig.zon carries the emsdk root build dep (§3 RootBuildDep)" {
+        const zon = try generate.generateBuildZigZon(std.testing.allocator, wasm_v2_cfg, null, null, ".", .{ .backend_manifest_name = "backend.manifest.v2.zon" });
+        defer std.testing.allocator.free(zon);
+        try std.testing.expect(std.mem.indexOf(u8, zon, ".emsdk = .{") != null);
+        try std.testing.expect(std.mem.indexOf(u8, zon, "git+https://github.com/emscripten-core/emsdk#4.0.23") != null);
+    }
+
+    test "v2 bgfx-wasm zon emsdk is byte-identical to the enum-path zon; backend dep keyed by dep_name" {
+        // `.builtin` reuses the enum path's pinned `dep_emsdk` section (design
+        // §3): the only axis under test is the manifest-v2 opt-in.
+        const v2_zon = try generate.generateBuildZigZon(std.testing.allocator, wasm_v2_cfg, null, null, ".", .{ .backend_manifest_name = "backend.manifest.v2.zon" });
+        defer std.testing.allocator.free(v2_zon);
+        const enum_zon = try generate.generateBuildZigZon(std.testing.allocator, wasm_v2_cfg, null, null, ".", .{});
+        defer std.testing.allocator.free(enum_zon);
+
+        const v2_emsdk = v2_zon[std.mem.indexOf(u8, v2_zon, ".emsdk = .{").?..];
+        const enum_emsdk = enum_zon[std.mem.indexOf(u8, enum_zon, ".emsdk = .{").?..];
+        try std.testing.expectEqualStrings(enum_emsdk, v2_emsdk);
+
+        // #472 P1: the v2 zon keys the backend dep by the manifest `dep_name`
+        // (`labelle_bgfx`, matching `b.dependency("labelle_bgfx")` in the v2
+        // build.zig), NOT the fixture package name (`labelle_bgfx_v2`).
+        try std.testing.expect(std.mem.indexOf(u8, v2_zon, ".labelle_bgfx = .{") != null);
+        try std.testing.expect(std.mem.indexOf(u8, v2_zon, "labelle_bgfx_v2") == null);
+    }
+
     test "v2 bgfx-wasm: the build.zig carries NO editor_preview field (#916)" {
         // labelle-studio's editor-preview build was removed: the generated
         // post_wire call never names the field, so it compiles against hooks
@@ -2003,7 +2099,6 @@ pub const WINDOWS_ICON_RESOURCE = struct {
         inline for (.{
             @embedFile("goldens/bgfx_v2_android.build.zig"),
             @embedFile("goldens/bgfx_v2_wasm.build.zig"),
-            @embedFile("goldens/raylib_v2_wasm.build.zig"),
             @embedFile("goldens/wgpu_v2web_wasm.build.zig"),
         }) |golden| {
             try std.testing.expect(std.mem.indexOf(u8, golden, "addWin32ResourceFile") == null);

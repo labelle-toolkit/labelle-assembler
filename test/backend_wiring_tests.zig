@@ -4,7 +4,7 @@ const generate = @import("generator");
 const h = @import("helpers.zig");
 
 const engine_template = h.engine_template;
-const raylib_lifecycle = h.raylib_lifecycle;
+const loop_lifecycle = h.loop_lifecycle;
 const null_lifecycle = h.null_lifecycle;
 const empty_names = h.empty_names;
 const ScriptEntry = h.ScriptEntry;
@@ -65,13 +65,13 @@ pub const IMAGE_BACKEND_WIRING = struct {
         try std.testing.expect(std.mem.indexOf(u8, main_zig, ".unload = ImageBackendAdapter.unload") != null);
     }
 
-    test "buildSetupCode emits setBackend + adapters (raylib)" {
+    test "buildSetupCode emits setBackend + adapters (null)" {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .null,
             .ecs = .mock,
-        }, raylib_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         try expectImageBackendWiring(main_zig);
@@ -92,7 +92,7 @@ pub const IMAGE_BACKEND_WIRING = struct {
     }
 
     // The remaining three backends go through the same `buildSetupCode`
-    // path as raylib (see `use_callback_lifecycle` in
+    // path as null (see `use_callback_lifecycle` in
     // `src/main_zig.zig` — only a manifest-declared `.callback` loop
     // or `.wasm` flip to the callback path). We still assert each variant individually so a
     // future split in the lifecycle selection can't silently drop one.
@@ -102,7 +102,7 @@ pub const IMAGE_BACKEND_WIRING = struct {
             .name = "test-game",
             .backend = .sdl,
             .ecs = .mock,
-        }, raylib_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         try expectImageBackendWiring(main_zig);
@@ -114,7 +114,7 @@ pub const IMAGE_BACKEND_WIRING = struct {
             .name = "test-game",
             .backend = .bgfx,
             .ecs = .mock,
-        }, raylib_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         try expectImageBackendWiring(main_zig);
@@ -126,13 +126,13 @@ pub const IMAGE_BACKEND_WIRING = struct {
             .name = "test-game",
             .backend = .wgpu,
             .ecs = .mock,
-        }, raylib_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         try expectImageBackendWiring(main_zig);
     }
 
-    test "setBackend runs before any registerScene / atlas registration (raylib)" {
+    test "setBackend runs before any registerScene / atlas registration (loop backend)" {
         const jsonc_scenes = &[_][]const u8{"menu"};
         const manifests = [_]SceneManifest{
             .{ .name = "menu", .assets = &[_][]const u8{} },
@@ -140,12 +140,12 @@ pub const IMAGE_BACKEND_WIRING = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
             .resources = &.{
                 .{ .name = "sprites", .json = "assets/sprites.json", .texture = "assets/sprites.png" },
             },
-        }, raylib_lifecycle, empty_entries, empty_names, jsonc_scenes, &manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, jsonc_scenes, &manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         // The rule: `setBackend` populates the hook BEFORE any
@@ -187,13 +187,13 @@ pub const IMAGE_BACKEND_WIRING = struct {
         try std.testing.expect(set_backend_idx < register_scene_idx);
     }
 
-    test "adapters stash the full backend Texture in a slot table (raylib)" {
+    test "adapters stash the full backend Texture in a slot table" {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
-        }, raylib_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         // The side-table is the load-bearing bit — without it we'd
@@ -242,9 +242,9 @@ pub const IMAGE_BACKEND_WIRING = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
-        }, raylib_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         // Assert the field-for-field copy shape — a mismatch here

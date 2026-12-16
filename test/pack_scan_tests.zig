@@ -17,7 +17,7 @@ const generate = @import("generator");
 const h = @import("helpers.zig");
 
 const engine_template = h.engine_template;
-const raylib_lifecycle = h.raylib_lifecycle;
+const loop_lifecycle = h.loop_lifecycle;
 const empty_names = h.empty_names;
 const empty_entries = h.empty_entries;
 const empty_scene_manifests = h.empty_scene_manifests;
@@ -365,7 +365,7 @@ pub const SCAN_PACK = struct {
 const cfg_with_pack: generate.ProjectConfig = .{
     .y_axis = .up,
     .name = "test-game",
-    .backend = .raylib,
+    .backend = .bgfx,
     .ecs = .mock,
     .plugins = &.{.{ .name = "citizens", .repo = "@packs/citizens" }},
 };
@@ -383,7 +383,7 @@ fn genWithPack(tmpl: []const u8, cfg: generate.ProjectConfig, pack: generate.Pac
         std.testing.allocator,
         tmpl,
         cfg,
-        raylib_lifecycle,
+        loop_lifecycle,
         empty_entries,
         empty_names, // prefab_names (game root)
         empty_names, // jsonc_scene_names
@@ -531,7 +531,7 @@ pub const PACK_EMISSION = struct {
         const cfg: generate.ProjectConfig = .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = &.{.{ .name = "my-pack", .repo = "@packs/my-pack" }},
         };
@@ -567,8 +567,8 @@ pub const PACK_EMISSION = struct {
         const main_zig = try generate.generateMainZigFromTemplate(
             std.testing.allocator,
             component_tmpl,
-            .{ .y_axis = .up, .name = "test-game", .backend = .raylib, .ecs = .mock },
-            raylib_lifecycle,
+            .{ .y_axis = .up, .name = "test-game", .backend = .bgfx, .ecs = .mock },
+            loop_lifecycle,
             empty_entries,
             empty_names,
             empty_names,
@@ -684,7 +684,7 @@ pub const LIGHT_PACK_BUILDS_END_TO_END = struct {
         const cfg: generate.ProjectConfig = .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = module_plugins, // light pack already filtered out
         };
@@ -831,8 +831,8 @@ pub const PACK_SCRIPTS = struct {
         const main_zig = try generate.generateMainZigFromTemplate(
             std.testing.allocator,
             engine_template,
-            .{ .y_axis = .up, .name = "test-game", .backend = .raylib, .ecs = .mock },
-            raylib_lifecycle,
+            .{ .y_axis = .up, .name = "test-game", .backend = .bgfx, .ecs = .mock },
+            loop_lifecycle,
             entries,
             empty_names,
             empty_names,
@@ -879,8 +879,8 @@ pub const PACK_SCRIPTS = struct {
         const main_zig = try generate.generateMainZigFromTemplate(
             std.testing.allocator,
             engine_template,
-            .{ .y_axis = .up, .name = "test-game", .backend = .raylib, .ecs = .mock },
-            raylib_lifecycle,
+            .{ .y_axis = .up, .name = "test-game", .backend = .bgfx, .ecs = .mock },
+            loop_lifecycle,
             entries,
             empty_names,
             empty_names,
@@ -1012,8 +1012,8 @@ pub const PACK_SCRIPTS = struct {
         const main_zig = try generate.generateMainZigFromTemplate(
             std.testing.allocator,
             engine_template,
-            .{ .y_axis = .up, .name = "test-game", .backend = .raylib, .ecs = .mock },
-            raylib_lifecycle,
+            .{ .y_axis = .up, .name = "test-game", .backend = .bgfx, .ecs = .mock },
+            loop_lifecycle,
             entries,
             empty_names,
             empty_names,
@@ -1238,8 +1238,8 @@ pub const FLOW_HANDLER_ROUTING = struct {
         return generate.generateMainZigFromTemplate(
             std.testing.allocator,
             hooks_tmpl,
-            .{ .y_axis = .up, .name = "test-game", .backend = .raylib, .ecs = .mock },
-            raylib_lifecycle,
+            .{ .y_axis = .up, .name = "test-game", .backend = .bgfx, .ecs = .mock },
+            loop_lifecycle,
             entries,
             empty_names,
             empty_names,
