@@ -31,12 +31,11 @@ jobs:
     # ubuntu26.04-x64"), so the job failed before building anything.
     # Move up when Playwright supports the newer image.
     runs-on: ubuntu-24.04
-    # Cold emsdk install + shaderc + wasm build dominate: median 16.2 min,
-    # max 24.2 min over the last ten green runs. The org cap is 15 min, but
-    # this job is one of the approved exceptions at 45 min (the same limit
-    # the org's queue sweep uses for it) until #964 splits build from
-    # verification. Drop it back to 15 once the split lands.
-    timeout-minutes: 45
+    # The org cap (#866). A cold run (nothing cached) builds in ~14 min;
+    # with the labelle caches below restored it takes a few minutes, because
+    # the game's Zig compile (bgfx, shaderc, the wasm objects) and the
+    # package fetch are what the build pays for (#964).
+    timeout-minutes: 15
     env:
       # 5.x is the CLI line for the Zig 0.17.1 toolkit. 3.0.0 downloaded
       # Zig 0.16.0 for the local assembler build, which no longer compiles
@@ -78,6 +77,26 @@ jobs:
           path: ~/.labelle/providers
           key: labelle-providers-${{ runner.os }}-${{ hashFiles('examples/condenser/labelle.providers.lock') }}
 
+      # The labelle CLI builds the game with its own Zig cache,
+      # ~/.labelle/zig-local-cache, not the workspace .zig-cache that
+      # setup-zig caches, so without this every run compiled bgfx, shaderc
+      # and the wasm objects from scratch (~8 min) and re-fetched every
+      # package (#964). Keyed on the build's inputs; the restore key falls
+      # back to the newest entry, so a change still reuses everything it
+      # did not touch. Saved right after the build (below), not at job end,
+      # so a cold run that runs long in the verify step still leaves the
+      # next run warm.
+      - name: Restore the labelle build cache
+        id: labelle-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.labelle/zig-local-cache
+            ~/.labelle/packages
+          key: condenser-labelle-${{ runner.os }}-${{ hashFiles('examples/condenser/**', 'src/**', 'build.zig', 'build.zig.zon') }}
+          restore-keys: |
+            condenser-labelle-${{ runner.os }}-
+
       - name: Build the condenser for wasm
         working-directory: examples/condenser
         run: |
@@ -85,6 +104,15 @@ jobs:
           labelle providers fetch
           labelle build --platform=wasm
           test -f .labelle/bgfx_wasm/zig-out/web/index.html
+
+      - name: Save the labelle build cache
+        if: steps.labelle-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.labelle/zig-local-cache
+            ~/.labelle/packages
+          key: ${{ steps.labelle-cache.outputs.cache-primary-key }}
 
       - name: Install Playwright Chromium
         run: |
