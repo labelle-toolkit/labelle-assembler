@@ -32,9 +32,10 @@ pub const PREVIEW_HELPERS =
 /// regular `extern "c"` symbols — `@extern` here resolves them at link
 /// time without any extra dependency.
 ///
-/// Concatenated into `module_vars` for raylib-desktop only. Other
-/// loop backends (sdl/bgfx/wgpu) don't use these and don't ship them
-/// (their readback story is a separate ticket). The constants are GL
+/// Concatenated into `module_vars` for raylib desktop and for any loop
+/// backend whose manifest declares `.preview_readback =
+/// .window_preview_pbo` (bgfx desktop, assembler#943). Other loop
+/// backends (sdl/wgpu/null) don't get them. The constants are GL
 /// 2.1 / 3.3 core values — stable across drivers and platforms.
 pub const PREVIEW_READBACK_HELPERS =
     \\

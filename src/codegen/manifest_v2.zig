@@ -311,7 +311,23 @@ pub const BackendManifestV2 = struct {
         /// existing v2 manifest keeps parsing unchanged.
         lifecycle: ?Lifecycle = null,
 
+        /// Socket-preview frame readback this entry's backend provides
+        /// (assembler#943). Read on a `.loop` entry: `.window_preview_pbo`
+        /// says the backend's `window` module exposes `preview_pbo`
+        /// (`attach(vtable, allocator)` / `frame()` / `deinit()`, the vtable
+        /// fields of labelle-raylib's `PreviewPboVtable`), so codegen wires
+        /// `LABELLE_PREVIEW` frames through it and fills the entry template's
+        /// `{{preview_readback}}` hole. `.none` (the default) keeps the
+        /// control plane only (hello / heartbeat / bye, no pixels).
+        /// Additive + defaulted, so every existing v2 manifest parses unchanged.
+        preview_readback: PreviewReadback = .none,
+
         pub const LoopStyle = enum { callback, loop };
+
+        /// The declarable loop-path preview readback (assembler#943). A
+        /// closed set: each value names a block whose Zig source lives in the
+        /// assembler (`preview/loop.zig`), never in the manifest.
+        pub const PreviewReadback = enum { none, window_preview_pbo };
 
         /// The declarable callback-lifecycle block set (assembler#501, extended
         /// #461). Flags/enums only — each names a fixed block whose BODY lives in

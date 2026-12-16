@@ -36,7 +36,9 @@ pub const PREVIEW_LOOP_SETUP =
     \\
 ;
 
-/// Raylib-desktop-only addendum to `PREVIEW_LOOP_SETUP`. Declares the
+/// Readback addendum to `PREVIEW_LOOP_SETUP`, for raylib desktop and any
+/// loop backend whose manifest declares `.preview_readback =
+/// .window_preview_pbo` (bgfx desktop, assembler#943). Declares the
 /// PBO ring + CPU staging buffer locals that `PREVIEW_READBACK_LOOP`
 /// uses, and registers the deferred GL/SHM teardown. Pasted right
 /// after `PREVIEW_LOOP_SETUP` so both run inside `main()`'s scope and

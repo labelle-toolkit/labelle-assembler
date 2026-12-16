@@ -158,6 +158,9 @@ pub const Codegen = struct {
     // declared third-party callback backend. Same borrowed-by-value discipline
     // as `loop_style_override`. Null keeps the enum-predicate shape.
     lifecycle_override: ?manifest_v2.BackendManifestV2.PlatformEntry.Lifecycle = null,
+    // Manifest-declared loop-path preview readback (assembler#943), read by
+    // `renderLifecycle` through `self`. `.none` keeps the raylib-only gate.
+    preview_readback_override: manifest_v2.BackendManifestV2.PlatformEntry.PreviewReadback = .none,
 
     // ── Mixin types ──────────────────────────────────────────────────
     const AssetWiringMixin = asset_wiring.Mixin(Self);

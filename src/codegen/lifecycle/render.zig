@@ -421,13 +421,13 @@ pub fn Mixin(comptime Self: type) type {
                 const setup_code = try self.buildSetupCode();
                 defer allocator.free(setup_code);
 
-                // Raylib desktop gets the PBO async-readback block + the GL
-                // externs that drive it (labelle-engine#544). The PoC at
-                // imgui-preview-poc/src/game.zig is the reference shape.
-                // Other loop backends (sdl/bgfx/wgpu) keep an empty readback
-                // slot until their per-backend tickets land. raylib WASM
-                // takes the callback branch above, so this only fires for
-                // raylib desktop.
+                // Raylib desktop gets the PBO async-readback block
+                // (labelle-engine#544), and so does any loop backend whose
+                // manifest declares `.preview_readback = .window_preview_pbo`
+                // (bgfx desktop, assembler#943). Other loop backends
+                // (sdl/wgpu/null) keep an empty readback slot. raylib WASM
+                // takes the callback branch above, so the raylib match only
+                // fires for raylib desktop.
                 // Match on the RESOLVED backend NAME, not `!isExternal()`.
                 // Post-#386 flip, `.backend = .raylib` resolves to the external
                 // labelle-raylib package (`isExternal()` is now true even for the
@@ -445,6 +445,14 @@ pub fn Mixin(comptime Self: type) type {
                 // #409 intent: don't emit raylib's PBO readback against a window
                 // module with no `preview_pbo`), same as null/sdl/bgfx/wgpu.
                 const is_raylib_desktop = std.mem.eql(u8, cfg.backendName(), "raylib");
+                // A backend can also DECLARE the readback in its v2 manifest
+                // (`.platforms.<p>.preview_readback = .window_preview_pbo`,
+                // assembler#943): its `window` module exposes the same
+                // `preview_pbo` surface, so it takes the same blocks. bgfx
+                // desktop declares it (labelle-bgfx#288). raylib keeps the
+                // name match until its removal (#941).
+                const emit_readback = is_raylib_desktop or
+                    self.preview_readback_override == .window_preview_pbo;
                 // Preview mouse-input forwarding never runs on a loop backend:
                 // the raylib imgui bridge (`bridges/raylib`, rlImGui) does NOT
                 // export the `imgui_bridge_mouse_*` externs
@@ -456,17 +464,17 @@ pub fn Mixin(comptime Self: type) type {
                 // backends), so it must always take the STUB; the imgui
                 // dispatch lives on the callback site above.
                 const input_dispatch: []const u8 = PREVIEW_INPUT_DISPATCH_STUB;
-                const module_vars_loop = if (is_raylib_desktop)
+                const module_vars_loop = if (emit_readback)
                     try std.mem.concat(allocator, u8, &.{ PREVIEW_HELPERS, PREVIEW_READBACK_HELPERS, input_dispatch })
                 else
                     try std.mem.concat(allocator, u8, &.{ PREVIEW_HELPERS, input_dispatch });
                 defer allocator.free(module_vars_loop);
-                const preview_setup_loop = if (is_raylib_desktop)
+                const preview_setup_loop = if (emit_readback)
                     try std.mem.concat(allocator, u8, &.{ PREVIEW_LOOP_SETUP, PREVIEW_READBACK_SETUP })
                 else
                     PREVIEW_LOOP_SETUP;
-                defer if (is_raylib_desktop) allocator.free(preview_setup_loop);
-                const readback_block = if (is_raylib_desktop) PREVIEW_READBACK_LOOP else "";
+                defer if (emit_readback) allocator.free(preview_setup_loop);
+                const readback_block = if (emit_readback) PREVIEW_READBACK_LOOP else "";
 
                 try tpl.render(lifecycle_tmpl, .{
                     .width = w_str,
