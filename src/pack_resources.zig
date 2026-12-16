@@ -126,8 +126,10 @@ fn repath(a: std.mem.Allocator, pack_name: []const u8, path: []const u8) ![]cons
 /// (`resolveSrcDir`, the same resolution `processPackAssets` copies assets
 /// from), so every pack kind gets the same treatment. `.astc` wins over
 /// `.rgba` when compression is enabled (the same order as the game swaps);
-/// a found sibling rides into the target with the wholesale `assets/` copy,
-/// so the rewritten `@embedFile` path always resolves.
+/// a found sibling rides into the target with the wholesale `assets/` copy
+/// (or, for a texture outside `assets/`, with `processOnePack`'s copy of the
+/// pack's other declared files, #888), so the rewritten `@embedFile` path
+/// always resolves.
 ///
 /// Walks `pack_entries` in the same order `mergePackResources` appended them,
 /// starting at `game_resource_count` — the pack half of `merged.resources`.
@@ -336,9 +338,13 @@ pub fn processOnePack(
     }
 
     // 2. Copy the rest of the pack's shipped `assets/` into the target, then
-    //    write the staged atlases over it.
+    //    write the staged atlases over it. A declared file outside `assets/`
+    //    (an atlas texture, its `.astc`/`.rgba` sibling, or a loose image,
+    //    sound or font) is not in that walk, yet `mergePackResources` repaths
+    //    it to `packs/<pack>/<path>` all the same: copy each one there (#888).
     if (entry.manifest.resources.len > 0) {
         try scanner.copyDirRecursiveSkip(allocator, pack_src_dir, dst_base, "assets", skip.items);
+        try copyOwnFilesOutsideAssets(allocator, entry.manifest.resources, pack_src_dir, dst_base);
     }
     {
         const io = config.globalIo();
@@ -395,6 +401,120 @@ pub fn processOnePack(
         .own = own_frames.items,
         .dep = dep_frames.items,
     });
+}
+
+/// Copy every file a pack declares OUTSIDE its `assets/` dir into the target
+/// at the path `mergePackResources` repaths it to (`<dst_base>/<path>`):
+/// an atlas's texture plus any `.astc`/`.rgba` sibling of a `.png` texture
+/// (`preferCompressedPackTextures` may point the resource at one), and a loose
+/// `.image`, `.sound` or `.font` (#888). Files under `assets/` ride the
+/// wholesale copy and are left alone; the atlas JSON itself is staged by
+/// `processOnePack`. A copy that is already current is not rewritten (#674).
+/// The declared files were checked at the source in step 1; a missing sibling
+/// is simply skipped.
+fn copyOwnFilesOutsideAssets(
+    allocator: std.mem.Allocator,
+    resources: []const ResourceDef,
+    pack_src_dir: []const u8,
+    dst_base: []const u8,
+) !void {
+    for (resources) |res| {
+        switch (res.kind()) {
+            .atlas => {
+                try copyOwnFileOutsideAssets(allocator, pack_src_dir, dst_base, res.texture, .required);
+                if (std.mem.endsWith(u8, res.texture, ".png")) {
+                    const stem = res.texture[0 .. res.texture.len - 4];
+                    for ([_][]const u8{ ".astc", ".rgba" }) |ext| {
+                        const sib = try std.mem.concat(allocator, u8, &.{ stem, ext });
+                        defer allocator.free(sib);
+                        try copyOwnFileOutsideAssets(allocator, pack_src_dir, dst_base, sib, .optional);
+                    }
+                }
+            },
+            .image => try copyOwnFileOutsideAssets(allocator, pack_src_dir, dst_base, res.image, .required),
+            .sound => try copyOwnFileOutsideAssets(allocator, pack_src_dir, dst_base, res.sound, .required),
+            .font => try copyOwnFileOutsideAssets(allocator, pack_src_dir, dst_base, res.font, .required),
+            .invalid => {},
+        }
+    }
+}
+
+/// Copy one pack-relative file to `<dst_base>/<rel>` unless it lives under
+/// `assets/` (the wholesale copy owns those), escapes the pack, or is empty.
+/// `.optional`:
+/// a missing source is not an error (an absent compressed sibling).
+fn copyOwnFileOutsideAssets(
+    allocator: std.mem.Allocator,
+    pack_src_dir: []const u8,
+    dst_base: []const u8,
+    rel: []const u8,
+    presence: enum { required, optional },
+) !void {
+    if (rel.len == 0) return;
+    if (!staysInsidePack(rel)) return;
+    const norm = try std.fs.path.resolvePosix(allocator, &.{rel});
+    defer allocator.free(norm);
+    if (std.mem.startsWith(u8, norm, "assets/")) return;
+
+    const io = config.globalIo();
+    const cwd = std.Io.Dir.cwd();
+    const src = try std.fs.path.join(allocator, &.{ pack_src_dir, rel });
+    defer allocator.free(src);
+    const dst = try std.fs.path.join(allocator, &.{ dst_base, rel });
+    defer allocator.free(dst);
+
+    const src_parent = std.fs.path.dirname(src) orelse ".";
+    var src_dir = cwd.openDir(io, src_parent, .{}) catch |err| switch (err) {
+        error.FileNotFound => if (presence == .optional) return else return err,
+        else => return err,
+    };
+    defer src_dir.close(io);
+    const name = std.fs.path.basename(src);
+    if (presence == .optional) {
+        const st = src_dir.statFile(io, name, .{}) catch |err| switch (err) {
+            error.FileNotFound => return,
+            else => return err,
+        };
+        if (st.kind != .file) return;
+    }
+
+    const dst_parent = std.fs.path.dirname(dst) orelse ".";
+    try cwd.createDirPath(io, dst_parent);
+    var dst_dir = try cwd.openDir(io, dst_parent, .{});
+    defer dst_dir.close(io);
+    if (write_if_changed.sameFiles(io, src_dir, name, dst_dir, name)) return;
+    try src_dir.copyFile(name, dst_dir, name, io, .{});
+}
+
+/// Whether `rel` is a relative path that stays below the pack dir, so
+/// `<dst_base>/<rel>` cannot land outside `<dst_base>`: no `..` segment,
+/// not absolute, and no drive or stream colon. `\` counts as a separator on
+/// every host: on Windows the native copy treats it as one, so `..\x.png`
+/// must be caught there, and refusing it on POSIX too keeps one rule for
+/// every host (#888 review). Such a path is left uncopied; refusing it at
+/// generate time is #974.
+fn staysInsidePack(rel: []const u8) bool {
+    if (std.fs.path.isAbsolutePosix(rel) or std.fs.path.isAbsoluteWindows(rel)) return false;
+    if (std.mem.indexOfScalar(u8, rel, ':') != null) return false;
+    var it = std.mem.tokenizeAny(u8, rel, "/\\");
+    while (it.next()) |seg| {
+        if (std.mem.eql(u8, seg, "..")) return false;
+    }
+    return true;
+}
+
+test "staysInsidePack: refuses .. in either separator, absolute and drive paths (#888)" {
+    const inside = [_][]const u8{ "extra/fb.png", "extra\\fb.png", "./ui/cursor.png", "a/./b.png", "x..y.png" };
+    for (inside) |p| try testing.expect(staysInsidePack(p));
+    const outside = [_][]const u8{
+        "../shared.png", "..\\shared.png", "extra/../../x.png",        "extra\\..\\..\\x.png",
+        "..",            "/etc/passwd",    "\\\\server\\share\\x.png", "C:\\x.png",
+        "C:x.png",       "\\x.png",
+    };
+    for (outside) |p| testing.expect(!staysInsidePack(p)) catch |err| {
+        std.debug.print("accepted as inside the pack: {s}\n", .{p});
+        return err;
+    };
 }
 
 /// An own atlas JSON built in its final form from the pack source (#800).
@@ -1612,6 +1732,11 @@ test "pack .resources: an atlas outside assets/ is applied by the scan, once —
         try testing.expectEqualStrings(
             \\{ "frames": { "terrain/terrain/a.png": { "frame": {} } }, "meta": { "image": "fb.png" } }
         , fb);
+        // Its texture is outside `assets/` too, and the merged resource points
+        // at `packs/terrain/extra/fb.png`: it must be in the target (#888).
+        const fb_png = try tmp.dir.readFileAlloc(tio, "target/packs/terrain/extra/fb.png", allocator, .limited(1 << 20));
+        defer allocator.free(fb_png);
+        try testing.expectEqualStrings("PNGDATA", fb_png);
         const bare = try tmp.dir.readFileAlloc(tio, "target/packs/terrain/prefabs/bare.jsonc", allocator, .limited(1 << 20));
         defer allocator.free(bare);
         try testing.expectEqualStrings(
@@ -2128,4 +2253,117 @@ fn expectAstGenOk(allocator: std.mem.Allocator, src: []const u8) !void {
     var zir = try std.zig.AstGen.generate(allocator, ast);
     defer zir.deinit(allocator);
     if (zir.hasCompileErrors()) return error.AstGenCompileError;
+}
+
+test "pack .resources: every declared file outside assets/ is copied to its repathed target path (#888)" {
+    const allocator = testing.allocator;
+    const tio = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    try writeTestFile(tmp.dir, "src/terrain/extra/fb.json",
+        \\{ "frames": { "a.png": { "frame": {} } }, "meta": { "image": "fb.png" } }
+    );
+    try writeTestFile(tmp.dir, "src/terrain/extra/fb.png", "PNG");
+    try writeTestFile(tmp.dir, "src/terrain/extra/fb.astc", "ASTC");
+    try writeTestFile(tmp.dir, "src/terrain/ui/cursor.png", "CURSOR");
+    try writeTestFile(tmp.dir, "src/terrain/sfx/step.wav", "WAV");
+    try writeTestFile(tmp.dir, "src/terrain/fonts/body.ttf", "TTF");
+    try writeTestFile(tmp.dir, "src/terrain/assets/in.png", "IN");
+    try tmp.dir.createDirPath(tio, "target");
+
+    const src_path = try tmp.dir.realPathFileAlloc(tio, "src/terrain", allocator);
+    defer allocator.free(src_path);
+    const target_path = try tmp.dir.realPathFileAlloc(tio, "target", allocator);
+    defer allocator.free(target_path);
+
+    const resources = [_]ResourceDef{
+        .{ .name = "fb", .json = "extra/fb.json", .texture = "extra/fb.png" },
+        .{ .name = "cursor", .image = "ui/cursor.png" },
+        .{ .name = "step", .sound = "sfx/step.wav" },
+        .{ .name = "body", .font = "fonts/body.ttf" },
+        .{ .name = "in", .image = "assets/in.png" },
+    };
+    const manifest = plugin_manifest.PackManifest{
+        .name = "terrain",
+        .manifest_version = 1,
+        .convention_dirs = .copy_and_scan,
+        .resources = &resources,
+        .allocator = allocator,
+    };
+    const entry = PackEntry{ .plugin = .{ .name = "terrain" }, .manifest = manifest };
+
+    var merged = try mergePackResources(allocator, &.{}, &.{entry});
+    defer merged.deinit();
+
+    try processOnePack(allocator, entry, merged.resources, src_path, target_path);
+
+    // Every merged (repathed) path resolves to a file in the target.
+    const copied = [_][]const u8{
+        "target/packs/terrain/extra/fb.png",
+        "target/packs/terrain/ui/cursor.png",
+        "target/packs/terrain/sfx/step.wav",
+        "target/packs/terrain/fonts/body.ttf",
+        "target/packs/terrain/assets/in.png",
+    };
+    for (merged.resources) |res| {
+        for ([_][]const u8{ res.texture, res.image, res.sound, res.font }) |p| {
+            if (p.len == 0) continue;
+            const rel = try std.fs.path.join(allocator, &.{ "target", p });
+            defer allocator.free(rel);
+            _ = try tmp.dir.statFile(tio, rel, .{});
+        }
+    }
+    // The compressed sibling `preferCompressedPackTextures` may pick rides
+    // along with its texture.
+    const astc = try tmp.dir.readFileAlloc(tio, "target/packs/terrain/extra/fb.astc", allocator, .limited(1 << 20));
+    defer allocator.free(astc);
+    try testing.expectEqualStrings("ASTC", astc);
+    // No `.rgba` sibling at the source: none is invented.
+    try testing.expectError(error.FileNotFound, tmp.dir.statFile(tio, "target/packs/terrain/extra/fb.rgba", .{}));
+
+    // An unchanged copy is not rewritten on the next generate (#674). Same
+    // pinning as the #800 test; `Dir.setTimestamps` panics on Windows in Zig
+    // 0.17.1, so this half is POSIX-only.
+    if (@import("builtin").target.os.tag == .windows) return error.SkipZigTest;
+    const pinned: std.Io.Timestamp = .{ .nanoseconds = 1_600_000_000 * std.time.ns_per_s };
+    for (copied) |rel| try tmp.dir.setTimestamps(tio, rel, .{ .modify_timestamp = .{ .new = pinned } });
+    try processOnePack(allocator, entry, merged.resources, src_path, target_path);
+    for (copied) |rel| {
+        const st = try tmp.dir.statFile(tio, rel, .{});
+        testing.expectEqual(pinned.nanoseconds, st.mtime.nanoseconds) catch |err| {
+            std.debug.print("rewritten on an unchanged generate: {s}\n", .{rel});
+            return err;
+        };
+    }
+}
+
+test "pack .resources: a declared path that climbs out of the pack is never copied outside its target dir (#888)" {
+    const allocator = testing.allocator;
+    const tio = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    try writeTestFile(tmp.dir, "src/shared.png", "SHARED");
+    try writeTestFile(tmp.dir, "src/terrain/keep.txt", "");
+    try tmp.dir.createDirPath(tio, "target/packs");
+
+    const src_path = try tmp.dir.realPathFileAlloc(tio, "src/terrain", allocator);
+    defer allocator.free(src_path);
+    const target_path = try tmp.dir.realPathFileAlloc(tio, "target", allocator);
+    defer allocator.free(target_path);
+    const dst_base = try std.fs.path.join(allocator, &.{ target_path, "packs", "terrain" });
+    defer allocator.free(dst_base);
+
+    const abs_shared = try tmp.dir.realPathFileAlloc(tio, "src/shared.png", allocator);
+    defer allocator.free(abs_shared);
+    try copyOwnFilesOutsideAssets(allocator, &.{
+        .{ .name = "s", .image = "../shared.png" },
+        // Windows separators: the native copy would follow `..\` there.
+        .{ .name = "w", .image = "..\\shared.png" },
+        .{ .name = "a", .image = abs_shared },
+    }, src_path, dst_base);
+    try testing.expectError(error.FileNotFound, tmp.dir.statFile(tio, "target/packs/shared.png", .{}));
+    // Nothing was written below the pack's own target dir either.
+    try testing.expectError(error.FileNotFound, tmp.dir.statFile(tio, "target/packs/terrain", .{}));
 }
