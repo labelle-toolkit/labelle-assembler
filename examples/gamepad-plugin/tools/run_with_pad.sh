@@ -50,8 +50,12 @@ expect 1 1 "\[gamepad\] pressed id=0 button=right_face_down"
 expect 1 1 "\[gamepad\] disconnected id=0"
 expect 1 1 "\[gamepad\] done frames="
 if [ "$CHECK_ENGINE" = "--engine" ]; then
-  expect 1 1 "\[engine\] connected id=0"
-  expect 1 1 "\[engine\] pressed id=0 button=right_face_down"
+  # The engine numbers pads its own way: bgfx's GLFW path can list the
+  # same uinput pad under another id (it reported id=1 next to an extra
+  # id=0 entry on ubuntu-latest). What matters is that it saw a pad and
+  # exactly one press of the button while the plugin held the device.
+  expect 1 4 "\[engine\] connected id="
+  expect 1 1 "\[engine\] pressed id=[0-9]* button=right_face_down"
 fi
 
 [ "$fail" -eq 0 ] && echo "== gamepad-plugin run: ALL PASS =="

@@ -358,6 +358,41 @@ jobs:
           cd labelle-assembler/backends/sdl_gamepad/sim
           zig build run
 
+      # The labelle-gamepad plugin in a generated game, at runtime
+      # (labelle-assembler#953, gamepad Epic labelle-gamepad#1 Phase C).
+      # The example declares the plugin instead of the old `.gamepad = ...`
+      # key and runs on the null backend. tools/run_with_pad.sh starts it
+      # next to one uinput virtual pad and asserts, from the game's log, that
+      # the plugin saw the pad connect, the bottom face button press and the
+      # pad go away. Runs as root, like labelle-gamepad's own uinput job:
+      # uinput and /dev/input/event* need it. The coexistence check with a
+      # backend's own gamepad path is the `gamepad-plugin-bgfx` job.
+      - name: Generate + build + run the gamepad-plugin example with a uinput pad (#953)
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y --no-install-recommends python3-evdev
+          cd labelle-assembler/examples/gamepad-plugin
+          ASM=$GITHUB_WORKSPACE/labelle-assembler/zig-out/bin/labelle-assembler
+          # `install` fetches the pinned plugin; `generate` reads its
+          # plugin.labelle (params schema) from the cache.
+          $ASM install --project-root .
+          $ASM generate --project-root .
+
+          cd .labelle/null_desktop
+          # Same fingerprint fixup as the other null examples above.
+          set +e
+          ERR=$(zig build 2>&1)
+          set -e
+          BAD=$(printf '%s\n' "$ERR" | grep -oE 'invalid fingerprint: 0x[0-9a-f]+' | head -1 | awk '{print $3}')
+          GOOD=$(printf '%s\n' "$ERR" | grep -oE 'use this value: 0x[0-9a-f]+' | head -1 | awk '{print $4}')
+          if [ -n "$BAD" ] && [ -n "$GOOD" ]; then
+            echo "labelle-cli-equivalent fixFingerprint: ${BAD} -> ${GOOD}"
+            sed -i "s/${BAD}/${GOOD}/" build.zig.zon
+          fi
+          zig build
+
+          sudo ../../tools/run_with_pad.sh "$PWD/zig-out/bin/gamepad_plugin_demo"
+
       # Null-backend headless example (labelle-assembler#129). Smoke-tests
       # the .null path end-to-end: generate → build → RUN. The example has
       # no plugins / GUI / assets — just a single per-frame script logging
@@ -730,41 +765,6 @@ jobs:
           fi
           echo "PASS: plugin-controllers lifecycle order matches canonical sequence"
           echo "  ($(wc -l < actual.txt | tr -d ' ') lifecycle events in order)"
-
-      # The labelle-gamepad plugin in a generated game, at runtime
-      # (labelle-assembler#953, gamepad Epic labelle-gamepad#1 Phase C).
-      # The example declares the plugin instead of the old `.gamepad = ...`
-      # key and runs on the null backend. tools/run_with_pad.sh starts it
-      # next to one uinput virtual pad and asserts, from the game's log, that
-      # the plugin saw the pad connect, the bottom face button press and the
-      # pad go away. Runs as root, like labelle-gamepad's own uinput job:
-      # uinput and /dev/input/event* need it. The coexistence check with a
-      # backend's own gamepad path is the `gamepad-plugin-bgfx` job.
-      - name: Generate + build + run the gamepad-plugin example with a uinput pad (#953)
-        run: |
-          set -euo pipefail
-          sudo apt-get install -y --no-install-recommends python3-evdev
-          cd labelle-assembler/examples/gamepad-plugin
-          ASM=$GITHUB_WORKSPACE/labelle-assembler/zig-out/bin/labelle-assembler
-          # `install` fetches the pinned plugin; `generate` reads its
-          # plugin.labelle (params schema) from the cache.
-          $ASM install --project-root .
-          $ASM generate --project-root .
-
-          cd .labelle/null_desktop
-          # Same fingerprint fixup as the other null examples above.
-          set +e
-          ERR=$(zig build 2>&1)
-          set -e
-          BAD=$(printf '%s\n' "$ERR" | grep -oE 'invalid fingerprint: 0x[0-9a-f]+' | head -1 | awk '{print $3}')
-          GOOD=$(printf '%s\n' "$ERR" | grep -oE 'use this value: 0x[0-9a-f]+' | head -1 | awk '{print $4}')
-          if [ -n "$BAD" ] && [ -n "$GOOD" ]; then
-            echo "labelle-cli-equivalent fixFingerprint: ${BAD} -> ${GOOD}"
-            sed -i "s/${BAD}/${GOOD}/" build.zig.zon
-          fi
-          zig build
-
-          sudo ../../tools/run_with_pad.sh "$PWD/zig-out/bin/gamepad_plugin_demo"
 
       # Asset-Plugins Phase 2 reference (labelle-engine#728). The
       # fantasy-dungeon plugin bundles two packs (`tiles`, `props`) + a
