@@ -10,6 +10,11 @@ approval.
 
 Tracking issue: https://github.com/labelle-toolkit/labelle-assembler/issues/454
 
+> **Note:** the sokol (labelle-assembler#914) and raylib
+> (labelle-assembler#941) backends have since been removed from labelle.
+> Their rows and references below are the historical evidence this RFC was
+> written against; neither is a supported backend.
+
 ## Scope and source evidence
 
 This RFC starts from the current Ready item. Historical statements below are evidence to verify against the pinned source snapshots, not established facts about current main. Items 1 and 2 are recorded as completed by PR #455; do not reopen them without new evidence. The remaining substantive scope is generated adapter slot cleanup on surface loss, potentially requiring an engine hook. Fixture slimming is optional and its inclusion remains a product decision.

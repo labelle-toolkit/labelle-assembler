@@ -101,13 +101,22 @@ pub fn writeHint(w: *std.Io.Writer, r: Removed) std.Io.Writer.Error!void {
 /// `.backend` names a removed backend.
 pub fn check(gpa: std.mem.Allocator, source: [:0]const u8) !void {
     const r = (try findRemovedBackend(gpa, source)) orelse return;
-    var buf: [256]u8 = undefined;
-    var w: std.Io.Writer = .fixed(&buf);
-    writeHint(&w, r) catch {};
+    const hint = try hintAlloc(gpa, r);
+    defer gpa.free(hint);
     // `warn`, not `err`: like the typed parse's diagnostic, this is the
     // DETAIL of a failure the command layer reports as an error.
-    std.log.warn("project.labelle: {s}", .{w.buffered()});
+    std.log.warn("project.labelle: {s}", .{hint});
     return error.BackendRemoved;
+}
+
+/// The full hint for `r`, allocated: no fixed buffer, so a longer hint (a
+/// longer replacement or issue reference) is never cut off (#950). Caller
+/// owns the result.
+fn hintAlloc(gpa: std.mem.Allocator, r: Removed) error{OutOfMemory}![]u8 {
+    var aw: std.Io.Writer.Allocating = .init(gpa);
+    errdefer aw.deinit();
+    writeHint(&aw.writer, r) catch return error.OutOfMemory;
+    return aw.toOwnedSlice();
 }
 
 // ============================================================================
@@ -227,4 +236,18 @@ test "removed backends: the parse every project.labelle site uses fails with Bac
         error.BackendRemoved,
         plugin_params.parseProjectConfig(testing.allocator, ".{ .name = \"g\", .backend = .raylib }"),
     );
+}
+
+test "removed backends: a hint longer than any fixed buffer is written in full (#950)" {
+    const long_issue = comptime blk: {
+        var digits: [400]u8 = undefined;
+        @memset(&digits, '9');
+        const frozen = digits;
+        break :blk "labelle-assembler#" ++ frozen;
+    };
+    const hint = try hintAlloc(testing.allocator, .{ .name = "raylib", .replacement = "bgfx", .issue = long_issue });
+    defer testing.allocator.free(hint);
+    try testing.expect(hint.len > 400);
+    try testing.expect(std.mem.indexOf(u8, hint, long_issue) != null);
+    try testing.expect(std.mem.endsWith(u8, hint, "`.backend = .bgfx`"));
 }
