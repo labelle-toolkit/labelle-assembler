@@ -377,8 +377,8 @@ pub fn Mixin(comptime Self: type) type {
                 // hook — only the bgfx_shell android shape emits them. The bgfx
                 // shell chains `onWindowFocusChanged` (a UI-thread framework
                 // callback) and invokes labelle-android's UI-thread system-bar
-                // hide (`immersive.zig`); the hook-based `enable` can't work
-                // under native_app_glue. See backends/bgfx/src/android_app.zig.
+                // hide (`immersive.zig`, `applyUiThread`). See
+                // backends/bgfx/src/android_app.zig.
                 const android_backend_register: []const u8 = if (shape.android == .bgfx_shell) BGFX_ANDROID_BACKEND_REGISTER else "";
                 const immersive_register: []const u8 = if (shape.android == .bgfx_shell)
                     immersive.snippet(cfg, .bgfx_callback)

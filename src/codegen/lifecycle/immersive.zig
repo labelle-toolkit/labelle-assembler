@@ -14,7 +14,7 @@
 //! the generated code:
 //!
 //!   - `android` plugin with `immersive` (labelle-android >= 0.3.0): the
-//!     plugin's `immersive.enable` / `immersive.applyUiThread`.
+//!     plugin's `immersive.applyUiThread`.
 //!   - otherwise (no plugin, or an older labelle-android): the engine's
 //!     legacy `engine.android` entry points while the engine still has
 //!     them, else a `@compileError` naming the fix.
@@ -63,8 +63,7 @@ const bgfx_comment =
     \\    // register the UI-thread system-bar hide with the bgfx shell. The
     \\    // shell chains onWindowFocusChanged (a UI-thread framework callback)
     \\    // and invokes this on launch + every focus regain, so the bars hide at
-    \\    // launch and re-hide after a swipe / returning from the shade. The
-    \\    // hook-based `enable` can't work under native_app_glue. See
+    \\    // launch and re-hide after a swipe / returning from the shade. See
     \\    // labelle-android src/immersive.zig (applyUiThread) and
     \\    // backends/bgfx/src/android_app.zig (setImmersiveCallback / focusHook).
     \\

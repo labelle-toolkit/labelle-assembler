@@ -239,6 +239,11 @@ pub const MAIN_ZIG = struct {
         // bgfx must NOT call the engine immersive hook. (The emitted comment
         // mentions enableImmersiveMode by name, so match the CALL form.)
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "engine.android.enableImmersiveMode(") == null);
+
+        // labelle-android removed the hook-based `immersive.enable`
+        // (assembler#933): the emitted comment names only `applyUiThread`.
+        try std.testing.expect(std.mem.indexOf(u8, main_zig, "applyUiThread") != null);
+        try std.testing.expect(std.mem.indexOf(u8, main_zig, "hook-based `enable`") == null);
     }
 
     test "bgfx android does NOT register the immersive callback when immersive is off" {
