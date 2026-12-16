@@ -85,13 +85,13 @@ jobs:
     runs-on: ${{ matrix.os }}
     # Bound the per-platform release build so a wedged runner can't stall
     # a release for hours. Cross-compiling the assembler binary is a few
-    # minutes; 20 covers any platform without risking a hang.
+    # minutes; 15 covers any platform without risking a hang.
     timeout-minutes: 15
 
-    # build.zig.zon has a `.path = "../labelle-gui/flow-codegen"` dep, so the
-    # gui sibling has to live next to the assembler checkout. actions/checkout
-    # forbids `path:` values that escape the workspace, so both checkouts go
-    # into named subdirs and the build runs from inside the assembler one.
+    # The checkout lives in a named subdir and the build runs from inside it
+    # (the upload step's path below relies on that). flow_codegen is a
+    # URL-pinned dependency in build.zig.zon, so no labelle-gui sibling is
+    # needed (#968).
     defaults:
       run:
         working-directory: labelle-assembler
@@ -104,14 +104,6 @@ jobs:
           # not the tag we want to release; pin it to the input tag so the
           # build matches the release artifact name.
           ref: ${{ github.event.inputs.tag || github.ref }}
-
-      - name: Checkout labelle-gui (flow_codegen)
-        uses: actions/checkout@v4
-        with:
-          repository: labelle-toolkit/labelle-gui
-          # Track gui's main; the 0.16-migrated flow-codegen lives there.
-          ref: main
-          path: labelle-gui
 
       - uses: mlugg/setup-zig@v2
         with:
