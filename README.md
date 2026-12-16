@@ -51,12 +51,13 @@ The binary is written to `zig-out/bin/labelle-assembler`.
 | `--scene <name>` | Override the initial prefab |
 | `--platform <name>` | Override target platform (`desktop`, `wasm`, `ios`, `android`) |
 | `--target <name>` | Alias for `--platform`, spelled the way the CLI names targets. An unknown name exits 2 with a message naming the resolved backend and the target |
-| `--backend <name>` | Override graphics backend (`raylib`, `sdl`, `bgfx`, `wgpu`, `null`) |
+| `--backend <name>` | Override graphics backend (`sdl`, `bgfx`, `wgpu`, `null`) |
 
 A `project.labelle` with no `.backend` (and no `.backend_package`) builds
 with **bgfx** on desktop, the same default `labelle-assembler init`
-scaffolds. Before v0.117.0 the implicit default was raylib; a project that
-relied on it must now declare `.backend = .raylib`. The bgfx default
+scaffolds. Before v0.117.0 the implicit default was raylib, which labelle
+no longer supports; a project that relied on it must move to bgfx (or
+declare another backend such as `.backend = .wgpu`). The bgfx default
 needs `.core_version` >= 2.1.0, and `generate` refuses an older core with a
 diagnostic that names the floor.
 
@@ -111,7 +112,7 @@ See `docs/design/hook-route-inspection.md`.
 
 ```bash
 ./zig-out/bin/labelle-assembler describe --project-root /path/to/game --target android
-./zig-out/bin/labelle-assembler describe --project-root /path/to/game --target ios --json
+./zig-out/bin/labelle-assembler describe --project-root /path/to/game --target desktop --json
 ```
 
 `describe` is the **single source of backend and target facts for the
@@ -155,18 +156,17 @@ when `supported` is false:
 ```json
 {
   "schema": "labelle.describe/v1",
-  "target": "ios",
-  "target_dir": ".labelle/raylib_ios",
+  "target": "desktop",
+  "target_dir": ".labelle/bgfx_desktop",
   "backend": {
-    "name": "raylib",
-    "id": "labelle.raylib",
-    "repo": "github.com/labelle-toolkit/labelle-raylib",
-    "version": "0.3.0",
+    "name": "bgfx",
+    "id": "labelle.bgfx",
+    "repo": "github.com/labelle-toolkit/labelle-bgfx",
+    "version": "0.52.0",
     "local_path": null
   },
   "asset_format": "png",
-  "supported": false,
-  "reason": "backend provider 'labelle.raylib' does not support capability 'ios' required by target 'ios'",
+  "supported": true,
   "capabilities_source": "builtin"
 }
 ```

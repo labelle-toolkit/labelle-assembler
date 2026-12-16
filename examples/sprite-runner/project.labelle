@@ -1,5 +1,5 @@
 // Showcase game (#611, docs/showcase-plan.md row 7) — sprite atlas +
-// animation on raylib. A robot jogs across a scrolling strip of ground,
+// animation on bgfx. A robot jogs across a scrolling strip of ground,
 // collecting spinning coins under drifting clouds.
 //
 // Two animation surfaces, on purpose (they are the engine's two tiers):
@@ -16,7 +16,8 @@
 // VERSION PINS: the RUNTIME packages (core/engine/gfx/cli) + the backend
 // pin a RELEASED set (the Zig 0.17 set tile-explorer uses). The game was
 // first built on labelle-sokol; it moved to raylib when the sokol backend
-// was removed (labelle-assembler#914). The ASSEMBLER is `local:../../`
+// was removed (labelle-assembler#914), then to bgfx when the raylib backend
+// was removed (labelle-assembler#942). The ASSEMBLER is `local:../../`
 // (the in-tree source), matching every sibling example in this repo:
 // examples/ validate the assembler *under test*, and a numbered pin would
 // stage the `ecs/zig-ecs` adapter from ~/.labelle/packages/assembler/<ver>/,
@@ -27,8 +28,9 @@
     .width = 480,
     .height = 270,
     .target_fps = 60,
-    .backend = .raylib,
-    .backend_package = .{ .name = "raylib", .repo = "github.com/labelle-toolkit/labelle-raylib", .version = "0.4.0" },
+    .backend = .bgfx,
+    // Same bgfx pin as pack-city / material-demo (the Zig 0.17 release).
+    .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.43.0" },
     .y_axis = .down,
     .ecs = .zig_ecs,
     .initial_prefab = "main",

@@ -36,7 +36,7 @@ fixed `dt`, frame-capped by `LABELLE_NULL_FRAMES`, clean exit — and
 renders as-is by flipping one line in `project.labelle`:
 
 ```zig
-.backend = .raylib,   // or the external .bgfx package
+.backend = .bgfx,   // or .wgpu
 ```
 
 ## Build & run (headless)
