@@ -104,12 +104,20 @@ pub fn build(b: *std.Build) void {
     // LABELLE_HOME, generated, built and tested with no override.
     // `cli_version` above moved to 5.1.0 later (#770), once labelle-cli v5
     // shipped on Zig 0.17.1.
+    //
+    // core 3.0.0 / gfx 3.0.0 / engine 6.0.0 (#935, the post-removal set,
+    // Epic #913): engine 6.0.0 drops the scripting contract and the studio
+    // editor API. It pins gfx 3.0.0 and floors core >= 3.0.0, and the
+    // post-removal bgfx default (0.52.0) pins core 3.0.0 / gfx 3.0.0, so
+    // core and gfx stay where they are. The builtin providers moved in the
+    // same change (labelle-bgfx 0.52.0, labelle-wgpu 0.8.0, labelle-null
+    // 0.5.0, labelle-sdl 0.6.0, labelle-raylib 0.4.2).
     // Bump all three together when moving the engine default (their
     // build.zig.zon pins/floors must agree — read them from the tags), and
     // keep `src/init_cmd.zig`'s "scaffold pins a MUTUALLY COMPATIBLE trio"
     // test satisfied — it encodes the floors below as assertions.
     const core_version: []const u8 = b.option([]const u8, "core_version", "Default core library version") orelse "3.0.0";
-    const engine_version: []const u8 = b.option([]const u8, "engine_version", "Default engine library version") orelse "5.0.0";
+    const engine_version: []const u8 = b.option([]const u8, "engine_version", "Default engine library version") orelse "6.0.0";
     const gfx_version: []const u8 = b.option([]const u8, "gfx_version", "Default gfx library version") orelse "3.0.0";
     // Version this assembler binary stamps into a freshly scaffolded
     // project.labelle's `assembler_version` field.
