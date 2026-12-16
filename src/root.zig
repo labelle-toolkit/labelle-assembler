@@ -40,6 +40,7 @@ const manifest_splice = @import("codegen/manifest_splice.zig");
 pub const manifest_v2 = @import("codegen/manifest_v2.zig");
 const manifest_v2_splice = @import("codegen/manifest_v2_splice.zig");
 const capabilities = @import("capabilities.zig");
+pub const astc_block = @import("astc_block.zig");
 pub const template = @import("template.zig");
 pub const plugin_manifest = @import("plugin_manifest.zig");
 pub const plugin_params = @import("plugin_params.zig");
@@ -74,6 +75,7 @@ test {
     _ = @import("zon_escape.zig");
     _ = @import("write_if_changed.zig"); // #674
     _ = @import("rel_path.zig"); // #904
+    _ = @import("astc_block.zig"); // #984
     _ = @import("deps_sync.zig"); // #674
     _ = @import("junction.zig");
     _ = @import("plugin_manifest.zig");
@@ -274,6 +276,10 @@ pub const GenerateOptions = struct {
     /// `backend = .null`, which would otherwise pick a different bgfx API and
     /// compile the game's materials in another dialect/container.
     material_toolchain: ?material_pipeline.schema.Toolchain = null,
+    /// `generate --astc-block <atlas>=<block>` (labelle-assembler#984): the
+    /// block size `labelle astc` encoded the named atlas at, when the CLI
+    /// chose it over the backend default. Wins over the atlas's pin.
+    astc_block_overrides: []const astc_block.Override = &.{},
 };
 
 /// The `.os`-filtered view of `steps` for `os_tag`
@@ -536,7 +542,15 @@ pub fn generate(
     // BEFORE the `.rgba` swap so ASTC wins (the bigger memory + load win); the
     // `.rgba` swap below then skips these (they no longer end in `.png`). Falls
     // back to the source PNG when no `.astc` sibling exists.
-    var astc_path_allocs = try generate_phases.swapAstcTexturePaths(allocator, io, cfg, mutable_resources, game_dir);
+    //
+    // The sibling is `<stem>.<block>.astc` when it exists (#984): the block is
+    // the one `labelle astc` encodes the atlas at, from the backend's
+    // `.texture_caps` and any `--astc-block` override (`astc_block`).
+    const astc_picker: ?astc_block.Picker = if (cfg.asset_compression.formatFor(cfg.platform) == .astc)
+        .{ .caps = try astc_block.loadCaps(allocator, cfg, game_dir), .overrides = opts.astc_block_overrides }
+    else
+        null;
+    var astc_path_allocs = try generate_phases.swapAstcTexturePaths(allocator, io, cfg, mutable_resources, game_dir, astc_picker orelse .{});
     defer {
         for (astc_path_allocs.items) |s| allocator.free(s);
         astc_path_allocs.deinit(allocator);
@@ -604,10 +618,17 @@ pub fn generate(
         mutable_resources.len,
         resource_entries.items,
         game_dir,
-        cfg.asset_compression.formatFor(cfg.platform) == .astc,
+        astc_picker,
         // labelle-bgfx#134: keep the PNG beside the ASTC on web only.
         cfg.platform == .wasm,
     );
+    if (astc_picker != null and opts.astc_block_overrides.len > 0) {
+        var lists: std.ArrayList([]const config.ResourceDef) = .empty;
+        defer lists.deinit(allocator);
+        try lists.append(allocator, mutable_resources);
+        for (resource_entries.items) |e| try lists.append(allocator, e.manifest.resources);
+        astc_block.warnUnmatchedOverrides(opts.astc_block_overrides, lists.items);
+    }
 
     // ── Generation token, advanced BEFORE any output changes (#724) ──────
     // `hook_routes.json` describes the last SUCCESSFUL generate. Writing it
