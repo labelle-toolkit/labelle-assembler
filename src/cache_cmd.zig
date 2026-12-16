@@ -356,11 +356,15 @@ const clean_usage =
     \\labelle-assembler clean — prune unused cached package versions
     \\
     \\Usage:
-    \\  labelle-assembler clean [--dry-run] [--project-root <path>]
+    \\  labelle-assembler clean [--dry-run] [--force] [--project-root <path>]
     \\
     \\Keeps the versions referenced by project.labelle (if found) plus the
     \\assembler's built-in default versions; removes everything else under
     \\~/.labelle/packages/ (core, engine, gfx, cli, and assembler namespaces).
+    \\
+    \\If project.labelle exists but cannot be read or parsed, clean stops
+    \\without removing anything, so the versions it pins are not lost.
+    \\Pass --force to prune anyway, keeping only the built-in defaults.
     \\
 ;
 
@@ -368,11 +372,14 @@ const clean_usage =
 /// the assembler's built-in defaults nor referenced by project.labelle.
 pub fn cmdClean(allocator: std.mem.Allocator, io: std.Io, args: *std.process.Args.Iterator) !void {
     var dry_run = false;
+    var force = false;
     var project_root: []const u8 = ".";
 
     while (args.next()) |arg| {
         if (std.mem.eql(u8, arg, "--dry-run")) {
             dry_run = true;
+        } else if (std.mem.eql(u8, arg, "--force")) {
+            force = true;
         } else if (std.mem.eql(u8, arg, "--project-root")) {
             project_root = args.next() orelse {
                 std.log.err("labelle-assembler clean: --project-root requires a value", .{});
@@ -417,7 +424,23 @@ pub fn cmdClean(allocator: std.mem.Allocator, io: std.Io, args: *std.process.Arg
         try kept.put(name, version_set);
     }
 
-    if (readProjectConfigQuiet(arena_alloc, io, project_root)) |cfg| {
+    // A missing project.labelle is normal (defaults only). One that exists
+    // but fails to read or parse (e.g. a removed key such as `.ios = .{}`)
+    // still pins versions we can't see, so pruning would drop them (#962):
+    // stop unless --force.
+    var parse_failed = false;
+    const maybe_cfg = readProjectConfigQuiet(arena_alloc, io, project_root) catch |err| blk: {
+        if (!force) {
+            std.log.err("labelle-assembler clean: could not parse '{s}/project.labelle' ({s}); nothing was removed", .{ project_root, @errorName(err) });
+            std.log.err("  fix the file, or pass --force to prune anyway (keeps the built-in default versions only)", .{});
+            std.process.exit(1);
+        }
+        std.log.warn("  could not parse '{s}/project.labelle' ({s}) — --force given, keeping default versions only", .{ project_root, @errorName(err) });
+        parse_failed = true;
+        break :blk null;
+    };
+
+    if (maybe_cfg) |cfg| {
         const project_refs = [_]struct { name: []const u8, version: []const u8 }{
             .{ .name = "core", .version = cfg.core_version },
             .{ .name = "engine", .version = cfg.engine_version },
@@ -432,7 +455,7 @@ pub fn cmdClean(allocator: std.mem.Allocator, io: std.Io, args: *std.process.Arg
             if (kept.getPtr(ref.name)) |set| try set.put(ref.version, {});
         }
         std.log.info("  found project.labelle in '{s}'", .{project_root});
-    } else |_| {
+    } else if (!parse_failed) {
         std.log.info("  no project.labelle found — keeping default versions only", .{});
     }
 
@@ -1104,10 +1127,14 @@ fn readProjectConfig(allocator: std.mem.Allocator, io: std.Io, project_dir: []co
     return try @import("plugin_params.zig").parseProjectConfig(allocator, source);
 }
 
-/// readProjectConfig that returns an error instead of treating a missing
-/// file as fatal — used by `clean`, where no project.labelle is normal.
-fn readProjectConfigQuiet(allocator: std.mem.Allocator, io: std.Io, project_dir: []const u8) !config.ProjectConfig {
-    return readProjectConfig(allocator, io, project_dir);
+/// readProjectConfig for `clean`, where no project.labelle is normal:
+/// a missing file yields null. Any other failure (unreadable file, parse
+/// error) is returned, so the caller can tell it apart from "no file" (#962).
+fn readProjectConfigQuiet(allocator: std.mem.Allocator, io: std.Io, project_dir: []const u8) !?config.ProjectConfig {
+    return readProjectConfig(allocator, io, project_dir) catch |err| switch (err) {
+        error.FileNotFound => null,
+        else => err,
+    };
 }
 
 test {
@@ -1318,4 +1345,53 @@ test "isSafePathComponent: slash-delimited git refs are versions, traversal is n
     try std.testing.expect(!isSafePathComponent("../../target"));
     try std.testing.expect(!isSafePathComponent("feature/../../../etc"));
     try std.testing.expect(!isSafePathComponent("/etc/passwd"));
+}
+
+// ── tests: clean's project.labelle loading (#962) ─────────────────────
+//
+// `clean` used to treat any project.labelle failure as "no project.labelle",
+// so a file that stopped parsing (removed key) had its pinned versions
+// pruned. A missing file must stay distinguishable from a broken one.
+
+test "readProjectConfigQuiet: missing project.labelle is null" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(std.testing.io, ".", arena.allocator());
+
+    const cfg = try readProjectConfigQuiet(arena.allocator(), config.globalIo(), root);
+    try std.testing.expect(cfg == null);
+}
+
+test "readProjectConfigQuiet: unparseable project.labelle is an error, not null" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(std.testing.io, .{
+        .sub_path = "project.labelle",
+        .data = ".{ .name = \"g\", .core_version = \"1.2.3\", .no_such_removed_key = .{} }\n",
+    });
+    const root = try tmp.dir.realPathFileAlloc(std.testing.io, ".", arena.allocator());
+
+    if (readProjectConfigQuiet(arena.allocator(), config.globalIo(), root)) |_| {
+        return error.TestExpectedError;
+    } else |_| {}
+}
+
+test "readProjectConfigQuiet: valid project.labelle returns its pins" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(std.testing.io, .{
+        .sub_path = "project.labelle",
+        .data = ".{ .name = \"g\", .core_version = \"1.2.3\" }\n",
+    });
+    const root = try tmp.dir.realPathFileAlloc(std.testing.io, ".", arena.allocator());
+
+    const cfg = (try readProjectConfigQuiet(arena.allocator(), config.globalIo(), root)) orelse
+        return error.TestExpectedConfig;
+    try std.testing.expectEqualStrings("1.2.3", cfg.core_version);
 }
