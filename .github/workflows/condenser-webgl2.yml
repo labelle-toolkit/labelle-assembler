@@ -38,7 +38,10 @@ jobs:
     # verification. Drop it back to 15 once the split lands.
     timeout-minutes: 45
     env:
-      LABELLE_CLI_VERSION: 3.0.0
+      # 5.x is the CLI line for the Zig 0.17.1 toolkit. 3.0.0 downloaded
+      # Zig 0.16.0 for the local assembler build, which no longer compiles
+      # with it (#921).
+      LABELLE_CLI_VERSION: 5.3.2
     steps:
       - uses: actions/checkout@v4
 
@@ -64,6 +67,9 @@ jobs:
             "https://releases.labelle.games/cli/v${LABELLE_CLI_VERSION}/labelle-linux-x86_64"
           chmod +x "$RUNNER_TEMP/labelle-bin/labelle"
           echo "$RUNNER_TEMP/labelle-bin" >> "$GITHUB_PATH"
+          # Build with the Zig this workflow set up, not one the CLI picks
+          # and downloads (#921).
+          echo "LABELLE_ZIG=$(command -v zig)" >> "$GITHUB_ENV"
           "$RUNNER_TEMP/labelle-bin/labelle" --version
 
       - name: Cache the provider emsdk
