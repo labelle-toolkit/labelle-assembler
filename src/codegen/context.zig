@@ -35,8 +35,6 @@ const config = @import("../config.zig");
 const script_scanner = @import("../script_scanner.zig");
 const scene_manifest = @import("../scene_manifest.zig");
 const tilemap_scan = @import("../tilemap_scan.zig");
-const scripting_splice = @import("../scripting_splice.zig");
-const scripting_declare = @import("../scripting_declare.zig");
 const scan = @import("scan.zig");
 const manifest_v2 = @import("manifest_v2.zig");
 
@@ -127,18 +125,6 @@ pub const Codegen = struct {
     // never sets it (tests, preview, tilemap-free projects) emits nothing.
     tilemap_registrations: []const tilemap_scan.Registration = &.{},
 
-    // Scripting splice (labelle-assembler#593). Non-null when THE scripting
-    // plugin (`plugin.labelle` name `scripting`) is attached with
-    // `.params.language`: the lifecycle builders emit the
-    // `scripting.registerScript(...)` calls (loop/callback setup, before
-    // `PluginControllers.setup`), and the lifecycle render emits the
-    // module-scope alias + `scripting_enabled` flag and the per-frame
-    // `script_contract.drainEvents` tap. Borrowed; owned by `root.zig` (via
-    // the module-level var set before `generateMainZigFromTemplate`). Null by
-    // default so every caller that never sets it (tests, preview,
-    // script-less projects) emits byte-identical output.
-    scripting: ?scripting_splice.ScriptingSplice = null,
-
     // i18n (RFC-I18N section 8): true when the project's generated `i18n`
     // module exists, so the lifecycle setup hands it the device language
     // (`lifecycle/loop.zig:emitSystemLocale`). Set by `root.zig` via the
@@ -172,6 +158,9 @@ pub const Codegen = struct {
     // declared third-party callback backend. Same borrowed-by-value discipline
     // as `loop_style_override`. Null keeps the enum-predicate shape.
     lifecycle_override: ?manifest_v2.BackendManifestV2.PlatformEntry.Lifecycle = null,
+    // Manifest-declared loop-path preview readback (assembler#943), read by
+    // `renderLifecycle` through `self`. `.none` emits no readback.
+    preview_readback_override: manifest_v2.BackendManifestV2.PlatformEntry.PreviewReadback = .none,
 
     // ── Mixin types ──────────────────────────────────────────────────
     const AssetWiringMixin = asset_wiring.Mixin(Self);
@@ -234,7 +223,6 @@ pub const Codegen = struct {
     pub const buildSetupCode = LifecycleLoopMixin.buildSetupCode;
     pub const buildGuiDrawCode = LifecycleLoopMixin.buildGuiDrawCode;
     pub const buildCallbackInitCode = LifecycleCallbackMixin.buildCallbackInitCode;
-    pub const buildImmersiveEntryCode = LifecycleCallbackMixin.buildImmersiveEntryCode;
     pub const buildCallbackCleanupCode = LifecycleCallbackMixin.buildCallbackCleanupCode;
 
     // Lifecycle section render (codegen/lifecycle/render.zig)
@@ -253,16 +241,6 @@ pub const Codegen = struct {
             if (p.event_names.len > 0) return true;
         }
         return false;
-    }
-
-    /// Script-declared events (labelle-engine#772) — the declare phase's
-    /// schema threaded through the splice. Emitted as GameEvents union
-    /// variants against the generated `scripting_events.zig`, so they
-    /// count as game events in the SAME gates as `event_names` /
-    /// `hasPackEvents` (union emission + `AllHookPayloads` folding).
-    pub fn declaredEvents(self: *const Self) []const scripting_declare.DeclaredEvent {
-        if (self.scripting) |s| return s.declared_events;
-        return &.{};
     }
 
     /// True iff any pack contributed at least one `prefabs/*.jsonc`. Gates

@@ -93,7 +93,7 @@ pub fn packRelScriptPath(rel_path: []const u8, pack_name: []const u8) []const u8
 /// own `<pack>__` names plus `.global`-visibility components;
 /// foreign-private names `@compileError` in the engine's
 /// `ComponentView`. Under a root module that carries no view (the
-/// tests target's `__tests_root.zig`, editor preview shells), the
+/// tests target's `__tests_root.zig`), the
 /// `@hasDecl` guard falls back to a registry of the pack's own
 /// components only — no globals. Lazy decl analysis makes root↔pack
 /// non-circular.

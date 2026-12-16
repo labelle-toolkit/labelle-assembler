@@ -1,5 +1,5 @@
-//! Preview snippets for callback-style backends (sokol, raylib wasm):
-//! init / cleanup / heartbeat. Extracted from `preview.zig`.
+//! Preview snippets for callback-style backends (wasm, declared callback
+//! backends): init / heartbeat. Extracted from `preview.zig`.
 
 /// Init-callback preview block. Runs once at startup, AFTER
 /// `g = AssembledGame.init(...)` — `g.preview` is the canonical
@@ -11,8 +11,8 @@
 /// success path into its own scope where `_argv`'s type matches.
 pub const PREVIEW_INIT_CALLBACK =
     \\    // ── Preview mode (labelle-assembler#94, labelle-engine#520) ──
-    \\    // Sokol callback path: connect once in `init`, frame-callback
-    \\    // pulses the heartbeat, cleanup-callback sends bye. Storage is
+    \\    // Callback path: connect once in `init`, frame-callback
+    \\    // pulses the heartbeat. Storage is
     \\    // `g.preview` (Game owns the lifecycle); see PREVIEW_LOOP_SETUP
     \\    // above for the env-var rationale.
     \\    if (_preview_getenv("LABELLE_PREVIEW")) |_env_z| {
@@ -26,21 +26,6 @@ pub const PREVIEW_INIT_CALLBACK =
     \\            };
     \\            if (g.preview) |*_p| {
     \\                _p.sendHello("labelle-engine", 0) catch {};
-    \\                // labelle-assembler#140 Phase B: wire the engine.Preview
-    \\                // methods into the backend's preview_mtl vtable so the
-    \\                // backend can drive IOSurface stream lifecycle without
-    \\                // needing an engine type-import. Bridges declared at
-    \\                // module scope (see PREVIEW_READBACK_HELPERS_METAL_SOKOL).
-    \\                if (comptime @hasDecl(window, "preview_mtl")) {
-    \\                    window.preview_mtl.attach(.{
-    \\                        .ctx = @ptrCast(_p),
-    \\                        .beginStream = _preview_mtl_begin_stream_bridge,
-    \\                        .getSurfaceAt = _preview_mtl_get_surface_bridge,
-    \\                        .signalSlotReady = _preview_mtl_signal_bridge,
-    \\                        .endStream = _preview_mtl_end_stream_bridge,
-    \\                        .isFrameAccepted = _preview_mtl_accepted_bridge,
-    \\                    });
-    \\                }
     \\                if (comptime @hasDecl(window, "hideWindow")) window.hideWindow();
     \\            }
     \\        }
@@ -48,17 +33,8 @@ pub const PREVIEW_INIT_CALLBACK =
     \\
 ;
 
-/// Cleanup-callback preview teardown. Only emits the graceful `bye`
-/// frame — `Game.deinit` (called by `{{cleanup_code}}` immediately
-/// after) owns the actual socket + arena teardown
-/// (labelle-engine#520).
-pub const PREVIEW_CLEANUP_CALLBACK =
-    \\    if (g.preview) |*_p| _p.sendBye(.normal) catch {};
-    \\
-;
-
-/// Heartbeat for sokol's frame callback (one extra indent level vs.
-/// the loop variant, since sokol's `frame` body sits at function scope
+/// Heartbeat for a frame callback (one extra indent level vs.
+/// the loop variant, since a callback `frame` body sits at function scope
 /// not inside a `while`).
 ///
 /// Same poll-before-write ordering as the loop variant: drain any

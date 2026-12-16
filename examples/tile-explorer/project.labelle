@@ -1,5 +1,5 @@
 // Showcase game (#611, docs/showcase-plan.md row 8) — `.tmx` tilemap +
-// camera follow on raylib. An explorer sprite walks a path loop around a
+// camera follow on bgfx. An explorer sprite walks a path loop around a
 // procedurally-authored island tilemap while the camera tracks it,
 // clamped to the map bounds.
 //
@@ -17,17 +17,17 @@
 // example: examples/ validate the assembler *under test*, and a numbered
 // pin would also need that assembler version's source tree cached under
 // ~/.labelle/packages/assembler/<ver>/ (only a released assembler
-// populates it), which the assembler-repo CI does not do. On the
-// fully-RELEASED `labelle` path this game builds on assembler 0.94.0:
-// raylib takes the generic desktop `unifyCoreDiamond` codegen and is NOT
-// affected by the sokol-desktop byte-anchor gap #611 fixes.
+// populates it), which the assembler-repo CI does not do. bgfx takes the
+// generic desktop `unifyCoreDiamond` codegen. The game was first built on
+// raylib; it moved to bgfx when the raylib backend was removed
+// (labelle-assembler#942).
 //
-// TILEMAP RENDERING IS BACKEND-GENERIC — so `labelle-raylib` 0.3.0 renders
-// the `.tmx` even though it ships no tilemap code of its own. The tile
-// draw pass lives in labelle-gfx (`tilemap` sub-package,
+// TILEMAP RENDERING IS BACKEND-GENERIC — so `labelle-bgfx` renders the
+// `.tmx` even though it ships no tilemap code of its own. The tile draw
+// pass lives in labelle-gfx (`tilemap` sub-package,
 // `TileMapRendererWith(B)`, wired by the RetainedEngine) and draws each
 // tile through the standard `drawTexturePro` call every backend
-// implements (raylib: `src/gfx.zig`). The tilemap capability is therefore
+// implements. The tilemap capability is therefore
 // pinned by `.gfx_version = "3.0.0"` below, NOT by the backend — the
 // backend is pinned explicitly to the current release only for
 // reproducibility.
@@ -37,10 +37,10 @@
     .width = 640,
     .height = 360,
     .target_fps = 60,
-    .backend = .raylib,
-    // Explicit backend pin (matches the sokol/bgfx showcase games) so the
-    // resolved raylib version is visible, not just the enum default.
-    .backend_package = .{ .name = "raylib", .repo = "github.com/labelle-toolkit/labelle-raylib", .version = "0.4.0" },
+    .backend = .bgfx,
+    // Explicit backend pin (matches the other showcase games) so the
+    // resolved bgfx version is visible, not just the enum default.
+    .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.43.0" },
     // Screen-native Y (y=0 at the top, +Y down) — tile row 0 is the top
     // of the .tmx, so map coords and world coords read identically.
     .y_axis = .down,
@@ -57,6 +57,6 @@
     .engine_version = "5.0.0",
     .gfx_version = "3.0.0",
     .labelle_version = "1.58.0",
-    // In-tree assembler (examples convention). Fully-released path: 0.94.0.
+    // In-tree assembler (examples convention).
     .assembler_version = "local:../../",
 }

@@ -154,8 +154,8 @@ pub fn isBuiltin(name: []const u8) bool {
 
 /// True when a repo string denotes an OFFICIAL (labelle-toolkit-owned) source
 /// or a trusted LOCAL dev checkout. Local (`local:` / `@`) repos are exempt
-/// from the reserved-namespace rule so a `local:backends/sokol` dev override
-/// can legitimately be `labelle.sokol`. A remote repo is official iff its URL
+/// from the reserved-namespace rule so a `local:backends/bgfx_v2` dev override
+/// can legitimately be `labelle.bgfx`. A remote repo is official iff its URL
 /// is under the `labelle-toolkit/` org.
 pub fn repoIsOfficialOrLocal(repo: []const u8) bool {
     if (config.PluginDep.isLocal(.{ .name = "", .repo = repo })) return true;
@@ -231,17 +231,17 @@ pub fn checkProviderIdentity(cfg: config.ProjectConfig, id: []const u8, w: *std.
 
     const dot = std.mem.indexOfScalar(u8, id, '.') orelse {
         w.print(
-            "labelle-assembler: backend provider id '{s}' is not a canonical '<namespace>.<name>' (e.g. 'labelle.sokol', 'acme.vulkan').",
+            "labelle-assembler: backend provider id '{s}' is not a canonical '<namespace>.<name>' (e.g. 'labelle.bgfx', 'acme.vulkan').",
             .{id},
         ) catch {};
         return error.MalformedProviderId;
     };
-    // A dot alone isn't enough: `.sokol` (empty namespace, dot == 0) and
+    // A dot alone isn't enough: `.bgfx` (empty namespace, dot == 0) and
     // `labelle.` (empty name, dot is the last byte) are BOTH malformed —
     // `<namespace>.<name>` requires a non-empty half on each side.
     if (dot == 0 or dot + 1 == id.len) {
         w.print(
-            "labelle-assembler: backend provider id '{s}' is not a canonical '<namespace>.<name>' — both the namespace and the name must be non-empty (e.g. 'labelle.sokol').",
+            "labelle-assembler: backend provider id '{s}' is not a canonical '<namespace>.<name>' — both the namespace and the name must be non-empty (e.g. 'labelle.bgfx').",
             .{id},
         ) catch {};
         return error.MalformedProviderId;
@@ -278,10 +278,9 @@ pub fn checkProviderIdentity(cfg: config.ProjectConfig, id: []const u8, w: *std.
 /// single render backend, so this is future-proofing for when plugins/audio
 /// providers also carry identities — but it is the one place the whole set is
 /// cross-checked, mirroring the core-diamond unification check.
-/// Gate the PRIVILEGED callback-lifecycle blocks (#461). `preview =
-/// .sokol_readback` and `android_register = .bgfx_shell` emit assembler-owned
-/// Zig that references backend-PRIVATE symbols (sokol's GL/D3D11/Metal readback
-/// externs; the bgfx NativeActivity-shell register). Selecting them moved from
+/// Gate the PRIVILEGED callback-lifecycle blocks (#461). `android_register =
+/// .bgfx_shell` emits assembler-owned Zig that references backend-PRIVATE
+/// symbols (the bgfx NativeActivity-shell register). Selecting it moved from
 /// the `cfg.backend` enum to manifest data (#461), so this restores the safety
 /// the enum implicitly provided: only a reserved `labelle.*` provider may
 /// declare them. `validateProviderIdentity` separately enforces `labelle.*` ⟹
@@ -319,7 +318,7 @@ pub fn checkLifecyclePrivilege(
     const id = manifest_id orelse {
         w.writeAll(
             "labelle-assembler: a backend provider declares a PRIVILEGED lifecycle block " ++
-                "(sokol readback / bgfx shell) but ships no canonical `.id`. Those blocks emit " ++
+                "(bgfx shell) but ships no canonical `.id`. Those blocks emit " ++
                 "backend-private Zig and are reserved to the official `labelle.*` namespace.",
         ) catch {};
         return error.PrivilegedLifecycleRequiresReservedNamespace;
@@ -328,7 +327,7 @@ pub fn checkLifecyclePrivilege(
     if (!std.mem.eql(u8, id[0..dot], "labelle")) {
         w.print(
             "labelle-assembler: backend provider '{s}' declares a PRIVILEGED lifecycle block " ++
-                "(`preview = .sokol_readback` or `android_register = .bgfx_shell`), but those emit " ++
+                "(`android_register = .bgfx_shell`), but those emit " ++
                 "backend-private Zig and are reserved to the official `labelle.*` namespace. A " ++
                 "third-party callback backend uses the unprivileged defaults (empty preview, no " ++
                 "Android register, input-dispatch stub).",
@@ -451,20 +450,10 @@ test "open-config: an external backend config reports isExternal / backendName b
     try std.testing.expectEqualStrings("labelle-stubbackend", info.link_name);
 }
 
-test "open-config: the last extracted built-in (sokol) is external and names via its enum tag" {
-    // sokol was the final still-bundled backend; as of #386 Phase 6c it is an
-    // extracted provider too, so EVERY built-in `.backend` tag now resolves to
-    // an external package while keeping its tag-spelled name.
-    const cfg = config.ProjectConfig{ .name = "g", .backend = .sokol };
-    try std.testing.expect(cfg.isExternal());
-    try std.testing.expect(cfg.effectiveBackendPackage() != null);
-    try std.testing.expectEqualStrings("sokol", cfg.backendName());
-}
-
 test "enum-as-shorthand: every built-in backend resolves to its provider package" {
     // The enum-as-shorthand seam (#386 Phase 5) routes `isExternal`/`backendName`
-    // through `effectiveBackendPackage`. As of #386 Phase 6c ALL six built-ins
-    // (bgfx/wgpu/null/sdl/raylib/sokol) are EXTRACTED: `.backend = .<tag>`
+    // through `effectiveBackendPackage`. As of #386 Phase 6c ALL built-ins
+    // (bgfx/wgpu/null/sdl) are EXTRACTED: `.backend = .<tag>`
     // resolves to the provider package (external, named by the preserved tag).
     // There are no longer any bundled backends, so `builtinProvider` has no
     // `null` arms and production codegen is fully backend-agnostic.
@@ -481,7 +470,7 @@ test "enum-as-shorthand: an explicit backend_package still wins (external) over 
     // a fallback. (Proves the resolution order at the seam.)
     const cfg = config.ProjectConfig{
         .name = "g",
-        .backend = .raylib, // the default enum tag, deliberately left set
+        .backend = .sdl, // an enum tag, deliberately left set
         .backend_package = .{ .name = "stubbackend", .repo = "local:../stub" },
     };
     try std.testing.expect(cfg.isExternal());
@@ -537,15 +526,15 @@ test "identity: a third party claiming labelle.* is rejected" {
 }
 
 test "identity: a local dev checkout may legitimately be labelle.*" {
-    // The retained in-tree sokol fixture (`local:backends/sokol`) is
-    // labelle.sokol — local repos are trusted dev overrides, exempt from the
+    // The in-tree bgfx_v2 fixture (`local:backends/bgfx_v2`) is
+    // labelle.bgfx — local repos are trusted dev overrides, exempt from the
     // reserved-namespace rule.
     const cfg = config.ProjectConfig{
         .name = "g",
-        .backend = .sokol,
-        .backend_package = .{ .name = "sokol", .repo = "local:backends/sokol" },
+        .backend = .bgfx,
+        .backend_package = .{ .name = "bgfx_v2", .repo = "local:backends/bgfx_v2" },
     };
-    try validateProviderIdentity(cfg, "labelle.sokol");
+    try validateProviderIdentity(cfg, "labelle.bgfx");
 }
 
 test "identity: a third-party vendor namespace is accepted" {
@@ -557,9 +546,9 @@ test "identity: a third-party vendor namespace is accepted" {
 }
 
 test "identity: an enum-shorthand built-in whose id drifts from its tag errors" {
-    // `.backend = .sokol` is a shorthand for `labelle.sokol`; a manifest id of
+    // `.backend = .sdl` is a shorthand for `labelle.sdl`; a manifest id of
     // `labelle.bgfx` has drifted from the tag.
-    const cfg = config.ProjectConfig{ .name = "g", .backend = .sokol };
+    const cfg = config.ProjectConfig{ .name = "g", .backend = .sdl };
     try std.testing.expectError(
         error.ProviderIdDrift,
         validateProviderIdentity(cfg, "labelle.bgfx"),
@@ -567,8 +556,8 @@ test "identity: an enum-shorthand built-in whose id drifts from its tag errors" 
 }
 
 test "identity: an enum-shorthand built-in with the matching id is accepted" {
-    const cfg = config.ProjectConfig{ .name = "g", .backend = .sokol };
-    try validateProviderIdentity(cfg, "labelle.sokol");
+    const cfg = config.ProjectConfig{ .name = "g", .backend = .sdl };
+    try validateProviderIdentity(cfg, "labelle.sdl");
     // And every built-in tag agrees with its `labelle.<tag>` shorthand.
     inline for (@typeInfo(config.Backend).@"enum".field_names) |f_name| {
         const c = config.ProjectConfig{ .name = "g", .backend = @field(config.Backend, f_name) };
@@ -578,16 +567,16 @@ test "identity: an enum-shorthand built-in with the matching id is accepted" {
 }
 
 test "identity: a malformed id (no namespace) errors" {
-    const cfg = config.ProjectConfig{ .name = "g", .backend = .sokol };
+    const cfg = config.ProjectConfig{ .name = "g", .backend = .sdl };
     try std.testing.expectError(
         error.MalformedProviderId,
-        validateProviderIdentity(cfg, "sokolonly"),
+        validateProviderIdentity(cfg, "sdlonly"),
     );
 }
 
 test "privilege: a third-party declaring a privileged lifecycle block is rejected (#461)" {
-    // A non-`labelle.*` backend that declares `preview = .sokol_readback` or
-    // `android_register = .bgfx_shell` (declares_privileged = true) would emit
+    // A non-`labelle.*` backend that declares `android_register = .bgfx_shell`
+    // (declares_privileged = true) would emit
     // backend-private Zig it can't satisfy — rejected at validation.
     const cfg = config.ProjectConfig{
         .name = "g",
@@ -607,14 +596,14 @@ test "privilege: a third-party declaring a privileged lifecycle block is rejecte
 }
 
 test "privilege: a labelle.* provider may declare the privileged blocks (#461)" {
-    // The built-in sokol/bgfx path: a reserved-namespace id (validated official/
+    // The built-in bgfx path: a reserved-namespace id (validated official/
     // local by `validateProviderIdentity`) is entitled to the privileged blocks.
     const cfg = config.ProjectConfig{
         .name = "g",
-        .backend = .sokol,
-        .backend_package = .{ .name = "sokol", .repo = "local:backends/sokol" },
+        .backend = .bgfx,
+        .backend_package = .{ .name = "bgfx_v2", .repo = "local:backends/bgfx_v2" },
     };
-    try assertLifecyclePrivilege(cfg, true, "labelle.sokol");
+    try assertLifecyclePrivilege(cfg, true, "labelle.bgfx");
 }
 
 test "identity: a spoof repo merely CONTAINING labelle-toolkit/ is rejected (#453 security)" {
@@ -657,12 +646,12 @@ test "identity: the real labelle-toolkit owner forms may claim labelle.* (#453 s
 }
 
 test "identity: an id with an empty namespace or name is malformed (#453)" {
-    const cfg = config.ProjectConfig{ .name = "g", .backend = .sokol };
-    // Empty namespace (`.sokol`, dot == 0) and empty name (`labelle.`, dot is
+    const cfg = config.ProjectConfig{ .name = "g", .backend = .sdl };
+    // Empty namespace (`.sdl`, dot == 0) and empty name (`labelle.`, dot is
     // the last byte) are both rejected — a lone dot is not `<ns>.<name>`.
     try std.testing.expectError(
         error.MalformedProviderId,
-        validateProviderIdentity(cfg, ".sokol"),
+        validateProviderIdentity(cfg, ".sdl"),
     );
     try std.testing.expectError(
         error.MalformedProviderId,
@@ -671,7 +660,7 @@ test "identity: an id with an empty namespace or name is malformed (#453)" {
 }
 
 test "identity: back-compat — a built-in with no id derives silently (no error)" {
-    const cfg = config.ProjectConfig{ .name = "g", .backend = .sokol };
+    const cfg = config.ProjectConfig{ .name = "g", .backend = .sdl };
     try validateProviderIdentity(cfg, null);
 }
 
@@ -684,12 +673,12 @@ test "identity: back-compat — an external with no id warns but does not error"
 }
 
 test "collision: duplicate provider ids are a hard error, unique ids pass" {
-    try checkProviderIdCollisions(&.{ "labelle.sokol", "labelle.miniaudio" });
+    try checkProviderIdCollisions(&.{ "labelle.sdl", "labelle.miniaudio" });
     try std.testing.expectError(
         error.ProviderIdCollision,
-        checkProviderIdCollisions(&.{ "labelle.sokol", "acme.thing", "labelle.sokol" }),
+        checkProviderIdCollisions(&.{ "labelle.sdl", "acme.thing", "labelle.sdl" }),
     );
     // Empty / single sets never collide.
     try checkProviderIdCollisions(&.{});
-    try checkProviderIdCollisions(&.{"labelle.sokol"});
+    try checkProviderIdCollisions(&.{"labelle.sdl"});
 }

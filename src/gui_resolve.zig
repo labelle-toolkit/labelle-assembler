@@ -23,6 +23,13 @@ fn logErr(comptime fmt: []const u8, args: anytype) void {
 pub fn resolveGuiPlugin(allocator: std.mem.Allocator, cfg: *config.ProjectConfig, project_dir: []const u8) !void {
     const gui_ref = cfg.gui orelse return; // null = no GUI
 
+    // The nuklear plugin was removed (labelle-assembler#917): say so before
+    // any resolve or fetch, for every reference form.
+    if (refersToRemovedNuklear(gui_ref, cfg.*)) {
+        std.debug.print("labelle: the nuklear GUI plugin was removed from labelle (labelle-assembler#917); switch `.gui` to clay or imgui\n", .{});
+        return error.GuiPluginRemoved;
+    }
+
     // Resolve plugin directory
     const plugin_dir = try resolvePluginDir(allocator, gui_ref, cfg.*, project_dir);
 
@@ -92,6 +99,36 @@ pub fn resolveGuiPlugin(allocator: std.mem.Allocator, cfg: *config.ProjectConfig
             .plugin_dir = plugin_dir,
         };
     }
+}
+
+/// True when `.gui` points at the removed nuklear plugin
+/// (labelle-assembler#917), in any reference form:
+///   .path    — a dir named `nuklear` / `labelle-nuklear` (`plugins/nuklear`);
+///   .package / .url — a repo whose last segment (after
+///              `config.normalizeRemote`) is `labelle-nuklear`;
+///   .plugin  — a declared `.plugins` entry whose `.subdir` or `.repo` ends
+///              that way.
+fn refersToRemovedNuklear(ref: config.GuiPlugin, cfg: config.ProjectConfig) bool {
+    if (ref.path) |p| return isNuklearSegment(p);
+    if (ref.package) |p| return isNuklearSegment(config.normalizeRemote(p));
+    if (ref.url) |u| return isNuklearSegment(config.normalizeRemote(u));
+    if (ref.plugin) |name| {
+        for (cfg.plugins) |plugin| {
+            if (!std.mem.eql(u8, plugin.name, name)) continue;
+            if (plugin.subdir.len != 0) return isNuklearSegment(plugin.subdir);
+            return isNuklearSegment(config.normalizeRemote(plugin.repo));
+        }
+    }
+    return false;
+}
+
+/// The last `/`- or `\`-separated segment of `s` is `nuklear` or
+/// `labelle-nuklear`.
+fn isNuklearSegment(s: []const u8) bool {
+    const trimmed = std.mem.trimEnd(u8, s, "/\\");
+    const sep = std.mem.lastIndexOfAny(u8, trimmed, "/\\:");
+    const last = if (sep) |i| trimmed[i + 1 ..] else trimmed;
+    return std.mem.eql(u8, last, "nuklear") or std.mem.eql(u8, last, "labelle-nuklear");
 }
 
 /// Resolve the plugin directory from a GuiPlugin reference.
@@ -209,7 +246,17 @@ const BridgeDef = struct {
 };
 
 const Bridges = struct {
+    /// ACCEPTED AND IGNORED. The raylib backend was removed
+    /// (labelle-assembler#941), but released labelle-imgui manifests still
+    /// declare a `.raylib` (rlImGui) bridge and `gui.labelle` is parsed
+    /// strictly, so dropping the field would break those pins. It never
+    /// selects a bridge (`ignored_bridges`).
     raylib: ?BridgeDef = null,
+    /// ACCEPTED AND IGNORED. The sokol backend was removed
+    /// (labelle-assembler#914), but every released labelle-imgui up to
+    /// v0.19.0 still declares a `.sokol` bridge and `gui.labelle` is parsed
+    /// strictly, so dropping the field would break those pins. It never
+    /// selects a bridge (`ignored_bridges`).
     sokol: ?BridgeDef = null,
     sdl: ?BridgeDef = null,
     bgfx: ?BridgeDef = null,
@@ -229,10 +276,9 @@ const GuiLabelle = struct {
 };
 
 /// Select the GUI bridge variant for a backend by its NAME (not the closed
-/// `config.Backend` enum). An EXTERNAL backend leaves `cfg.backend` at its
-/// `.raylib` enum default (the tag is meaningless for a named package, #386),
-/// so keying off the enum would mis-select the raylib bridge for, e.g., an
-/// out-of-tree bgfx — pulling rlImGui + an old raylib-zig into a bgfx game.
+/// `config.Backend` enum). An EXTERNAL backend named only by package has no
+/// meaningful tag (#386), so keying off the enum would mis-select another
+/// backend's bridge for, e.g., an out-of-tree bgfx.
 /// Matching on `cfg.backendName()` resolves an external "bgfx" to `bridges.bgfx`
 /// and stays byte-identical for built-ins (their name IS the enum tag). A name
 /// with no matching bridge field (the null backend, or a third-party backend
@@ -243,14 +289,26 @@ fn getBridgeForBackendName(bridges: Bridges, name: []const u8) ?BridgeDef {
     // reflection (rather than a hardcoded per-backend switch) keeps this in lock-
     // step with the struct — adding a bridge field needs no change here.
     inline for (@typeInfo(Bridges).@"struct".field_names) |f_name| {
+        if (comptime isIgnoredBridge(f_name)) continue;
         if (std.mem.eql(u8, name, f_name)) return @field(bridges, f_name);
     }
     return null;
 }
 
+/// `Bridges` fields kept only so older `gui.labelle` files still parse; they
+/// never select a bridge.
+const ignored_bridges = [_][]const u8{ "raylib", "sokol" };
+
+fn isIgnoredBridge(f_name: []const u8) bool {
+    for (ignored_bridges) |ignored| {
+        if (std.mem.eql(u8, f_name, ignored)) return true;
+    }
+    return false;
+}
+
 fn printAvailableBridges(bridges: Bridges) void {
     var first = true;
-    inline for (.{ "raylib", "sokol", "sdl", "bgfx", "wgpu" }) |name| {
+    inline for (.{ "sdl", "bgfx", "wgpu" }) |name| {
         if (@field(bridges, name) != null) {
             if (!first) std.debug.print(",", .{});
             std.debug.print(" {s}", .{name});
@@ -407,24 +465,80 @@ test "resolveGuiPackage: a release version maps to the packages/plugins cache sl
 }
 
 test "getBridgeForBackendName: external backend selects its bridge by NAME, not the enum default" {
-    // Regression (#386): an external `.backend_package` leaves `cfg.backend` at
-    // its `.raylib` enum default, so selecting the GUI bridge by the enum pulled
-    // the raylib (rlImGui) bridge into a bgfx game — dragging in an old,
-    // Zig-0.16-incompatible raylib-zig. Selecting by `backendName()` resolves an
-    // external "bgfx" to the bgfx bridge. Surfaced by building Flying Platform
-    // (bgfx + imgui) against the out-of-tree labelle-bgfx package.
+    // Regression (#386): an external `.backend_package` left `cfg.backend` at
+    // an unrelated enum default, so selecting the GUI bridge by the enum
+    // pulled that backend's bridge into a bgfx game. Selecting by
+    // `backendName()` resolves an external "bgfx" to the bgfx bridge.
+    // Surfaced by building Flying Platform (bgfx + imgui) against the
+    // out-of-tree labelle-bgfx package.
     const bridges = Bridges{
-        .raylib = .{ .adapter = "rlimgui", .path = "bridges/raylib" },
+        .sdl = .{ .adapter = "sdl_imgui", .path = "bridges/sdl" },
         .bgfx = .{ .adapter = "bgfx_imgui", .path = "bridges/bgfx" },
     };
 
-    // External bgfx (backendName "bgfx") → the bgfx bridge, NOT raylib.
+    // External bgfx (backendName "bgfx") → the bgfx bridge, NOT sdl.
     const ext = getBridgeForBackendName(bridges, "bgfx").?;
     try std.testing.expectEqualStrings("bgfx_imgui", ext.adapter);
 
     // Built-ins still resolve by their (tag-equal) name — unchanged behavior.
-    try std.testing.expectEqualStrings("rlimgui", getBridgeForBackendName(bridges, "raylib").?.adapter);
+    try std.testing.expectEqualStrings("sdl_imgui", getBridgeForBackendName(bridges, "sdl").?.adapter);
     // A name with no declared bridge (null backend / unknown third-party) → null.
     try std.testing.expect(getBridgeForBackendName(bridges, "sokol") == null);
     try std.testing.expect(getBridgeForBackendName(bridges, "somethirdparty") == null);
+}
+
+test "gui.labelle: a released imgui manifest's .sokol / .raylib bridges still parse but never select (labelle-assembler#914, #941)" {
+    // labelle-imgui v0.19.0's gui.labelle, verbatim: it still declares the
+    // sokol bridge. The strict parse must accept it, and no backend name may
+    // select it now that sokol is gone.
+    const src: [:0]const u8 =
+        \\.{
+        \\    .name = "imgui",
+        \\    .library = .{ .package = "cimgui" },
+        \\    .rendering = .raw_backend,
+        \\    .lifecycle = .{ .init = true, .shutdown = true },
+        \\    .bridges = .{
+        \\        .raylib = .{ .adapter = "rlimgui_bridge", .path = "./bridges/raylib" },
+        \\        .sokol = .{ .adapter = "sokol_imgui_bridge", .path = "./bridges/sokol" },
+        \\        .bgfx = .{ .adapter = "bgfx_imgui_bridge", .path = "./bridges/bgfx" },
+        \\    },
+        \\}
+    ;
+    const alloc = std.testing.allocator;
+    const manifest = try zon_owned.fromSliceAlloc(GuiLabelle, alloc, src, null, .{});
+    defer zon_owned.free(alloc, manifest);
+    const bridges = manifest.bridges.?;
+    try std.testing.expect(bridges.sokol != null);
+    try std.testing.expect(getBridgeForBackendName(bridges, "sokol") == null);
+    try std.testing.expectEqualStrings("bgfx_imgui_bridge", getBridgeForBackendName(bridges, "bgfx").?.adapter);
+    // Same for its `.raylib` bridge, now that raylib is gone (#941).
+    try std.testing.expect(bridges.raylib != null);
+    try std.testing.expect(getBridgeForBackendName(bridges, "raylib") == null);
+}
+
+test "refersToRemovedNuklear: every reference form is caught; others are not (#917)" {
+    const t = std.testing;
+    const none: config.ProjectConfig = .{ .name = "t" };
+    try t.expect(refersToRemovedNuklear(.{ .path = "../plugins/nuklear" }, none));
+    try t.expect(refersToRemovedNuklear(.{ .path = "vendor/labelle-nuklear/" }, none));
+    try t.expect(refersToRemovedNuklear(.{ .package = "github.com/labelle-toolkit/labelle-nuklear", .version = "1.0.0" }, none));
+    try t.expect(refersToRemovedNuklear(.{ .url = "https://github.com/labelle-toolkit/labelle-nuklear.git" }, none));
+
+    const plugins = [_]config.PluginDep{
+        .{ .name = "nk", .repo = "github.com/labelle-toolkit/labelle-assembler", .version = "0.137.0", .subdir = "plugins/nuklear" },
+        .{ .name = "nk2", .repo = "git+https://github.com/acme/labelle-nuklear?ref=v1" },
+        .{ .name = "ui", .repo = "github.com/labelle-toolkit/labelle-assembler", .version = "0.137.0", .subdir = "plugins/imgui" },
+    };
+    const cfg: config.ProjectConfig = .{ .name = "t", .plugins = &plugins };
+    try t.expect(refersToRemovedNuklear(.{ .plugin = "nk" }, cfg));
+    try t.expect(refersToRemovedNuklear(.{ .plugin = "nk2" }, cfg));
+    try t.expect(!refersToRemovedNuklear(.{ .plugin = "ui" }, cfg));
+    try t.expect(!refersToRemovedNuklear(.{ .path = "../plugins/imgui" }, none));
+    try t.expect(!refersToRemovedNuklear(.{ .path = "../nuklear-extras" }, none));
+    try t.expect(!refersToRemovedNuklear(.{ .package = "github.com/acme/labelle-clay", .version = "1.0.0" }, none));
+}
+
+test "resolveGuiPlugin: a nuklear reference fails with GuiPluginRemoved before any resolve (#917)" {
+    var cfg: config.ProjectConfig = .{ .name = "t", .gui = .{ .path = "../plugins/nuklear" } };
+    try std.testing.expectError(error.GuiPluginRemoved, resolveGuiPlugin(std.testing.allocator, &cfg, "/nonexistent/project"));
 }

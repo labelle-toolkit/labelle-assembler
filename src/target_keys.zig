@@ -5,11 +5,13 @@
 //!
 //!   * `.asset_compression` — keyed by target. It now accepts ANY
 //!     identifier key. The keys this assembler generates for (`desktop`,
-//!     `android`, `ios`, `wasm`) are read; `web` is a warned alias for
+//!     `android`, `wasm`) are read; `web` is a warned alias for
 //!     `wasm`, kept indefinitely (owner decision D9); every other key is
 //!     ignored for this assembler's targets, with a warning. Unknown keys
 //!     are stripped BEFORE the strict typed parse (`stripUnknown`), so a
-//!     project written for a newer target set keeps generating here.
+//!     project written for a newer target set keeps generating here. A key
+//!     naming a removed target (`ios`, labelle-assembler#951) is ignored the
+//!     same way, and its warning says the target was removed.
 //!   * `.platform` — deprecated. The CLI always passes `--platform` (and,
 //!     from protocol 7, `--target`), so the key only ever competes with the
 //!     command line. The warning fires ONLY when the command line names the
@@ -27,12 +29,13 @@
 
 const std = @import("std");
 const zon_owned = @import("zon_owned.zig");
+const removed_targets = @import("removed_targets.zig");
 const Zoir = std.zig.Zoir;
 const Ast = std.zig.Ast;
 
 /// The `.asset_compression` keys `config.AssetCompression` declares.
 /// `web` is the alias for `wasm`.
-pub const known_asset_compression_keys = [_][]const u8{ "desktop", "android", "ios", "wasm", "web" };
+pub const known_asset_compression_keys = [_][]const u8{ "desktop", "android", "wasm", "web" };
 
 fn isKnownKey(name: []const u8) bool {
     for (known_asset_compression_keys) |k| {
@@ -153,9 +156,13 @@ pub const Finding = union(enum) {
 
     pub fn write(self: Finding, w: *std.Io.Writer) std.Io.Writer.Error!void {
         switch (self) {
-            .unknown_asset_compression_key => |k| try w.print(
+            .unknown_asset_compression_key => |k| if (removed_targets.lookup(k)) |r| {
+                try w.print("`.asset_compression.{s}` is ignored: ", .{k});
+                try removed_targets.writeReason(w, r);
+                try w.print(" Remove the `.{s}` key.", .{k});
+            } else try w.print(
                 "`.asset_compression.{s}` names no target this assembler generates for " ++
-                    "(desktop, android, ios, wasm); it is ignored",
+                    "(desktop, android, wasm); it is ignored",
                 .{k},
             ),
             .web_alias => try w.writeAll(
@@ -253,7 +260,7 @@ test "target keys: stripUnknown leaves a source with only known keys alone" {
         ".{ .name = \"g\" }",
         ".{ .name = \"g\", .asset_compression = .{} }",
         ".{ .name = \"g\", .asset_compression = .{ .android = .astc, .web = .astc } }",
-        ".{ .name = \"g\", .asset_compression = .{ .desktop = .png, .android = .astc, .ios = .astc, .wasm = .astc, .web = .png } }",
+        ".{ .name = \"g\", .asset_compression = .{ .desktop = .png, .android = .astc, .wasm = .astc, .web = .png } }",
         // Malformed: the typed parse's business.
         ".{ .name = \"g\", .asset_compression = .{ .xbox = } }",
     };
@@ -311,6 +318,28 @@ test "target keys: findings name unknown keys, the web alias, both spellings, an
     try testing.expectEqual(@as(usize, 0), bad.len);
 }
 
+test "target keys: .asset_compression.ios is stripped, and its warning names the removal (#951)" {
+    const src: [:0]const u8 = ".{ .name = \"g\", .asset_compression = .{ .ios = .astc, .android = .astc } }";
+    const out = (try stripUnknown(testing.allocator, src)) orelse return error.TestExpectedStrip;
+    defer testing.allocator.free(out);
+    try testing.expect(std.mem.indexOf(u8, out, "ios") == null);
+
+    const fs = try findings(testing.allocator, src, .{});
+    defer freeFindings(testing.allocator, fs);
+    try testing.expectEqual(@as(usize, 1), fs.len);
+    try testing.expectEqualStrings("ios", fs[0].unknown_asset_compression_key);
+    var buf: [512]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buf);
+    try fs[0].write(&w);
+    try testing.expect(std.mem.startsWith(u8, w.buffered(), "`.asset_compression.ios` is ignored: the 'ios' target was removed from labelle"));
+
+    // And the project still parses.
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const cfg = try plugin_params.parseProjectConfig(arena.allocator(), src);
+    try testing.expectEqual(config.AssetFormat.astc, cfg.asset_compression.formatFor(.android));
+}
+
 test "target keys: every finding renders a message" {
     const all = [_]Finding{ .{ .unknown_asset_compression_key = "xbox" }, .web_alias, .web_and_wasm, .platform_key };
     for (all) |f| {
@@ -336,10 +365,9 @@ test "target keys: Flying Platform's exact asset_compression literal gives ident
     // The literal FP ships, verbatim.
     const cfg = try parseForTest(arena.allocator(), ".{ .name = \"fp\", .asset_compression = .{ .android = .astc, .web = .astc } }");
     const ac = cfg.asset_compression;
-    // Pre-P1 behaviour: desktop/ios default png; android and wasm (via `.web`) astc.
+    // Pre-P1 behaviour: desktop default png; android and wasm (via `.web`) astc.
     try testing.expectEqual(config.AssetFormat.png, ac.formatFor(.desktop));
     try testing.expectEqual(config.AssetFormat.astc, ac.formatFor(.android));
-    try testing.expectEqual(config.AssetFormat.png, ac.formatFor(.ios));
     try testing.expectEqual(config.AssetFormat.astc, ac.formatFor(.wasm));
     // And nothing is stripped or rewritten: the parse saw the source as is.
     try testing.expect((try stripUnknown(testing.allocator, ".{ .name = \"fp\", .asset_compression = .{ .android = .astc, .web = .astc } }")) == null);
@@ -368,7 +396,6 @@ test "target keys: an unknown asset_compression key parses and is ignored per ta
     const ac = cfg.asset_compression;
     try testing.expectEqual(config.AssetFormat.png, ac.formatFor(.desktop));
     try testing.expectEqual(config.AssetFormat.astc, ac.formatFor(.android));
-    try testing.expectEqual(config.AssetFormat.png, ac.formatFor(.ios));
     try testing.expectEqual(config.AssetFormat.png, ac.formatFor(.wasm));
 }
 

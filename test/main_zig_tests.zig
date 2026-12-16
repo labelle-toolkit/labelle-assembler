@@ -4,12 +4,9 @@ const generate = @import("generator");
 const h = @import("helpers.zig");
 
 const engine_template = h.engine_template;
-const raylib_lifecycle = h.raylib_lifecycle;
-const sokol_lifecycle = h.sokol_lifecycle;
+const loop_lifecycle = h.loop_lifecycle;
 const bgfx_android_lifecycle = h.bgfx_android_lifecycle;
-const sokol_mobile_lifecycle = h.sokol_mobile_lifecycle;
 const null_lifecycle = h.null_lifecycle;
-const sokol_alloc_lifecycle = h.sokol_alloc_lifecycle;
 const empty_names = h.empty_names;
 const ScriptEntry = h.ScriptEntry;
 const empty_entries = h.empty_entries;
@@ -37,9 +34,9 @@ pub const MAIN_ZIG = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
-        }, raylib_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "MockEcsBackend") != null);
@@ -50,9 +47,9 @@ pub const MAIN_ZIG = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .zflecs,
-        }, raylib_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "EcsAdapter") != null);
@@ -67,9 +64,9 @@ pub const MAIN_ZIG = struct {
             .width = 1024,
             .height = 768,
             .target_fps = 120,
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
-        }, raylib_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "1024") != null);
@@ -82,9 +79,9 @@ pub const MAIN_ZIG = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
-        }, raylib_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "StubGui") != null);
@@ -95,10 +92,10 @@ pub const MAIN_ZIG = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
             .resolved_gui = testGuiRenderInterface("clay"),
-        }, raylib_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "gui_backend") != null);
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "StubGui") == null);
@@ -108,10 +105,10 @@ pub const MAIN_ZIG = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
             .resolved_gui = testGuiRawBackend("imgui"),
-        }, raylib_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "GuiBackend.init()") != null);
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "GuiBackend.shutdown()") != null);
@@ -121,10 +118,10 @@ pub const MAIN_ZIG = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
             .resolved_gui = testGuiRenderInterface("clay"),
-        }, raylib_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "GuiBackend.init()") == null);
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "GuiBackend.shutdown()") == null);
@@ -133,7 +130,7 @@ pub const MAIN_ZIG = struct {
     test "resolved_gui in zon includes labelle_gui dep" {
         const zon = try generate.generateBuildZigZon(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
             .resolved_gui = testGuiRenderInterface("clay"),
         }, null, null, null, .{});
@@ -144,7 +141,7 @@ pub const MAIN_ZIG = struct {
     test "resolved_gui raw_backend in zon includes gui_bridge dep" {
         const zon = try generate.generateBuildZigZon(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
             .resolved_gui = testGuiRawBackend("imgui"),
         }, null, null, null, .{});
@@ -158,9 +155,9 @@ pub const MAIN_ZIG = struct {
             .y_axis = .up,
             .name = "test-game",
             .height = 768,
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
-        }, raylib_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "setScreenHeight") != null);
@@ -173,7 +170,7 @@ pub const MAIN_ZIG = struct {
             .name = "test-game",
             .backend = .sdl,
             .ecs = .mock,
-        }, raylib_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "pub fn main()") != null);
@@ -239,9 +236,42 @@ pub const MAIN_ZIG = struct {
         try std.testing.expect(run_idx != null);
         try std.testing.expect(reg_idx.? < run_idx.?);
 
-        // bgfx must NOT call the no-op sokol hook path. (The emitted comment
+        // bgfx must NOT call the engine immersive hook. (The emitted comment
         // mentions enableImmersiveMode by name, so match the CALL form.)
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "engine.android.enableImmersiveMode(") == null);
+
+        // labelle-android removed the hook-based `immersive.enable`
+        // (assembler#933): the emitted comment no longer mentions it.
+        try std.testing.expect(std.mem.indexOf(u8, main_zig, "hook-based `enable`") == null);
+    }
+
+    test "bgfx android immersive with the android plugin calls immersive.applyUiThread (assembler#933)" {
+        // With labelle-android in `.plugins`, the registered UI-thread hide
+        // calls the plugin's `immersive.applyUiThread` with the running
+        // activity — the only immersive entry point left after
+        // labelle-android removed the hook-based `immersive.enable`.
+        h.setBgfxAndroidLifecycle();
+        defer h.clearLifecycleOverrides();
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
+            .name = "test-game",
+            .backend = .bgfx,
+            .platform = .android,
+            .ecs = .mock,
+            .android = .{ .immersive_mode = true },
+            .plugins = &.{.{ .name = "android", .repo = "github.com/labelle-toolkit/labelle-android", .version = "0.9.0" }},
+        }, bgfx_android_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        defer std.testing.allocator.free(main_zig);
+
+        const call = "android_pkg.immersive.applyUiThread(ctx.get_native_activity());";
+        const call_idx = std.mem.indexOf(u8, main_zig, call) orelse return error.TestUnexpectedResult;
+        // The call sits in the callback registered with the shell, before `run`.
+        const reg_idx = std.mem.indexOf(u8, main_zig, "android_app.setImmersiveCallback(&labelle_immersive.apply);") orelse return error.TestUnexpectedResult;
+        try std.testing.expect(call_idx < reg_idx);
+        try std.testing.expect(std.mem.indexOf(u8, main_zig, "const android_pkg = @import(\"android\");") != null);
+        // Nothing calls a hook-based `enable`.
+        try std.testing.expect(std.mem.indexOf(u8, main_zig, "immersive.enable(") == null);
+        try std.testing.expect(std.mem.indexOf(u8, main_zig, "hook-based `enable`") == null);
     }
 
     test "bgfx android does NOT register the immersive callback when immersive is off" {
@@ -270,30 +300,10 @@ pub const MAIN_ZIG = struct {
     // longer an enum baseline to compare against — the manifest declaration is
     // now the ONLY path. Each test drives that path (via `set*Lifecycle`, the
     // same values production resolves from the v2 manifest) and asserts the real
-    // callback SHAPE fired: the sokol-private readback / bgfx-shell markers plus
+    // callback SHAPE fired: the bgfx-shell markers plus
     // the exported callback entry points. (The output equals the pre-#461 enum
     // bytes — the deleted differential proved that; the committed goldens /
     // acme_callback golden lock the byte shape going forward.)
-
-    test "sokol desktop: manifest-declared lifecycle drives the sokol callback shape (#461)" {
-        h.setSokolLifecycle();
-        defer h.clearLifecycleOverrides();
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
-            .y_axis = .up,
-            .name = "test-game",
-            .backend = .sokol,
-            .ecs = .mock,
-        }, sokol_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
-        defer std.testing.allocator.free(main_zig);
-
-        // The sokol callback shape fired: exported C callbacks + the module-scope
-        // runner + the sokol-private GL/D3D11/Metal readback seam.
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "export fn init() callconv(.c)") != null);
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "export fn frame() callconv(.c)") != null);
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "export fn cleanup() callconv(.c)") != null);
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "var runner: Runner = undefined;") != null);
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "_sokol_preview") != null);
-    }
 
     test "bgfx android: manifest-declared lifecycle drives the bgfx-shell callback shape (#461)" {
         h.setBgfxAndroidLifecycle();
@@ -314,265 +324,15 @@ pub const MAIN_ZIG = struct {
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "var runner: Runner = undefined;") != null);
     }
 
-    test "sokol android registers the core Android backend seam before immersive (labelle-core#310)" {
-        h.setSokolLifecycle();
-        defer h.clearLifecycleOverrides();
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
-            .y_axis = .up,
-            .name = "test-game",
-            .backend = .sokol,
-            .platform = .android,
-            .ecs = .mock,
-            .android = .{ .immersive_mode = true },
-        }, sokol_mobile_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
-        defer std.testing.allocator.free(main_zig);
-
-        // Stage 3 (labelle-core#310): the generated `sokol_main()` registers the
-        // sokol backend's AndroidBackendContext with core, sourced from the
-        // backend adapter (`backend_input.android.backendContext()`), via the
-        // engine's core re-export.
-        const reg = "engine.core.registerAndroidBackend(@import(\"backend_input\").android.backendContext());";
-        const reg_idx = std.mem.indexOf(u8, main_zig, reg);
-        try std.testing.expect(reg_idx != null);
-
-        // The immersive call is still emitted (immersive_mode = true)...
-        const imm_idx = std.mem.indexOf(u8, main_zig, "engine.android.enableImmersiveMode();");
-        try std.testing.expect(imm_idx != null);
-
-        // ...and registration MUST precede it — core's immersive path reads the
-        // registered context's `get_native_activity`, so registering after would
-        // make it a no-op. Both run inside `sokol_main()` (the UI thread, before
-        // sokol registers its own ANativeActivity callbacks), so this textual
-        // ordering is also the runtime ordering. Core's gamepad source likewise
-        // reads the context lazily at first poll (well after `sokol_main()`), so
-        // registering at the top of `sokol_main()` precedes every consumer.
-        try std.testing.expect(reg_idx.? < imm_idx.?);
-    }
-
-    test "sokol android registers the backend seam even when immersive mode is off" {
-        // Gamepad detection needs the context regardless of immersive mode, so
-        // the registration is emitted on every sokol-Android build; only the
-        // immersive call is gated on `.android.immersive_mode`.
-        h.setSokolLifecycle();
-        defer h.clearLifecycleOverrides();
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
-            .y_axis = .up,
-            .name = "test-game",
-            .backend = .sokol,
-            .platform = .android,
-            .ecs = .mock,
-        }, sokol_mobile_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
-        defer std.testing.allocator.free(main_zig);
-
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "engine.core.registerAndroidBackend(") != null);
-        // No immersive call without the opt-in.
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "engine.android.enableImmersiveMode();") == null);
-    }
-
-    test "non-android sokol does NOT emit the Android backend registration" {
-        // Desktop sokol must not reference the Android seam — the registration
-        // is gated to sokol + Android in `buildImmersiveEntryCode`.
-        h.setSokolLifecycle();
-        defer h.clearLifecycleOverrides();
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
-            .y_axis = .up,
-            .name = "test-game",
-            .backend = .sokol,
-            .ecs = .mock,
-        }, sokol_mobile_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
-        defer std.testing.allocator.free(main_zig);
-
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "registerAndroidBackend") == null);
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "enableImmersiveMode") == null);
-    }
-
-    // ── iOS: Zig 0.16 SelfInfo override (#774) ──────────────────────────
-
-    fn genSokolMain(platform: generate.Platform, lifecycle: []const u8) ![]const u8 {
-        h.setSokolLifecycle();
-        defer h.clearLifecycleOverrides();
-        return generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
-            .y_axis = .up,
-            .name = "test-game",
-            .backend = .sokol,
-            .platform = platform,
-            .ecs = .mock,
-        }, lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
-    }
-
-    const selfinfo_decl = "pub const debug = if (@import(\"builtin\").target.os.tag == .ios) struct {\n    pub const SelfInfo = void;\n} else struct {};";
-
-    test "ios main.zig carries the root debug.SelfInfo = void override (#774)" {
-        const main_zig = try genSokolMain(.ios, sokol_mobile_lifecycle);
-        defer std.testing.allocator.free(main_zig);
-        try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, main_zig, selfinfo_decl));
-        try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, main_zig, "pub const debug ="));
-        // Golden: the whole iOS main.zig, so the override's placement (module
-        // root, next to the imports) is reviewed, not just its presence.
-        try std.testing.expectEqualStrings(@embedFile("goldens/sokol_ios_main.zig"), main_zig);
-    }
-
-    test "ios main.zig: a backend template that already declares root `debug` keeps the only copy (#774)" {
-        // labelle-sokol v0.8.1's mobile.txt ships its own override; emitting
-        // ours too would be a duplicate root decl (a compile error).
-        const with_own = sokol_mobile_lifecycle ++
-            \\// backend-owned override
-            \\pub const debug = if (@import("builtin").target.os.tag == .ios) struct {
-            \\    pub const SelfInfo = void;
-            \\} else struct {};
-            \\
-        ;
-        const main_zig = try genSokolMain(.ios, with_own);
-        defer std.testing.allocator.free(main_zig);
-        try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, main_zig, "pub const debug ="));
-        // ...and it is the backend's (the assembler's comment is absent).
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "// backend-owned override") != null);
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "labelle-assembler#774") == null);
-    }
-
-    test "ios main.zig with labelle-sokol v0.8.1's real mobile.txt (own override) has exactly one root debug (#774)" {
-        // Verbatim copy of labelle-sokol v0.8.1 `templates/mobile.txt`: the
-        // released template that already carries the override. No duplicate.
-        const main_zig = try genSokolMain(.ios, @embedFile("fixtures/sokol_v0.8.1_mobile.txt"));
-        defer std.testing.allocator.free(main_zig);
-        try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, main_zig, "pub const debug ="));
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "labelle-assembler#774") == null);
-    }
-
-    test "ios main.zig: a template root `debug` WITHOUT SelfInfo fails generate with a clear error (#774)" {
-        // The assembler cannot add a second root `debug`, and skipping its
-        // override would leave the iOS link broken — so it refuses.
-        const without = sokol_mobile_lifecycle ++
-            \\pub const debug = struct {
-            \\    pub const log_level = 3;
-            \\};
-            \\
-        ;
-        try std.testing.expectError(error.IosRootDebugWithoutSelfInfo, genSokolMain(.ios, without));
-        // Off iOS the same template is not judged (the override is iOS-only).
-        const desktop = try genSokolMain(.desktop, without);
-        defer std.testing.allocator.free(desktop);
-        try std.testing.expect(std.mem.indexOf(u8, desktop, "SelfInfo") == null);
-    }
-
-    test "ios main.zig: SelfInfo in a nested type or private does not count — generate fails (#774)" {
-        // `root.debug.SelfInfo` must be a DIRECT `pub` member; these root
-        // `debug`s have none, and a second root `debug` cannot be added.
-        const nested = sokol_mobile_lifecycle ++
-            \\pub const debug = struct {
-            \\    pub const Inner = struct {
-            \\        pub const SelfInfo = void;
-            \\    };
-            \\};
-            \\
-        ;
-        try std.testing.expectError(error.IosRootDebugWithoutSelfInfo, genSokolMain(.ios, nested));
-        const private = sokol_mobile_lifecycle ++
-            \\pub const debug = struct {
-            \\    const SelfInfo = void;
-            \\};
-            \\
-        ;
-        try std.testing.expectError(error.IosRootDebugWithoutSelfInfo, genSokolMain(.ios, private));
-    }
-
-    test "ios main.zig: backend AND engine templates both owning root debug.SelfInfo fail as duplicate owners (#774)" {
-        const owner =
-            \\pub const debug = if (@import("builtin").target.os.tag == .ios) struct {
-            \\    pub const SelfInfo = void;
-            \\} else struct {};
-            \\
-        ;
-        h.setSokolLifecycle();
-        defer h.clearLifecycleOverrides();
-        try std.testing.expectError(error.IosDuplicateRootDebug, generate.generateMainZigFromTemplate(std.testing.allocator, engine_template ++ owner, .{
-            .y_axis = .up,
-            .name = "test-game",
-            .backend = .sokol,
-            .platform = .ios,
-            .ecs = .mock,
-        }, sokol_mobile_lifecycle ++ owner, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions));
-        // One owner (the engine's) is fine: the assembler emits none.
-        const one = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template ++ owner, .{
-            .y_axis = .up,
-            .name = "test-game",
-            .backend = .sokol,
-            .platform = .ios,
-            .ecs = .mock,
-        }, sokol_mobile_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
-        defer std.testing.allocator.free(one);
-        try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, one, "pub const debug ="));
-        try std.testing.expect(std.mem.indexOf(u8, one, "labelle-assembler#774") == null);
-    }
-
-    fn genIosMainWith(engine_tmpl: []const u8, lifecycle: []const u8) ![]const u8 {
-        h.setSokolLifecycle();
-        defer h.clearLifecycleOverrides();
-        return generate.generateMainZigFromTemplate(std.testing.allocator, engine_tmpl, .{
-            .y_axis = .up,
-            .name = "test-game",
-            .backend = .sokol,
-            .platform = .ios,
-            .ecs = .mock,
-        }, lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
-    }
-
-    test "ios main.zig: a template `debug` inside a block that renders away does not count — the override IS emitted (#774)" {
-        // `has_gui` is false for this project, so the engine block holding
-        // the `debug` renders to nothing; ownership is judged on the
-        // rendered main.zig, where there is no root `debug` at all.
-        const engine_with_gated_debug = engine_template ++
-            \\{{#if has_gui}}pub const debug = struct {
-            \\    pub const SelfInfo = void;
-            \\};
-            \\{{/if}}
-        ;
-        const main_zig = try genIosMainWith(engine_with_gated_debug, sokol_mobile_lifecycle);
-        defer std.testing.allocator.free(main_zig);
-        try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, main_zig, "pub const debug ="));
-        try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, main_zig, selfinfo_decl));
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "labelle-assembler#774") != null);
-        // The slot never survives into the output.
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "ios-selfinfo-slot") == null);
-    }
-
-    test "ios main.zig: SelfInfo only in the branch iOS does NOT take fails generate (#774)" {
-        const wrong_branch = sokol_mobile_lifecycle ++
-            \\pub const debug = if (@import("builtin").target.os.tag == .ios) struct {} else struct {
-            \\    pub const SelfInfo = void;
-            \\};
-            \\
-        ;
-        try std.testing.expectError(error.IosRootDebugWithoutSelfInfo, genSokolMain(.ios, wrong_branch));
-    }
-
-    test "ios main.zig: a private root `debug` fails generate, even with SelfInfo (#774)" {
-        const private_debug = sokol_mobile_lifecycle ++
-            \\const debug = struct {
-            \\    pub const SelfInfo = void;
-            \\};
-            \\
-        ;
-        try std.testing.expectError(error.IosRootDebugWithoutSelfInfo, genSokolMain(.ios, private_debug));
-    }
-
-    test "non-iOS main.zig has no SelfInfo override (#774)" {
-        inline for (.{ generate.Platform.android, generate.Platform.desktop }) |p| {
-            const main_zig = try genSokolMain(p, sokol_mobile_lifecycle);
-            defer std.testing.allocator.free(main_zig);
-            try std.testing.expect(std.mem.indexOf(u8, main_zig, "SelfInfo") == null);
-        }
-    }
-
     // ── RFC-Y-AXIS-CONVENTION (#370) ────────────────────────────────────
 
     test "y_axis = .up overrides the project_y_axis const to .up" {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
             .y_axis = .up,
-        }, raylib_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         // The engine template's single `project_y_axis` const is overridden to
@@ -586,10 +346,10 @@ pub const MAIN_ZIG = struct {
     test "y_axis = .down overrides the project_y_axis const to .down" {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
             .y_axis = .down,
-        }, raylib_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         // The const is flipped to .down — and the .up default is gone.
@@ -604,16 +364,16 @@ pub const MAIN_ZIG = struct {
         // `.down`. The error is surfaced as `error.MissingYAxis`.
         const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
             // .y_axis intentionally omitted
-        }, raylib_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         try std.testing.expectError(error.MissingYAxis, result);
     }
 };
 
 pub const NULL_BACKEND = struct {
-    test "null backend generates headless main with no sokol_app.run" {
+    test "null backend generates a headless loop main, not exported callbacks" {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
@@ -622,8 +382,8 @@ pub const NULL_BACKEND = struct {
         }, null_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
-        // Real `pub fn main()` orchestrates the lifecycle — not a sokol
-        // export-fn triple driven by `sapp_run`.
+        // Real `pub fn main()` orchestrates the lifecycle — not an
+        // exported init/frame/cleanup callback triple.
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "pub fn main()") != null);
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "export fn init() callconv(.c) void") == null);
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "sapp_run") == null);
@@ -662,8 +422,8 @@ pub const NULL_BACKEND = struct {
         defer std.testing.allocator.free(main_zig);
 
         // No GPU → no GL/D3D11/Metal readback helpers, no publishFrame
-        // path. The raylib desktop branch (and the three sokol slices)
-        // own those; null must stay clear of every one of them.
+        // path. A declared loop-path readback
+        // owns those; null must stay clear of every one of them.
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "_preview_pbos") == null);
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "_gl_read_pixels") == null);
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "publishFrame") == null);
@@ -682,7 +442,7 @@ pub const NULL_BACKEND = struct {
             .name = "test-game",
             .backend_package = .{ .name = "nullfixture", .repo = "local:../nf" },
             .ecs = .mock,
-        }, raylib_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "assertBackend(@import(\"backend_gfx\"))") != null);
@@ -711,7 +471,7 @@ pub const NULL_BACKEND = struct {
             .name = "test-game",
             .backend_package = .{ .name = "nullfixture", .repo = "local:../nf" },
             .ecs = .mock,
-        }, raylib_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         // The four backend-sub-surface module bindings the version guards read.
@@ -770,9 +530,9 @@ pub const NULL_BACKEND = struct {
     test "external backend with a callback run-loop is rejected (not yet wired, #386)" {
         // `.platform = .wasm` forces `use_callback_lifecycle = true`; paired with
         // an external `backend_package` this must fail FAST rather than fall
-        // through the `cfg.backend == .sokol` checks into the raylib-wasm callback
-        // branch (cfg.backend sits at its `.raylib` default for an external
-        // backend). Callback-style external backends aren't wired through codegen
+        // through the backend-specific checks into the first-party wasm
+        // callback branch (an external backend named only by package has no
+        // enum tag). Callback-style external backends aren't wired through codegen
         // yet — only loop-style are.
         try std.testing.expectError(error.ExternalCallbackBackendUnsupported, generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
@@ -780,7 +540,7 @@ pub const NULL_BACKEND = struct {
             .platform = .wasm,
             .backend_package = .{ .name = "cbexternal", .repo = "local:../cb" },
             .ecs = .mock,
-        }, raylib_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions));
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions));
     }
 
     test "external bgfx-android is NOT rejected — it has a real callback dispatch path (#386)" {
@@ -803,39 +563,13 @@ pub const NULL_BACKEND = struct {
         defer std.testing.allocator.free(main_zig);
 
         // Took the bgfx-android callback path (owns android_main), not the error
-        // and not the raylib-wasm fallback.
+        // and not the generic wasm fallback.
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "export fn android_main(") != null);
-    }
-
-    test "external sokol-desktop is NOT rejected — it has a real callback dispatch path (#454)" {
-        // Regression-lock for the #454 re-check: sokol is a fully EXTERNAL
-        // backend (`builtinProvider(.sokol)` resolves to labelle-sokol) that
-        // declares a `.callback` run-loop + its lifecycle blocks in its v2
-        // manifest (modeled here by the overrides). The callback-external guard
-        // must NOT reject it — `lifecycle_ovr != null` makes
-        // `callback_dispatch_handled` true and the sokol callback dispatch has a
-        // real shape. This must generate the sokol callback main (export
-        // init/frame/cleanup), not `error.ExternalCallbackBackendUnsupported`.
-        h.setSokolLifecycle();
-        defer h.clearLifecycleOverrides();
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
-            .y_axis = .up,
-            .name = "test-game",
-            .backend = .sokol,
-            .platform = .desktop,
-            .backend_package = .{ .name = "sokol", .repo = "local:../sokol" },
-            .ecs = .mock,
-        }, sokol_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
-        defer std.testing.allocator.free(main_zig);
-
-        // Took the sokol callback path (exported init/frame/cleanup callbacks),
-        // not the error and not the raylib-wasm fallback.
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "export fn frame() callconv(.c) void") != null);
     }
 
     test "third-party callback backend with a declared lifecycle GENERATES (assembler#501)" {
         // The end goal: a STRING-NAMED callback backend (no enum tag, `cfg.backend`
-        // at its `.raylib` default) that declares its callback-lifecycle blocks in
+        // unset) that declares its callback-lifecycle blocks in
         // its v2 manifest generates a valid callback main — no
         // `error.ExternalCallbackBackendUnsupported`. The manifest declaration is
         // threaded via the `lifecycle_override` threadlocal (production resolves the
@@ -866,9 +600,8 @@ pub const NULL_BACKEND = struct {
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "runner.deinit();") != null);
         // NOT the loop shape — no `while (!shouldQuit())` marker.
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "shouldQuit") == null);
-        // NO backend-private holes leaked in: no sokol readback, no imgui bridge.
+        // NO backend-private holes leaked in: no readback, no imgui bridge.
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "imgui_bridge_handle_event") == null);
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "_sokol_preview") == null);
     }
 
     test "third-party callback main.zig matches its reviewed golden (assembler#501)" {
@@ -912,20 +645,22 @@ pub const NULL_BACKEND = struct {
         }, h.acme_callback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions));
     }
 
-    test "raylib desktop (external-by-default) STILL emits the PBO preview readback (#386 flip regression)" {
-        // Post-#386 flip `.backend = .raylib` resolves to labelle-raylib, so
-        // `cfg.isExternal()` is now true even for the DEFAULT raylib. The render
-        // gate must key off the RESOLVED backend NAME ("raylib"), not
+    test "an external loop backend that declares the readback emits the PBO preview readback (#386 flip regression, #943)" {
+        // Every built-in resolves to an external package since the #386 flip, so
+        // `cfg.isExternal()` is true for all of them. The render gate must key
+        // off the manifest's `.preview_readback` declaration, not
         // `!isExternal()` — otherwise the `{{preview_setup}}`/`{{preview_readback}}`
-        // holes (labelle-raylib's desktop template still carries them) fill EMPTY
-        // and the editor preview connects but publishes no frames.
+        // holes fill EMPTY and the socket preview connects but publishes no frames.
+        generate.main_template.loop_style_override = .loop;
+        generate.main_template.preview_readback_override = .window_preview_pbo;
+        defer h.clearLifecycleOverrides();
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .platform = .desktop,
             .ecs = .mock,
-        }, h.raylib_desktop_preview_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, h.loop_preview_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         // PBO readback setup (attach) + per-frame readback + the publish bridge
@@ -935,59 +670,60 @@ pub const NULL_BACKEND = struct {
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "_preview_pbo_publish_bridge") != null);
     }
 
-    test "a non-raylib external backend does NOT get raylib's PBO readback (#409 intent preserved)" {
+    test "an external backend without the declaration does NOT get the PBO readback (#409 intent preserved)" {
         // The gate must still EXCLUDE other/third-party external backends: their
-        // window module has no `preview_pbo`, so emitting raylib's readback would
-        // fail to compile. A backend whose resolved NAME is not "raylib" (here the
-        // `nullfixture` package, `cfg.backend` at its `.raylib` enum default) keeps
-        // the empty-readback path — same as null/sdl/bgfx/wgpu.
+        // window module has no `preview_pbo`, so emitting the readback would
+        // fail to compile. A backend whose manifest does not declare it (here the
+        // `nullfixture` package, no enum tag) keeps the empty-readback path —
+        // same as null/sdl/wgpu.
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
             .platform = .desktop,
             .backend_package = .{ .name = "nullfixture", .repo = "local:../nf" },
             .ecs = .mock,
-        }, h.raylib_desktop_preview_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, h.loop_preview_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "window.preview_pbo.attach(") == null);
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "window.preview_pbo.frame();") == null);
     }
 
-    test "raylib + sokol unchanged — null doesn't leak into other backends" {
+    test "loop + callback backends unchanged — null doesn't leak into other backends" {
         // Regression-lock: the headless main pattern must NOT appear in
-        // raylib's or sokol's generated output, and each backend's
-        // existing rendering wiring stays intact.
-        const raylib_main = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+        // a loop backend's (bgfx desktop) or a callback backend's generated
+        // output, and each backend's existing rendering wiring stays intact.
+        const loop_main = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
-        }, raylib_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
-        defer std.testing.allocator.free(raylib_main);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        defer std.testing.allocator.free(loop_main);
 
-        // Frame-counter loop is null-only; raylib uses shouldQuit.
-        try std.testing.expect(std.mem.indexOf(u8, raylib_main, "while (frame < max_frames)") == null);
-        try std.testing.expect(std.mem.indexOf(u8, raylib_main, "shouldQuit") != null);
+        // Frame-counter loop is null-only; a loop backend uses shouldQuit.
+        try std.testing.expect(std.mem.indexOf(u8, loop_main, "while (frame < max_frames)") == null);
+        try std.testing.expect(std.mem.indexOf(u8, loop_main, "shouldQuit") != null);
         // Rendering path intact.
-        try std.testing.expect(std.mem.indexOf(u8, raylib_main, "g.render()") != null);
+        try std.testing.expect(std.mem.indexOf(u8, loop_main, "g.render()") != null);
 
-        // Sokol takes the manifest-driven callback shape (raylib above stays on
-        // the loop path — its generation ran before the override is set).
-        h.setSokolLifecycle();
+        // A callback backend takes the manifest-driven callback shape (bgfx
+        // above stays on the loop path — its generation ran before the override
+        // is set).
+        h.setAcmeCallbackLifecycle();
         defer h.clearLifecycleOverrides();
-        const sokol_main = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+        const callback_main = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .sokol,
+            .backend_package = h.acme_callback_fixture_package,
             .ecs = .mock,
-        }, sokol_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
-        defer std.testing.allocator.free(sokol_main);
+        }, h.acme_callback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        defer std.testing.allocator.free(callback_main);
 
-        // Sokol uses callback exports, not a frame counter.
-        try std.testing.expect(std.mem.indexOf(u8, sokol_main, "while (frame < max_frames)") == null);
-        try std.testing.expect(std.mem.indexOf(u8, sokol_main, "export fn frame()") != null);
-        try std.testing.expect(std.mem.indexOf(u8, sokol_main, "g.render()") != null);
+        // A callback backend uses callback exports, not a frame counter.
+        try std.testing.expect(std.mem.indexOf(u8, callback_main, "while (frame < max_frames)") == null);
+        try std.testing.expect(std.mem.indexOf(u8, callback_main, "export fn frame()") != null);
+        try std.testing.expect(std.mem.indexOf(u8, callback_main, "g.render()") != null);
     }
 };
 
@@ -1001,10 +737,10 @@ pub const PLUGIN_CONTROLLERS = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = plugins_two,
-        }, raylib_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         // Scaffold struct is emitted
@@ -1024,8 +760,8 @@ pub const PLUGIN_CONTROLLERS = struct {
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "pub fn deinit(game: anytype) void") != null);
 
         // deinit is arity-dispatched (labelle-assembler#593): module-singleton
-        // controllers declare `deinit()` (e.g. labelle-scripting's process-wide
-        // VM), stateful ones keep `deinit(game)` — both must compile.
+        // controllers declare `deinit()` (e.g. a process-wide runtime),
+        // stateful ones keep `deinit(game)` — both must compile.
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "if (comptime @typeInfo(@TypeOf(C.deinit)).@\"fn\".param_types.len == 0) C.deinit() else C.deinit(game);") != null);
     }
 
@@ -1033,10 +769,10 @@ pub const PLUGIN_CONTROLLERS = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = plugins_two,
-        }, raylib_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "try PluginControllers.setup(&g);") != null);
@@ -1053,10 +789,10 @@ pub const PLUGIN_CONTROLLERS = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = plugins_two,
-        }, raylib_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         const rm_idx = std.mem.indexOf(u8, main_zig, "PluginSystems.renderMeshes(&g);") orelse return error.NotFound;
@@ -1065,16 +801,50 @@ pub const PLUGIN_CONTROLLERS = struct {
         try std.testing.expect(render_idx < rm_idx);
     }
 
-    test "plugins present wires controllers into init/cleanup (sokol callback backend)" {
-        h.setSokolLifecycle();
+    test "plugins present emits the always-run frameBegin phase before the tick gate (engine#957)" {
+        // `PluginSystems.frameBegin` runs every frame, paused or not, so it
+        // must sit BEFORE the `scaled_dt > 0` gate around the plugin ticks,
+        // and before `g.tick(dt)`. Guarded by `@hasDecl` for older engines.
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
+            .name = "test-game",
+            .backend = .bgfx,
+            .ecs = .mock,
+            .plugins = plugins_two,
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        defer std.testing.allocator.free(main_zig);
+
+        const fb_idx = std.mem.indexOf(u8, main_zig, "if (comptime @hasDecl(PluginSystems, \"frameBegin\")) PluginSystems.frameBegin(&g, dt);") orelse return error.NotFound;
+        const gate_idx = std.mem.indexOf(u8, main_zig, "if (scaled_dt > 0) {") orelse return error.NotFound;
+        const tick_idx = std.mem.indexOf(u8, main_zig, "PluginSystems.tick(&g, scaled_dt);") orelse return error.NotFound;
+        try std.testing.expect(fb_idx < gate_idx);
+        try std.testing.expect(gate_idx < tick_idx);
+        // Exactly once per frame.
+        try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, main_zig, "PluginSystems.frameBegin(&g, dt);"));
+    }
+
+    test "no plugins emits no frameBegin call (engine#957)" {
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
+            .name = "test-game",
+            .backend = .bgfx,
+            .ecs = .mock,
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        defer std.testing.allocator.free(main_zig);
+
+        try std.testing.expect(std.mem.indexOf(u8, main_zig, "frameBegin") == null);
+    }
+
+    test "plugins present wires controllers into init/cleanup (callback backend)" {
+        h.setAcmeCallbackLifecycle();
         defer h.clearLifecycleOverrides();
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .sokol,
+            .backend_package = h.acme_callback_fixture_package,
             .ecs = .mock,
             .plugins = plugins_two,
-        }, sokol_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, h.acme_callback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         // Callback backends can't `try` in `void` init, so setup uses `catch @panic`.
@@ -1087,10 +857,10 @@ pub const PLUGIN_CONTROLLERS = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = &.{},
-        }, raylib_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "PluginControllers") == null);
@@ -1119,10 +889,10 @@ pub const PLUGIN_CONTROLLERS = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = plugins_two,
-        }, raylib_lifecycle, entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         // Plugin script lives under `<target>/scripts/.plugin_pathfinder/…`
@@ -1143,10 +913,10 @@ pub const PLUGIN_CONTROLLERS = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = plugins_two,
-        }, raylib_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         const pathfinder_idx = std.mem.indexOf(u8, main_zig, "@import(\"pathfinder\")") orelse return error.NotFound;
@@ -1159,31 +929,33 @@ pub const PLUGIN_CONTROLLERS = struct {
     }
 };
 
-pub const SOKOL = struct {
+// Generic callback-lifecycle codegen, driven through the neutral third-party
+// `acme_callback` fixture (runner_module_var + cleanup_callback only).
+pub const CALLBACK_LIFECYCLE = struct {
     test "sets renderer screen height" {
-        h.setSokolLifecycle();
+        h.setAcmeCallbackLifecycle();
         defer h.clearLifecycleOverrides();
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
             .height = 600,
-            .backend = .sokol,
+            .backend_package = h.acme_callback_fixture_package,
             .ecs = .mock,
-        }, sokol_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, h.acme_callback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "setScreenHeight") != null);
     }
 
     test "generates callback-style main" {
-        h.setSokolLifecycle();
+        h.setAcmeCallbackLifecycle();
         defer h.clearLifecycleOverrides();
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .sokol,
+            .backend_package = h.acme_callback_fixture_package,
             .ecs = .mock,
-        }, sokol_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, h.acme_callback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "export fn init() callconv(.c)") != null);
@@ -1192,14 +964,14 @@ pub const SOKOL = struct {
     }
 
     test "uses module-level runner var" {
-        h.setSokolLifecycle();
+        h.setAcmeCallbackLifecycle();
         defer h.clearLifecycleOverrides();
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .sokol,
+            .backend_package = h.acme_callback_fixture_package,
             .ecs = .mock,
-        }, sokol_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, h.acme_callback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "var runner: Runner = undefined;") != null);
@@ -1208,16 +980,16 @@ pub const SOKOL = struct {
     }
 
     test "initial_prefab overrides default jsonc_scene_names[0]" {
-        h.setSokolLifecycle();
+        h.setAcmeCallbackLifecycle();
         defer h.clearLifecycleOverrides();
         const jsonc_scenes = &[_][]const u8{ "intro", "main_menu", "gameplay" };
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .sokol,
+            .backend_package = h.acme_callback_fixture_package,
             .ecs = .mock,
             .initial_prefab = "main_menu",
-        }, sokol_lifecycle, empty_entries, empty_names, jsonc_scenes, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, h.acme_callback_lifecycle, empty_entries, empty_names, jsonc_scenes, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "g.setScene(\"main_menu\")") != null);
@@ -1225,16 +997,16 @@ pub const SOKOL = struct {
     }
 
     test "initial_scene legacy alias still overrides default jsonc_scene_names[0]" {
-        h.setSokolLifecycle();
+        h.setAcmeCallbackLifecycle();
         defer h.clearLifecycleOverrides();
         const jsonc_scenes = &[_][]const u8{ "intro", "main_menu", "gameplay" };
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .sokol,
+            .backend_package = h.acme_callback_fixture_package,
             .ecs = .mock,
             .initial_scene = "main_menu",
-        }, sokol_lifecycle, empty_entries, empty_names, jsonc_scenes, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, h.acme_callback_lifecycle, empty_entries, empty_names, jsonc_scenes, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "g.setScene(\"main_menu\")") != null);
@@ -1246,16 +1018,16 @@ pub const SOKOL = struct {
     // loop must switch to it after boot unless the project opted out.
 
     test "--scene: generated main switches to the requested scene by default" {
-        h.setSokolLifecycle();
+        h.setAcmeCallbackLifecycle();
         defer h.clearLifecycleOverrides();
         const jsonc_scenes = &[_][]const u8{ "intro", "main_menu", "gameplay" };
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .sokol,
+            .backend_package = h.acme_callback_fixture_package,
             .ecs = .mock,
             .initial_prefab = "intro",
-        }, sokol_lifecycle, empty_entries, empty_names, jsonc_scenes, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, h.acme_callback_lifecycle, empty_entries, empty_names, jsonc_scenes, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         // Boot is unchanged: still the initial prefab (cli#229's race).
@@ -1273,17 +1045,17 @@ pub const SOKOL = struct {
     }
 
     test "--scene: .scene_override = .project leaves it to the project" {
-        h.setSokolLifecycle();
+        h.setAcmeCallbackLifecycle();
         defer h.clearLifecycleOverrides();
         const jsonc_scenes = &[_][]const u8{ "intro", "main_menu" };
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .sokol,
+            .backend_package = h.acme_callback_fixture_package,
             .ecs = .mock,
             .initial_prefab = "intro",
             .scene_override = .project,
-        }, sokol_lifecycle, empty_entries, empty_names, jsonc_scenes, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, h.acme_callback_lifecycle, empty_entries, empty_names, jsonc_scenes, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "honourRequestedScene") == null);
@@ -1291,14 +1063,14 @@ pub const SOKOL = struct {
     }
 
     test "--scene: no JSONC scenes, nothing to switch to, no hook" {
-        h.setSokolLifecycle();
+        h.setAcmeCallbackLifecycle();
         defer h.clearLifecycleOverrides();
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .sokol,
+            .backend_package = h.acme_callback_fixture_package,
             .ecs = .mock,
-        }, sokol_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, h.acme_callback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "honourRequestedScene") == null);
@@ -1307,7 +1079,7 @@ pub const SOKOL = struct {
     test "initial_prefab wins over deprecated initial_scene when both set" {
         var cfg = generate.ProjectConfig{
             .name = "test-game",
-            .backend = .sokol,
+            .backend = .bgfx,
             .ecs = .mock,
             .initial_prefab = "main_menu",
             .initial_scene = "intro",
@@ -1320,7 +1092,7 @@ pub const SOKOL = struct {
     test "normalizeInitialPrefab migrates legacy initial_scene" {
         var cfg = generate.ProjectConfig{
             .name = "test-game",
-            .backend = .sokol,
+            .backend = .bgfx,
             .ecs = .mock,
             .initial_scene = "intro",
         };
@@ -1330,69 +1102,19 @@ pub const SOKOL = struct {
     }
 
     test "resolved_gui with lifecycle generates init in callback and shutdown in cleanup" {
-        h.setSokolLifecycle();
+        h.setAcmeCallbackLifecycle();
         defer h.clearLifecycleOverrides();
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .sokol,
+            .backend_package = h.acme_callback_fixture_package,
             .ecs = .mock,
             .resolved_gui = testGuiRawBackend("imgui"),
-        }, sokol_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, h.acme_callback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "GuiBackend.init()") != null);
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "GuiBackend.shutdown()") != null);
-    }
-
-    // Regression: labelle-cli#198. The generator used to emit
-    // `const allocator = std.heap.c_allocator;` at module scope AND
-    // `const allocator = std.heap.c_allocator;` inside `initInner`, so
-    // Zig rejected the sokol+wasm build with a "local constant shadows
-    // declaration" error before any of the game code could compile.
-    // For wasm, the inner declaration must be omitted (allocator is
-    // already in scope from the module-level `{{allocator_decl}}`).
-    test "wasm: no duplicate const allocator declaration in main.zig" {
-        h.setSokolLifecycle();
-        defer h.clearLifecycleOverrides();
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
-            .y_axis = .up,
-            .name = "test-game",
-            .backend = .sokol,
-            .platform = .wasm,
-            .ecs = .mock,
-        }, sokol_alloc_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
-        defer std.testing.allocator.free(main_zig);
-
-        // The module-scope decl must still be emitted — that's where
-        // `allocator` lives for the whole generated file on wasm.
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "const allocator = std.heap.c_allocator;") != null);
-
-        // But there must be only one such declaration anywhere in the
-        // file — the inner one inside `initInner` would shadow it.
-        const needle = "const allocator = std.heap.c_allocator;";
-        const first = std.mem.indexOf(u8, main_zig, needle) orelse return error.NotFound;
-        const after = main_zig[first + needle.len ..];
-        try std.testing.expect(std.mem.indexOf(u8, after, needle) == null);
-    }
-
-    // Counter-test: desktop sokol must still emit the inner alias so
-    // `initInner` can refer to `allocator` (the module scope only has
-    // `var gpa = ...`, not `const allocator = ...`).
-    test "desktop: initInner declares allocator from gpa" {
-        h.setSokolLifecycle();
-        defer h.clearLifecycleOverrides();
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
-            .y_axis = .up,
-            .name = "test-game",
-            .backend = .sokol,
-            .platform = .desktop,
-            .ecs = .mock,
-        }, sokol_alloc_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
-        defer std.testing.allocator.free(main_zig);
-
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "var gpa = std.heap.DebugAllocator") != null);
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "const allocator = gpa.allocator();") != null);
     }
 };
 
@@ -1402,9 +1124,9 @@ pub const EMBED_SCENES = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
-        }, raylib_lifecycle, empty_entries, empty_names, jsonc_scenes, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, jsonc_scenes, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "@embedFile(\"scenes/intro.jsonc\")") != null);
@@ -1442,9 +1164,9 @@ pub const GAME_EVENT_VARIANT_NAMES = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, events_test_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
-        }, raylib_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, event_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, event_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         // Import alias uses the basename verbatim — `anim_transition`,
@@ -1462,9 +1184,9 @@ pub const GAME_EVENT_VARIANT_NAMES = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, events_test_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
-        }, raylib_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, event_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, event_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "worker_eat_start: worker_eat_start.WorkerEatStart") != null);
@@ -1474,77 +1196,28 @@ pub const GAME_EVENT_VARIANT_NAMES = struct {
     }
 };
 
-// ── Editor-preview wasm splice (labelle-studio Play mode, Phase 3) ──────────
-// The assembler side of the studio's Play mode: an editor-preview generation
-// (`cfg.editor_preview`, activated by LABELLE_EDITOR_PREVIEW=1 /
-// --editor-preview, wasm-only) fills the `{{editor_bind}}` /
-// `{{editor_sim_open}}` / `{{editor_sim_close}}` holes a backend's wasm
-// template declares (labelle-bgfx ≥ 0.6.1 first) so the generated main binds
-// `engine.editor_api` and gates the sim; a non-preview generation fills them
-// EMPTY and must reproduce the pre-preview bytes exactly.
-pub const EDITOR_PREVIEW = struct {
-    fn genBgfxWasm(editor_preview: bool) ![]const u8 {
+// ── Legacy editor-preview holes (labelle-assembler#916) ────────────────────
+// labelle-studio's Play mode (the editor-preview splice) was removed, but the
+// released bgfx/wgpu wasm templates still declare `{{editor_bind}}` /
+// `{{editor_sim_open}}` / `{{editor_sim_close}}`. The assembler fills them
+// EMPTY so those templates keep generating the plain game loop, with no
+// leaked placeholder and no editor code.
+pub const LEGACY_EDITOR_HOLES = struct {
+    fn genBgfxWasm() ![]const u8 {
         return generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
             .backend = .bgfx,
             .platform = .wasm,
-            .editor_preview = editor_preview,
             .ecs = .mock,
         }, h.bgfx_wasm_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
     }
 
-    test "editor-preview bgfx-wasm main.zig matches its reviewed golden" {
-        // Golden for the three splice points (same discipline as
-        // `acme_callback_main.zig`, #501): bind / sim gate / frame sync in
-        // the bgfx wasm callback shape. Regenerate + re-review on an
-        // intentional change.
-        const main_zig = try genBgfxWasm(true);
-        defer std.testing.allocator.free(main_zig);
-
-        const golden = @embedFile("goldens/bgfx_wasm_editor_preview_main.zig");
-        try std.testing.expectEqualStrings(golden, main_zig);
-    }
-
-    test "editor-preview splice: bind before the main loop, sim gated, frame after sim" {
-        const main_zig = try genBgfxWasm(true);
-        defer std.testing.allocator.free(main_zig);
-
-        // (1) bind — once at startup, after setup (runner.setup is the tail
-        // of {{setup_code}}), BEFORE emscripten_set_main_loop.
-        const bind_at = std.mem.indexOf(u8, main_zig, "engine.editor_api.bind(&g, &runner);").?;
-        const setup_at = std.mem.indexOf(u8, main_zig, "runner.setup(&g);").?;
-        const loop_at = std.mem.indexOf(u8, main_zig, "emscripten_set_main_loop(&gameFrame").?;
-        try std.testing.expect(setup_at < bind_at);
-        try std.testing.expect(bind_at < loop_at);
-
-        // (2) sim gate — shouldTick opens BEFORE the tick block; the close
-        // brace + frame(&g) land AFTER g.tick(dt) and BEFORE the render half.
-        const gate_at = std.mem.indexOf(u8, main_zig, "if (engine.editor_api.shouldTick()) {").?;
-        const tick_at = std.mem.indexOf(u8, main_zig, "runner.tick(&g, scaled_dt);").?;
-        const gtick_at = std.mem.indexOf(u8, main_zig, "g.tick(dt);").?;
-        const frame_at = std.mem.indexOf(u8, main_zig, "engine.editor_api.frame(&g);").?;
-        const render_at = std.mem.indexOf(u8, main_zig, "window.beginFrame();").?;
-        try std.testing.expect(gate_at < tick_at);
-        try std.testing.expect(tick_at < gtick_at);
-        try std.testing.expect(gtick_at < frame_at);
-        try std.testing.expect(frame_at < render_at);
-
-        // (3) stale-engine guard — a pin without editor_api fails with the
-        // actionable @compileError, not a bare missing-member error.
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "@hasDecl(engine, \"editor_api\")") != null);
-
-        // No template hole leaked through unfilled.
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "{{editor_") == null);
-    }
-
-    test "NON-preview generation against the hole-bearing template emits NO editor code" {
-        // The byte-identity property: the SAME (hole-bearing) wasm template,
-        // preview off → no editor_api anywhere, no leaked `{{editor_*}}`
-        // placeholder, and the splice lines collapse to the pre-preview
-        // shape (`g.tick(dt);` followed by a blank line, `{{setup_code}}`
-        // directly followed by the emscripten_set_main_loop call).
-        const main_zig = try genBgfxWasm(false);
+    test "a wasm template with the legacy editor holes generates NO editor code" {
+        // The holes collapse to the plain shape (`g.tick(dt);` followed by a
+        // blank line, `{{setup_code}}` directly followed by the
+        // emscripten_set_main_loop call).
+        const main_zig = try genBgfxWasm();
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "editor_api") == null);
@@ -1553,94 +1226,8 @@ pub const EDITOR_PREVIEW = struct {
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "    emscripten_set_main_loop(&gameFrame, 0, 1);") != null);
     }
 
-    test "editor_preview is inert off wasm (the wasm-only rule at the codegen layer)" {
-        // `generate` normalizes the flag off for non-wasm platforms, but the
-        // codegen layer must ALSO ignore a stray flag: a desktop generation
-        // with editor_preview set emits no editor code (its template has no
-        // holes and the splice is wasm-gated).
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
-            .y_axis = .up,
-            .name = "test-game",
-            .backend = .raylib,
-            .platform = .desktop,
-            .editor_preview = true,
-            .ecs = .mock,
-        }, raylib_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
-        defer std.testing.allocator.free(main_zig);
-
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "editor_api") == null);
-    }
-
-    /// Minimal wasm-shaped lifecycle with each editor hole individually
-    /// toggleable — the partial-hole matrix for the all-or-nothing check
-    /// (#526 review, CodeRabbit Major + codex P2). With all three toggled
-    /// off this is the PRE-0.6.1 bgfx wasm shape (no holes at all).
-    fn wasmTmpl(comptime bind: bool, comptime sim_open: bool, comptime sim_close: bool) []const u8 {
-        return "{{module_vars}}var g: AssembledGame = undefined;\n" ++
-            "{{hooks_init_block}}\n" ++
-            "fn gameFrame() callconv(.c) void {\n" ++
-            "    const dt: f32 = 0.016;\n" ++
-            "{{preview_heartbeat}}" ++ (if (sim_open) "{{editor_sim_open}}" else "") ++ "{{tick_code}}    g.tick(dt);\n" ++
-            (if (sim_close) "{{editor_sim_close}}" else "") ++ "\n" ++
-            "    window.beginFrame();\n" ++
-            "    window.endFrame();\n" ++
-            "}\n" ++
-            "pub fn main() !void {\n" ++
-            "    const allocator = std.heap.c_allocator;\n" ++
-            "    g = AssembledGame.init(allocator);\n" ++
-            "    g.setHooks(&hooks);\n" ++
-            "{{preview_setup}}{{setup_code}}" ++ (if (bind) "{{editor_bind}}" else "") ++ "    emscripten_set_main_loop(&gameFrame, 0, 1);\n" ++
-            "}\n";
-    }
-
-    fn genPreviewWith(comptime tmpl: []const u8) ![]const u8 {
-        return generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
-            .y_axis = .up,
-            .name = "test-game",
-            .backend = .bgfx,
-            .platform = .wasm,
-            .editor_preview = true,
-            .ecs = .mock,
-        }, tmpl, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
-    }
-
-    test "editor preview against a wasm template WITHOUT the holes is a hard error" {
-        // A backend whose wasm template predates the editor holes cannot
-        // produce a drivable Play-mode build — silently emitting a non-editor
-        // main would leave the studio connecting to a game it cannot drive.
-        try std.testing.expectError(error.EditorPreviewUnsupportedByBackend, genPreviewWith(comptime wasmTmpl(false, false, false)));
-    }
-
-    test "editor preview: a PARTIAL hole set is rejected, never partially spliced" {
-        // All-or-nothing (#526 review, CodeRabbit Major + codex P2):
-        // `tpl.render` silently drops values for undeclared holes, so a
-        // partial set would generate a syntactically broken main.zig (sim
-        // gate opened but never closed) or a silently un-gated one (bind
-        // without shouldTick/frame). Each hole individually missing must be
-        // the SAME hard error the hole-less template gets.
-        // missing {{editor_bind}} only:
-        try std.testing.expectError(error.EditorPreviewUnsupportedByBackend, genPreviewWith(comptime wasmTmpl(false, true, true)));
-        // missing {{editor_sim_open}} only:
-        try std.testing.expectError(error.EditorPreviewUnsupportedByBackend, genPreviewWith(comptime wasmTmpl(true, false, true)));
-        // missing {{editor_sim_close}} only:
-        try std.testing.expectError(error.EditorPreviewUnsupportedByBackend, genPreviewWith(comptime wasmTmpl(true, true, false)));
-    }
-
-    test "editor preview: the SAME minimal template with all three holes generates the full splice" {
-        // Positive control for the matrix above: the all-holes variant of the
-        // exact template the partial cases reject must generate — with all
-        // three splice points present (bind + gate + frame sync) and no
-        // leaked `{{editor_*}}` placeholder.
-        const main_zig = try genPreviewWith(comptime wasmTmpl(true, true, true));
-        defer std.testing.allocator.free(main_zig);
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "engine.editor_api.bind(&g, &runner);") != null);
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "if (engine.editor_api.shouldTick()) {") != null);
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "engine.editor_api.frame(&g);") != null);
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "{{editor_") == null);
-    }
-
-    test "editor-preview main.zig is syntactically valid Zig" {
-        const main_zig = try genBgfxWasm(true);
+    test "the main.zig generated from the legacy-hole template is syntactically valid Zig" {
+        const main_zig = try genBgfxWasm();
         defer std.testing.allocator.free(main_zig);
         const dup = try std.testing.allocator.dupeSentinel(u8, main_zig, 0);
         defer std.testing.allocator.free(dup);
@@ -1655,7 +1242,7 @@ pub const EDITOR_PREVIEW = struct {
 // pattern as pack_scans / loop_style_override) and asserts the generated
 // `init()` registers the `.tmx` and its tileset image through the engine's
 // `addEmbeddedTilemapAsset` API — the `.try_style` (loop backends) and
-// `.catch_panic_style` (sokol/wasm callback) spellings.
+// `.catch_panic_style` (callback / wasm) spellings.
 pub const TILEMAP_EMBED = struct {
     const Registration = generate.tilemap_scan.Registration;
 
@@ -1671,9 +1258,9 @@ pub const TILEMAP_EMBED = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
-        }, raylib_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "try g.addEmbeddedTilemapAsset(\"colony_map\", @embedFile(\"assets/colony_map.tmx\"));") != null);
@@ -1686,9 +1273,9 @@ pub const TILEMAP_EMBED = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
-        }, raylib_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "addEmbeddedTilemapAsset") == null);
@@ -1714,7 +1301,7 @@ pub const SYSTEM_LOCALE = struct {
     }
 
     test "a locale-less project emits no device-language call" {
-        const main_zig = try generateMain(.desktop, raylib_lifecycle);
+        const main_zig = try generateMain(.desktop, loop_lifecycle);
         defer std.testing.allocator.free(main_zig);
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "applySystemLocale") == null);
     }
@@ -1722,7 +1309,7 @@ pub const SYSTEM_LOCALE = struct {
     test "desktop loop main applies the device language before runner.setup" {
         generate.main_template.i18n_enabled = true;
         defer generate.main_template.i18n_enabled = false;
-        const main_zig = try generateMain(.desktop, raylib_lifecycle);
+        const main_zig = try generateMain(.desktop, loop_lifecycle);
         defer std.testing.allocator.free(main_zig);
         const call_idx = std.mem.indexOf(u8, main_zig, apply_call) orelse return error.NotFound;
         const setup_idx = std.mem.indexOf(u8, main_zig, "runner.setup(&g);") orelse return error.NotFound;
@@ -1784,7 +1371,7 @@ pub const WINDOW_ICON = struct {
             .name = "test-game",
             .backend = .bgfx,
             .ecs = .mock,
-        }, raylib_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         const icon_idx = std.mem.indexOf(u8, main_zig, icon_call_default) orelse return error.NotFound;
@@ -1801,10 +1388,10 @@ pub const WINDOW_ICON = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
             .app_icon = "branding/icon.png",
-        }, raylib_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, icon_call_custom) != null);
@@ -1816,10 +1403,10 @@ pub const WINDOW_ICON = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
             .app_icon = "",
-        }, raylib_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
         try std.testing.expect(std.mem.indexOf(u8, main_zig, icon_call_default) != null);
     }
@@ -1865,7 +1452,7 @@ pub const CURSOR_BINDING = struct {
         try std.testing.expect(init < bind and bind < setup);
     }
     test "loop startup binds cursor after game init and before scripts" {
-        const source = try SYSTEM_LOCALE.generateMain(.desktop, raylib_lifecycle);
+        const source = try SYSTEM_LOCALE.generateMain(.desktop, loop_lifecycle);
         defer std.testing.allocator.free(source);
         try verify(source);
     }
@@ -1879,14 +1466,23 @@ pub const CURSOR_BINDING = struct {
 };
 
 pub const WASM_STD_LOG = struct {
-    fn generateSokol(lifecycle: []const u8) ![]const u8 {
-        h.setSokolLifecycle();
+    // A third-party callback backend on wasm (the `acme_callback` lifecycle
+    // decl + entry template, which declares neither `std_options` nor `panic`),
+    // so the wasm logger/panic splice is exercised without backend-private holes.
+    fn generateWasm(lifecycle: []const u8) ![]const u8 {
+        h.setAcmeCallbackLifecycle();
         defer h.clearLifecycleOverrides();
-        return SYSTEM_LOCALE.generateMain(.wasm, lifecycle);
+        return generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
+            .name = "test-game",
+            .backend_package = h.acme_callback_fixture_package,
+            .platform = .wasm,
+            .ecs = .mock,
+        }, lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
     }
 
     test "wasm routes std.log through printf instead of failing debug IO" {
-        const source = try generateSokol(sokol_alloc_lifecycle);
+        const source = try generateWasm(h.acme_callback_lifecycle);
         defer std.testing.allocator.free(source);
 
         try std.testing.expect(std.mem.indexOf(u8, source, "pub const std_options_debug_io = std.Io.failing;") != null);
@@ -1900,8 +1496,8 @@ pub const WASM_STD_LOG = struct {
     }
 
     test "backend options without a logger receive the wasm fallback" {
-        const lifecycle = sokol_alloc_lifecycle ++ "\npub const std_options: std.Options = .{ .log_level = .warn };\n";
-        const source = try generateSokol(lifecycle);
+        const lifecycle = h.acme_callback_lifecycle ++ "\npub const std_options: std.Options = .{ .log_level = .warn };\n";
+        const source = try generateWasm(lifecycle);
         defer std.testing.allocator.free(source);
 
         try std.testing.expect(std.mem.indexOf(u8, source, "labelleWasmLogOptions(.{ .log_level = .warn })") != null);
@@ -1912,15 +1508,15 @@ pub const WASM_STD_LOG = struct {
 
     test "backend std_options permits whitespace before declaration separators" {
         const lifecycles = [_][]const u8{
-            sokol_alloc_lifecycle ++ "\npub const std_options : std.Options = .{};\n",
-            sokol_alloc_lifecycle ++ "\npub const std_options\t= std.Options{};\n",
+            h.acme_callback_lifecycle ++ "\npub const std_options : std.Options = .{};\n",
+            h.acme_callback_lifecycle ++ "\npub const std_options\t= std.Options{};\n",
         };
         const declarations = [_][]const u8{
             "pub const std_options : std.Options = labelleWasmLogOptions(",
             "pub const std_options\t= labelleWasmLogOptions(",
         };
         for (lifecycles, declarations) |lifecycle, declaration| {
-            const source = try generateSokol(lifecycle);
+            const source = try generateWasm(lifecycle);
             defer std.testing.allocator.free(source);
 
             try std.testing.expect(std.mem.indexOf(u8, source, declaration) != null);
@@ -1931,7 +1527,7 @@ pub const WASM_STD_LOG = struct {
     }
 
     test "backend panic without std_options receives only the logger component" {
-        const source = try EDITOR_PREVIEW.genBgfxWasm(false);
+        const source = try LEGACY_EDITOR_HOLES.genBgfxWasm();
         defer std.testing.allocator.free(source);
 
         try std.testing.expect(std.mem.indexOf(u8, source, "pub const std_options_debug_io = std.Io.failing;") != null);
@@ -1941,8 +1537,8 @@ pub const WASM_STD_LOG = struct {
     }
 
     test "backend panic and std_options receive neither duplicate component" {
-        const lifecycle = sokol_alloc_lifecycle ++ "\npub const std_options: std.Options = .{};\npub const panic = std.debug.no_panic;\n";
-        const source = try generateSokol(lifecycle);
+        const lifecycle = h.acme_callback_lifecycle ++ "\npub const std_options: std.Options = .{};\npub const panic = std.debug.no_panic;\n";
+        const source = try generateWasm(lifecycle);
         defer std.testing.allocator.free(source);
 
         try std.testing.expect(std.mem.indexOf(u8, source, "fn wasmLog(") != null);
@@ -1957,17 +1553,17 @@ pub const WASM_STD_LOG = struct {
     }
 
     test "wasm ignores nested and commented options and panic declarations" {
-        const lifecycle = sokol_alloc_lifecycle ++
+        const lifecycle = h.acme_callback_lifecycle ++
             "\n// pub const std_options: std.Options = .{};\n" ++
             "const Container = struct { pub const panic = undefined; pub const std_options = undefined; };\n";
-        const source = try generateSokol(lifecycle);
+        const source = try generateWasm(lifecycle);
         defer std.testing.allocator.free(source);
         try std.testing.expect(std.mem.indexOf(u8, source, "pub const std_options: std.Options = .{ .logFn = wasmLog };") != null);
         try std.testing.expect(std.mem.indexOf(u8, source, "pub const panic = std.debug.no_panic;") != null);
     }
 
     test "desktop keeps the default std.log configuration" {
-        const source = try SYSTEM_LOCALE.generateMain(.desktop, raylib_lifecycle);
+        const source = try SYSTEM_LOCALE.generateMain(.desktop, loop_lifecycle);
         defer std.testing.allocator.free(source);
 
         try std.testing.expect(std.mem.indexOf(u8, source, "pub const std_options:") == null);

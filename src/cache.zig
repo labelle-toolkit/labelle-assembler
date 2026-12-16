@@ -7,7 +7,7 @@
 ///     gfx/0.3.0/              (fetched from gfx repo)
 ///     plugins/{repo}/{version}/ (fetched from plugin repos)
 ///     cli/0.3.0/              (populated from CLI companion directory)
-///       backends/sokol/
+///       backends/sdl_gamepad/
 ///       ecs/zig-ecs/
 ///
 /// Overridable via LABELLE_HOME env var.
@@ -81,9 +81,8 @@ pub const warnIfLocallySourced = local_slots.warnIfLocallySourced;
 
 // ── remote fetching ──────────────────────────────────────────────────
 pub const R2_BASE_URL = fetch.R2_BASE_URL;
-pub const downloadFile = fetch.downloadFile;
-pub const extractTarGz = fetch.extractTarGz;
 pub const fetchFrameworkPackage = fetch.fetchFrameworkPackage;
+pub const SlotPolicy = fetch.SlotPolicy;
 pub const fetchPlugin = fetch.fetchPlugin;
 pub const fetchAssemblerPackages = fetch.fetchAssemblerPackages;
 pub const fetchGuiPackage = fetch.fetchGuiPackage;

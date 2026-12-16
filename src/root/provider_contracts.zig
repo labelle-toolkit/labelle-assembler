@@ -48,6 +48,19 @@ pub const CheckOptions = struct {
     emit_warnings: bool = true,
 };
 
+/// The problem message for a backend manifest that could not be loaded. A
+/// manifest that still declares the removed ios target (#951) gets its own
+/// message instead of the bare error name.
+pub fn manifestReadMessage(arena: std.mem.Allocator, err: anyerror, backend: []const u8, file: []const u8, pkg_dir: []const u8) ![]const u8 {
+    if (err == error.BackendManifestDeclaresRemovedTarget) return arena.print(
+        "labelle-assembler: backend '{s}': {s} at '{s}' still declares the removed 'ios' target " ++
+            "(labelle-ios is archived; labelle-assembler#951). Remove its ios entries " ++
+            "(`.platforms.ios`, `.frameworks.ios`, `.system_libs.ios`, the `.ios` capability).",
+        .{ backend, file, pkg_dir },
+    );
+    return arena.print("labelle-assembler: backend '{s}': {s} at '{s}' could not be read ({s}).", .{ backend, file, pkg_dir, @errorName(err) });
+}
+
 /// THE provider/manifest validation `generate` runs before any codegen,
 /// shared with `describe` (labelle-cli#471 D1) so the two cannot drift.
 /// In `generate`'s order:
@@ -58,9 +71,8 @@ pub const CheckOptions = struct {
 ///      cannot generate: `ExternalBackendNeedsManifest`) and it parses;
 ///   4. the provider contracts: lifecycle privilege, identity, id collision,
 ///      capabilities (skipped for the tests target);
-///   5. the editor-preview wasm link path (only when preview is on);
-///   6. the declared `.build_hook` file exists (staged into every target);
-///   7. exe target only: the `.platforms.<platform>` entry
+///   5. the declared `.build_hook` file exists (staged into every target);
+///   6. exe target only: the `.platforms.<platform>` entry
 ///      (`V2PlatformUnsupported`), the `.build_hook` a non-desktop entry
 ///      needs (`V2PlatformNeedsBuildHook`), its entry template file
 ///      (`TemplateNotFound`), its `.builtin` root build deps
@@ -112,7 +124,7 @@ pub fn checkProvider(
     // `.platforms.<p>.entry` (`templates.loadBackendTemplate`).
     if (!has_v2) {
         const pm = manifest_splice.loadProviderManifest(arena, cfg, game_dir) catch |err| {
-            v.problem = .{ .err = err, .message = try arena.print("labelle-assembler: backend '{s}': {s} at '{s}' could not be read ({s}).", .{ name, manifest_splice.LEGACY_MANIFEST_NAME, pkg_dir, @errorName(err) }) };
+            v.problem = .{ .err = err, .message = try manifestReadMessage(arena, err, name, manifest_splice.LEGACY_MANIFEST_NAME, pkg_dir) };
             return v;
         };
         v.id = try validatedId(arena, cfg, if (pm) |x| x.id else null);
@@ -125,10 +137,6 @@ pub fn checkProvider(
             v.problem = p;
             return v;
         }
-        if (cfg.editor_preview) {
-            v.problem = try editorPreviewProblem(arena, name);
-            return v;
-        }
         if (opts.is_tests_target) return v;
         v.problem = .{ .err = error.ExternalBackendNeedsManifest, .message = try arena.print("labelle-assembler: backend '{s}' ships only the legacy {s} at '{s}'; generating needs {s} " ++
             "(the v1 codegen path is gone).", .{ name, manifest_splice.LEGACY_MANIFEST_NAME, pkg_dir, manifest_v2.V2_MANIFEST_NAME }) };
@@ -137,7 +145,7 @@ pub fn checkProvider(
 
     // The v2 build-graph manifest, parsed.
     const m = manifest_v2.loadNamedManifest(arena, cfg, game_dir, manifest_v2.V2_MANIFEST_NAME) catch |err| {
-        v.problem = .{ .err = err, .message = try arena.print("labelle-assembler: backend '{s}': {s} at '{s}' could not be read ({s}).", .{ name, manifest_v2.V2_MANIFEST_NAME, pkg_dir, @errorName(err) }) };
+        v.problem = .{ .err = err, .message = try manifestReadMessage(arena, err, name, manifest_v2.V2_MANIFEST_NAME, pkg_dir) };
         return v;
     };
     v.manifest_loaded = true;
@@ -155,11 +163,6 @@ pub fn checkProvider(
         v.problem = p;
         return v;
     }
-    // 5. Editor preview needs the v2 wasm link path.
-    if (cfg.editor_preview and m.platforms.wasm == null) {
-        v.problem = try editorPreviewProblem(arena, name);
-        return v;
-    }
 
     // The declared build hook is staged into every target
     // (`stageBackendBuildHook` reads it), the tests target included.
@@ -174,12 +177,12 @@ pub fn checkProvider(
 
     if (opts.is_tests_target) return v;
 
-    // 7. The platform entry and what codegen reads from it.
+    // 6. The platform entry and what codegen reads from it.
     const entry = manifest_v2_splice.platformEntry(m, cfg.platform) orelse {
         v.problem = .{ .err = error.V2PlatformUnsupported, .message = try arena.print("labelle: v2 backend '{s}' declares no `.platforms.{s}` entry — the platform is unsupported by this backend.", .{ name, @tagName(cfg.platform) }) };
         return v;
     };
-    // A non-desktop header imports the backend hook (android/ios
+    // A non-desktop header imports the backend hook (android's
     // `resolve_target`, wasm's emcc `post_wire`): no hook, no build.
     if (manifest_v2_splice.platformNeedsBuildHook(cfg.platform) and m.build_hook == null) {
         v.problem = .{ .err = error.V2PlatformNeedsBuildHook, .message = try manifest_v2_splice.missingBuildHookMessage(arena, name, cfg.platform) };
@@ -273,13 +276,6 @@ fn validatedId(arena: std.mem.Allocator, cfg: ProjectConfig, manifest_id: ?[]con
     return id;
 }
 
-fn editorPreviewProblem(arena: std.mem.Allocator, name: []const u8) !Problem {
-    return .{ .err = error.EditorPreviewUnsupportedByBackend, .message = try arena.print("labelle-assembler: editor-preview build requested (LABELLE_EDITOR_PREVIEW) but " ++
-        "backend '{s}' does not take the manifest-v2 wasm build path — only the v2 wasm " ++
-        "backend hook (post_wire) can thread the editor_* exports into the emcc link. " ++
-        "Upgrade the backend package (labelle-bgfx >= 0.6.1) or build without editor preview", .{name}) };
-}
-
 fn exists(path: []const u8) bool {
     std.Io.Dir.cwd().access(config.globalIo(), path, .{}) catch return false;
     return true;
@@ -333,7 +329,7 @@ fn contractProblem(arena: std.mem.Allocator, cfg: ProjectConfig, in: ContractInp
 ///
 /// Reads the identity/capability slice via `loadProviderManifest`, which is
 /// DECOUPLED from the desktop-only splice gate (`manifestPathEnabled`) — these
-/// checks apply on every target (android/wasm/ios included). A provider that
+/// checks apply on every target (android/wasm included). A provider that
 /// ships no manifest yields a null slice: identity is derived, capabilities are
 /// un-enforced (the back-compat path).
 /// `is_tests_target` scopes the CAPABILITY gate OUT for the tests target
@@ -364,7 +360,7 @@ pub fn validateProviderContracts(
     if (backend_manifest_name) |name| {
         const m = try manifest_v2.loadNamedManifest(allocator, cfg, game_dir, name);
         defer zon_owned.free(allocator, m);
-        // Privileged lifecycle blocks (sokol readback / bgfx shell) are reserved
+        // Privileged lifecycle blocks (the bgfx shell) are reserved
         // to the `labelle.*` namespace (#461) — checked here, where the parsed
         // manifest's platforms are in scope.
         return validateProviderContractsInner(allocator, cfg, m.id, m.capabilities, m.declaresPrivilegedLifecycle(), m.post_fx_passes, is_tests_target);

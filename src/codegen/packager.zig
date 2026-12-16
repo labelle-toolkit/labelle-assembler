@@ -13,8 +13,8 @@
 //! labelle-android provider (`providers/android.json`), which stages, zips and
 //! signs the APK itself. The former `templates/package_apk.txt` fixture (the
 //! generated `zig build package` step) is gone. The `.apk = .{ .manifest }`
-//! recipe is still ACCEPTED in backend manifests — released labelle-bgfx /
-//! labelle-sokol pins still carry it, and rejecting it would break every pinned
+//! recipe is still ACCEPTED in backend manifests — released labelle-bgfx
+//! pins still carry it, and rejecting it would break every pinned
 //! backend — but it is ignored.
 //!
 //! ## Why it exists — the packaging text, factored out
@@ -28,8 +28,8 @@
 //!
 //! The packaging text is held here as a packager-OWNED fixture (`@embedFile` of
 //! `templates/package_web.txt`). It was captured byte-identical to the former
-//! enum `.wasm_footer` template section (validated by the golden cell
-//! `sokol_wasm_v2.build.zig`); that enum section was deleted with the rest of
+//! enum `.wasm_footer` template section (validated by the golden cells,
+//! now `bgfx_v2_wasm.build.zig`); that enum section was deleted with the rest of
 //! the v1/enum path (#461), so this fixture is now the SOLE source of truth.
 //!
 //! Note on the `.web` fixture: it carries not only the emcc install/run step but
@@ -44,7 +44,7 @@ const Package = manifest_v2.BackendManifestV2.Package;
 
 /// The wasm/web packaging text (emcc install/run + build-fn close + the
 /// `overrideImport` helper def). Canonical since the enum `.wasm_footer` section
-/// was deleted (#461); the golden cell `sokol_wasm_v2.build.zig` locks its output.
+/// was deleted (#461); the golden cell `bgfx_v2_wasm.build.zig` locks its output.
 pub const web_package_zig = @embedFile("../templates/package_web.txt");
 
 /// Emit the packaging step for a platform's `Package` recipe.
@@ -92,8 +92,8 @@ test "emitPackage(.apk) emits no package step (labelle-cli#405)" {
 }
 
 test "emitPackage(.apk) accepts but ignores any .manifest value (released backend pins)" {
-    // Released bgfx/sokol manifests still carry `.apk = .{ .manifest = ... }`
-    // (sokol ships no such template file at all). The value must never be
+    // Released bgfx manifests still carry `.apk = .{ .manifest = ... }`.
+    // The value must never be
     // read, so an arbitrary or empty path changes nothing.
     inline for (.{ "AndroidManifest.xml.tmpl", "does/not/exist.tmpl", "" }) |manifest| {
         const out = try emitToOwned(.{ .apk = .{ .manifest = manifest } });

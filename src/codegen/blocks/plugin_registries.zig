@@ -86,7 +86,7 @@ pub fn Mixin(comptime Self: type) type {
             try bw.writeAll("    /// Mirrors setup(). Skips plugins without a Controller export or without a\n");
             try bw.writeAll("    /// deinit. Arity-dispatched at comptime (labelle-assembler#593): module-\n");
             try bw.writeAll("    /// singleton controllers with no per-game state declare `deinit()` — e.g.\n");
-            try bw.writeAll("    /// labelle-scripting's process-wide VM — while stateful ones keep\n");
+            try bw.writeAll("    /// a process-wide runtime — while stateful ones keep\n");
             try bw.writeAll("    /// `deinit(game)`.\n");
             try bw.writeAll("    pub fn deinit(game: anytype) void {\n");
             try bw.writeAll("        inline for (_plugin_mods) |mod| {\n");

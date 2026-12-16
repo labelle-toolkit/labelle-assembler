@@ -8,7 +8,7 @@
     // no `.platforms.wasm`), so a wasm project is refused by capability
     // negotiation. `backends/wgpu_v2web` is the same manifest with the web target.
     // It exercises the v2 codegen's FULLY-DECLARATIVE desktop path (design §7 golden
-    // cell, NOT the sokol byte anchor) PLUS per-OS framework emission:
+    // cell) PLUS per-OS framework emission:
     //   - NO `build_hook` — hookless, so the generated build.zig imports no
     //     `backend_build_hook.zig` and calls no `resolve_target`/`post_wire`.
     //   - ONE artifact (`glfw`) → `exe.root_module.linkLibrary(glfw)`.
@@ -20,7 +20,7 @@
     //   - NO dep_options: the wgpu backend-dep takes no gamepad/gui toggles, and
     //     wgpu pulls no shared gamepad sub-package (no core-diamond override).
     //
-    // This is a TEST FIXTURE dir (mirrors `backends/sokol_v2only`): it ships ONLY
+    // This is a TEST FIXTURE dir: it ships ONLY
     // this v2 manifest, no build.zig/package — codegen reads the manifest offline.
     .manifest_version = 2,
     .dir_name = "wgpu",

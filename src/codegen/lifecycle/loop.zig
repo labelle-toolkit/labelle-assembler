@@ -1,5 +1,5 @@
 //! Loop-lifecycle code builders for backends that drive `main()` themselves
-//! (raylib desktop, sdl, bgfx, wgpu).
+//! (sdl, bgfx, wgpu).
 //!
 //! Extracted from `src/main_zig.zig` as the eighth step of the #183 refactor
 //! (see `docs/REFACTOR-PLAN-main-zig.md`). Pure cut + import — call order
@@ -27,7 +27,6 @@ const apk_assets = @import("../blocks/apk_assets.zig");
 const resource_loader = @import("../blocks/resource_loader.zig");
 const tilemap_assets = @import("../blocks/tilemap_assets.zig");
 const post_fx_block = @import("../blocks/post_fx.zig");
-const scripting_splice = @import("../../scripting_splice.zig");
 const app_icon = @import("../../app_icon.zig");
 
 const ProjectConfig = config.ProjectConfig;
@@ -97,7 +96,7 @@ pub fn Mixin(comptime Self: type) type {
 
             // Window icon hand-off (labelle-cli#359). Desktop only: the
             // loop templates call `window.initWindow` before `{{setup_code}}`,
-            // so the window exists here. Gated on the backend DECL, so raylib/
+            // so the window exists here. Gated on the backend DECL, so
             // sdl/null/wgpu (no `setWindowIconPng`) and bgfx releases predating
             // it build unchanged — the `@embedFile` inside the dead branch is
             // never analysed, so the icon bytes are not even embedded there.
@@ -133,8 +132,7 @@ pub fn Mixin(comptime Self: type) type {
             //
             //   1. The audio adapter references `BackendAudio.decodeAudio` /
             //      `uploadSound` / `unloadSound`. Concrete audio backends
-            //      (raylib-audio, sokol-audio, …) only implement those once
-            //      they opt in. Emitting the adapter unconditionally would
+            //      only implement those once they opt in. Emitting the adapter unconditionally would
             //      break compilation against backends that haven't.
             //
             //   2. The font adapter references `BackendGfx.FontAtlas` /
@@ -171,7 +169,7 @@ pub fn Mixin(comptime Self: type) type {
             // call `registerAtlasFromMemory` (parses JSON eagerly, defers PNG
             // decode) so a script can decode them on demand. See
             // `buildCallbackInitCode` for the matching code path that the
-            // sokol/wasm callback backends use.
+            // wasm/Android callback backends use.
             if (cfg.resources.len > 0) {
                 try w.writeAll("    // Load embedded assets (atlases, sounds, fonts via @embedFile)\n");
                 for (cfg.resources) |res| {
@@ -308,36 +306,6 @@ pub fn Mixin(comptime Self: type) type {
 
             try w.writeAll("    runner.setup(&g);\n");
 
-            // Embedded language scripts (labelle-assembler#593): register
-            // every collected script-dir source (`scripts/` — the #237
-            // convention; or the deprecated legacy dir on the grace
-            // fallback — the splice's `dir`) with the scripting plugin
-            // BEFORE `PluginControllers.setup` below boots the VM —
-            // registration is the plugin's boot seam (labelle-scripting
-            // `registerScript`). Entries carry the registered stem
-            // (ordering prefix stripped, Zig-scanner style) AND the
-            // TARGET-RELATIVE file, pre-ordered by the root.zig collection
-            // — `components/` declaration files FIRST (their view
-            // constants must exist when scripts load — #237 refinement),
-            // then the script dir's entries (numeric prefixes first) — so
-            // the emission is byte-stable.
-            // No-op for splice-less projects. EMBED family only
-            // (labelle-engine#741): a native-compiled splice links its
-            // scripts as a staticlib — no registerScript, no @embedFile.
-            // `scripts` is empty for natives anyway; the family gate keeps
-            // that invariant explicit here.
-            if (self.scripting) |s| {
-                if (s.family == .embed and s.scripts.len > 0) {
-                    try w.writeByte('\n');
-                    try w.print("    // Embedded {s} scripts (via @embedFile) — registered with the\n", .{s.language});
-                    try w.writeAll("    // scripting plugin before PluginControllers.setup boots the VM.\n");
-                    for (s.scripts) |script| {
-                        try w.print("    scripting.registerScript(\"{s}\", @embedFile(\"{s}\"));\n", .{ script.name, script.file });
-                    }
-                    try w.writeByte('\n');
-                }
-            }
-
             if (cfg.plugins.len > 0) {
                 try w.writeAll("    PluginSystems.setup(&g);\n");
                 try w.writeAll("    defer PluginSystems.deinit();\n");
@@ -350,35 +318,13 @@ pub fn Mixin(comptime Self: type) type {
                 try w.writeAll("    defer PluginControllers.deinit(&g);\n");
             }
 
-            // Dev-mode script hot reload (labelle-assembler#637): register the
-            // SOURCE script dir with the plugin's disk watcher AFTER
-            // `PluginControllers.setup` booted the VM (the plugin's documented
-            // call site). Desktop only — there is no editable source tree next
-            // to a wasm/mobile binary. Self-gates on the embed family + the
-            // v0.12.0 capability probe, and the emitted block is comptime
-            // Debug-gated besides — see `emitHotReloadWatch`. The pump rides
-            // the already-spliced `scripting.Controller.tick` (labelle-
-            // scripting pumps internally when built with `-Dhot_reload=true`),
-            // so no tick-loop emission is needed here.
-            if (cfg.platform == .desktop) {
-                if (self.scripting) |s| try scripting_splice.emitHotReloadWatch(w, s);
-            }
-
             // ── No Android immersive-mode call here (intentional) ────────────
             //
-            // `buildImmersiveEntryCode` emits the immersive-mode call (`immersive.zig`)
-            // for Android projects, but `buildSetupCode` does NOT — and that is
-            // correct, not an omission. `buildSetupCode` only ever runs for the
-            // loop-based backends (raylib, sdl, bgfx, wgpu), and NONE of those
-            // can target Android: Android is sokol-only. The only Android
-            // backend template that exists is `backends/sokol/templates/
-            // mobile.txt`; the loop-based backends ship `desktop.txt` (and
-            // raylib also `wasm.txt`) and have no `android.txt`, so
-            // `loadBackendTemplate` (see `root.zig`, which maps a non-sokol
-            // Android config to a missing `android.txt`) fails with
-            // `error.TemplateNotFound` before codegen ever reaches this
-            // function. Emitting the immersive call here would therefore be
-            // dead code that can never run on an Android target.
+            // `buildSetupCode` only runs for loop-style platform entries. An
+            // Android build is a callback lifecycle (the bgfx NativeActivity
+            // shell), whose immersive call is registered in `android_main`
+            // (`{{immersive_register}}`, `immersive.zig`), so emitting one here
+            // would be dead code.
 
             var arr_list = alloc_writer.toArrayList();
             return arr_list.toOwnedSlice(allocator);

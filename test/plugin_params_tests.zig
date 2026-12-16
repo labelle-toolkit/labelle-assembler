@@ -15,12 +15,12 @@
 //!   2. missing-required and wrong-type params fail generate BEFORE any
 //!      target write (no stale `.labelle/<target>/`), with the pointed
 //!      error;
-//!   3. the byte-identity half: a schema-less plugin carrying the legacy
-//!      `.params = .{ .language = … }` — every published scripting pin —
-//!      generates with ZERO #591 markers, exactly as on main (the committed
-//!      goldens `sokol_desktop_v2_plugins.build.zig` + the language-policy
-//!      byte-identity suite pin the params-less bytes; these tests add the
-//!      explicit no-markers regression on the scripting shape).
+//!   3. the byte-identity half: a params-less plugin project generates
+//!      with ZERO #591 markers (the committed golden
+//!      `bgfx_v2_desktop_plugins.build.zig` pins the bytes), and a
+//!      schema-less plugin handed `.params = .{ .language = … }` (the
+//!      removed scripting shape) fails with `error.UnknownPluginParam`
+//!      before any target write (labelle-assembler#915).
 
 const std = @import("std");
 const zspec = @import("zspec");
@@ -40,15 +40,25 @@ fn writeFileIn(dir: std.Io.Dir, rel: []const u8, body: []const u8) !void {
     try f.writeStreamingAll(io, body);
 }
 
-/// The in-tree sokol backend fixture as an ABSOLUTE `local:` package —
+/// The in-tree `acme_callback` backend fixture as an ABSOLUTE `local:` package —
 /// staged game projects live in tmp dirs, so the repo-relative spelling
 /// can't resolve. Caller frees `repo`. (Same shape as the #584 policy
 /// suite's helper.)
-fn sokolFixtureAbs(allocator: std.mem.Allocator) !generate.PluginDep {
-    const abs = try std.Io.Dir.cwd().realPathFileAlloc(io, "backends/sokol", allocator);
+fn backendFixtureAbs(allocator: std.mem.Allocator) !generate.PluginDep {
+    const abs = try std.Io.Dir.cwd().realPathFileAlloc(io, "backends/acme_callback", allocator);
     defer allocator.free(abs);
     const repo = try allocator.print("local:{s}", .{abs});
-    return .{ .name = "sokol", .repo = repo };
+    return .{ .name = "acme_callback", .repo = repo };
+}
+
+/// The in-tree third-party `acme_callback` backend fixture (v2 manifest +
+/// desktop entry template) as an ABSOLUTE `local:` package, for the same
+/// reason. Caller frees `repo`.
+fn acmeCallbackFixtureAbs(allocator: std.mem.Allocator) !generate.PluginDep {
+    const abs = try std.Io.Dir.cwd().realPathFileAlloc(io, "backends/acme_callback", allocator);
+    defer allocator.free(abs);
+    const repo = try allocator.print("local:{s}", .{abs});
+    return .{ .name = "acme_callback", .repo = repo };
 }
 
 /// A staged tmp game project: `game/` with a local `plugins/acme/` plugin
@@ -100,7 +110,6 @@ const StagedProject = struct {
         _ = self;
         return .{
             .name = "params-game",
-            .backend = .sokol,
             .backend_package = backend,
             .ecs = .mock,
             .plugins = plugins,
@@ -139,7 +148,7 @@ pub const DELIVERY = struct {
         var staged = try StagedProject.init(allocator);
         defer staged.deinit(allocator);
 
-        const backend = try sokolFixtureAbs(allocator);
+        const backend = try acmeCallbackFixtureAbs(allocator);
         defer allocator.free(backend.repo);
 
         // Project sets an i64 + the required enum (via enum literal);
@@ -156,12 +165,12 @@ pub const DELIVERY = struct {
         try generate.generate(allocator, cfg, staged.out_abs, staged.game_abs, .{ .is_tests_target = true });
 
         // The staged module: exact bytes (resolve → render → stage golden).
-        const module = try staged.readOut(allocator, "sokol_desktop/plugin_acme_params.zig");
+        const module = try staged.readOut(allocator, "acme_callback_desktop/plugin_acme_params.zig");
         defer allocator.free(module);
         try std.testing.expectEqualStrings(expected_acme_module, module);
 
         // The generated build.zig wires it under the FIXED import name.
-        const build_zig = try staged.readOut(allocator, "sokol_desktop/build.zig");
+        const build_zig = try staged.readOut(allocator, "acme_callback_desktop/build.zig");
         defer allocator.free(build_zig);
         try std.testing.expect(std.mem.indexOf(u8, build_zig, "    const plugin_acme_params_mod = b.createModule(.{\n" ++
             "        .root_source_file = b.path(\"plugin_acme_params.zig\"),\n" ++
@@ -179,7 +188,7 @@ pub const DELIVERY = struct {
         var staged = try StagedProject.init(allocator);
         defer staged.deinit(allocator);
 
-        const backend = try sokolFixtureAbs(allocator);
+        const backend = try acmeCallbackFixtureAbs(allocator);
         defer allocator.free(backend.repo);
 
         const source: [:0]const u8 =
@@ -198,13 +207,12 @@ pub const DELIVERY = struct {
         var arena = std.heap.ArenaAllocator.init(allocator);
         defer arena.deinit();
         var cfg = try generate.plugin_params.parseProjectConfig(arena.allocator(), source);
-        cfg.backend = .sokol;
         cfg.backend_package = backend;
         cfg.ecs = .mock;
 
         try generate.generate(allocator, cfg, staged.out_abs, staged.game_abs, .{ .is_tests_target = true });
 
-        const module = try staged.readOut(allocator, "sokol_desktop/plugin_acme_params.zig");
+        const module = try staged.readOut(allocator, "acme_callback_desktop/plugin_acme_params.zig");
         defer allocator.free(module);
         try std.testing.expectEqualStrings(expected_acme_module, module);
     }
@@ -216,7 +224,7 @@ pub const GENERATE_GATE = struct {
         var staged = try StagedProject.init(allocator);
         defer staged.deinit(allocator);
 
-        const backend = try sokolFixtureAbs(allocator);
+        const backend = try acmeCallbackFixtureAbs(allocator);
         defer allocator.free(backend.repo);
 
         // `mode` is `.required = true` in the fixture schema — a bag
@@ -232,11 +240,11 @@ pub const GENERATE_GATE = struct {
             error.MissingRequiredPluginParam,
             generate.generate(allocator, cfg, staged.out_abs, staged.game_abs, .{ .is_tests_target = true }),
         );
-        // The gate runs beside the language-policy gate, BEFORE the target
+        // The gate runs beside the pack-graph gate, BEFORE the target
         // dir is created — a rejected build leaves no stale output.
         try std.testing.expectError(
             error.FileNotFound,
-            staged.tmp.dir.access(io, "out/sokol_desktop", .{}),
+            staged.tmp.dir.access(io, "out/acme_callback_desktop", .{}),
         );
     }
 
@@ -245,7 +253,7 @@ pub const GENERATE_GATE = struct {
         var staged = try StagedProject.init(allocator);
         defer staged.deinit(allocator);
 
-        const backend = try sokolFixtureAbs(allocator);
+        const backend = try acmeCallbackFixtureAbs(allocator);
         defer allocator.free(backend.repo);
 
         // grid_size is .i64; a string is a type mismatch.
@@ -263,7 +271,7 @@ pub const GENERATE_GATE = struct {
         );
         try std.testing.expectError(
             error.FileNotFound,
-            staged.tmp.dir.access(io, "out/sokol_desktop", .{}),
+            staged.tmp.dir.access(io, "out/acme_callback_desktop", .{}),
         );
     }
 
@@ -272,7 +280,7 @@ pub const GENERATE_GATE = struct {
         var staged = try StagedProject.init(allocator);
         defer staged.deinit(allocator);
 
-        const backend = try sokolFixtureAbs(allocator);
+        const backend = try acmeCallbackFixtureAbs(allocator);
         defer allocator.free(backend.repo);
 
         const oov = [_]generate.plugin_params.Param{
@@ -300,189 +308,71 @@ pub const GENERATE_GATE = struct {
 
         try std.testing.expectError(
             error.FileNotFound,
-            staged.tmp.dir.access(io, "out/sokol_desktop", .{}),
+            staged.tmp.dir.access(io, "out/acme_callback_desktop", .{}),
         );
     }
 };
 
 pub const BYTE_IDENTITY = struct {
-    test "schema-less plugin + legacy `.params.language` generates with ZERO #591 markers (#589 pins)" {
-        // The native fast path: every published scripting pin — a plugin
-        // whose plugin.labelle predates `.params_schema` — declaring
-        // `.params = .{ .language = "lua" }` must generate exactly as on
-        // main. The committed goldens pin the bytes; this test adds the
-        // explicit no-markers regression through the REAL generate.
+    test "schema-less plugin + `.params.language` fails before any target write (#915)" {
+        // Script-language support was removed (labelle-assembler#915): the
+        // `.params = .{ .language = … }` shape every labelle-scripting pin
+        // carried must fail, never pass through as a silent no-op. (The
+        // labelle-scripting entry itself is rejected earlier, with the
+        // removal named, by removed_scripting.zig.)
         const allocator = std.testing.allocator;
         var tmp = std.testing.tmpDir(.{});
         defer tmp.cleanup();
         try tmp.dir.createDirPath(io, "game/plugins/scripting");
         try tmp.dir.createDirPath(io, "out");
-        // A manifest-LESS plugin dir (the #584 policy-suite staging shape).
+        // A manifest-LESS (schema-less) plugin dir.
         const game_abs = try tmp.dir.realPathFileAlloc(io, "game", allocator);
         defer allocator.free(game_abs);
         const out_abs = try tmp.dir.realPathFileAlloc(io, "out", allocator);
         defer allocator.free(out_abs);
 
-        const backend = try sokolFixtureAbs(allocator);
+        const backend = try backendFixtureAbs(allocator);
         defer allocator.free(backend.repo);
 
+        const bag = [_]generate.plugin_params.Param{
+            .{ .name = "language", .value = .{ .str = "lua" } },
+        };
         const plugins = [_]generate.PluginDep{
-            .{ .name = "labelle-scripting", .repo = "local:plugins/scripting", .params = .{ .language = "lua" } },
+            .{ .name = "scripting", .repo = "local:plugins/scripting", .params_bag = &bag },
         };
         const cfg = generate.ProjectConfig{
             .name = "lua-game",
-            .backend = .sokol,
             .backend_package = backend,
             .ecs = .mock,
             .plugins = &plugins,
         };
-        try generate.generate(allocator, cfg, out_abs, game_abs, .{ .is_tests_target = true });
-
-        const build_zig = try tmp.dir.readFileAlloc(io, "out/sokol_desktop/build.zig", allocator, .limited(1 << 20));
-        defer allocator.free(build_zig);
-        try std.testing.expect(std.mem.indexOf(u8, build_zig, "plugin_params") == null);
-        try std.testing.expect(std.mem.indexOf(u8, build_zig, "params_mod") == null);
-        // No params module staged either.
+        try std.testing.expectError(
+            error.UnknownPluginParam,
+            generate.generate(allocator, cfg, out_abs, game_abs, .{ .is_tests_target = true }),
+        );
         try std.testing.expectError(
             error.FileNotFound,
-            tmp.dir.access(io, "out/sokol_desktop/plugin_labelle-scripting_params.zig", .{}),
+            tmp.dir.access(io, "out/acme_callback_desktop", .{}),
         );
     }
 
     test "params-less plugin project: unit build.zig output carries no #591 wiring (golden anchor unchanged)" {
-        // The committed `sokol_desktop_v2_plugins.build.zig` golden (the
+        // The committed `bgfx_v2_desktop_plugins.build.zig` golden (the
         // params-less plugin-bearing pin) stays byte-identical — its suite
         // enforces equality; here the same emitter output is checked for
         // marker ABSENCE so a future default-on regression fails HERE with
         // a readable message rather than as a 400-line golden diff.
         const cfg = generate.ProjectConfig{
             .name = "test-game",
-            .backend = .sokol,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = &.{
                 .{ .name = "physics", .repo = "github:x/physics", .version = "1.0.0" },
             },
         };
-        const build_zig = try h.genSokolBuildZigV2(std.testing.allocator, cfg, .{});
+        const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, cfg, .{});
         defer std.testing.allocator.free(build_zig);
         try std.testing.expect(std.mem.indexOf(u8, build_zig, "plugin_params") == null);
         try std.testing.expect(std.mem.indexOf(u8, build_zig, "params_mod") == null);
-    }
-};
-
-pub const ENUM_LITERAL_LANGUAGE = struct {
-    test "a schema-declared enum `.language = .lua` reaches the policy AND the scripting splice (#591 P2)" {
-        // The silent-failure gap: the policy gate and `scripting_splice
-        // .detect` resolve the language through `PluginDep.declaredLanguage`
-        // BEFORE param resolution runs. When the scripting plugin's schema
-        // declares `language` as an enum and the project writes the natural
-        // enum-literal spelling, a str-only accessor read "no declaration"
-        // — one-language checks and the WHOLE splice silently skipped while
-        // validateAndResolve happily accepted the value. This pins the
-        // repaired path end to end from the project.labelle SOURCE: the
-        // splice fires (the `-Dlanguage` dep arg is emitted) and the params
-        // module still delivers the enum comptime.
-        const allocator = std.testing.allocator;
-        var tmp = std.testing.tmpDir(.{});
-        defer tmp.cleanup();
-        try tmp.dir.createDirPath(io, "game/plugins/scripting");
-        try tmp.dir.createDirPath(io, "out");
-        try writeFileIn(tmp.dir, "game/plugins/scripting/plugin.labelle",
-            \\.{
-            \\    .name = "scripting",
-            \\    .manifest_version = 1,
-            \\    .params_schema = .{
-            \\        .{ .name = "language", .type = .@"enum", .values = .{ "lua", "typescript" }, .required = true },
-            \\    },
-            \\}
-        );
-        const game_abs = try tmp.dir.realPathFileAlloc(io, "game", allocator);
-        defer allocator.free(game_abs);
-        const out_abs = try tmp.dir.realPathFileAlloc(io, "out", allocator);
-        defer allocator.free(out_abs);
-
-        const backend = try sokolFixtureAbs(allocator);
-        defer allocator.free(backend.repo);
-
-        const source: [:0]const u8 =
-            \\.{
-            \\    .name = "enum-lang-game",
-            \\    .plugins = .{
-            \\        .{ .name = "scripting", .repo = "local:plugins/scripting", .params = .{ .language = .lua } },
-            \\    },
-            \\}
-        ;
-        var arena = std.heap.ArenaAllocator.init(allocator);
-        defer arena.deinit();
-        var cfg = try generate.plugin_params.parseProjectConfig(arena.allocator(), source);
-        cfg.backend = .sokol;
-        cfg.backend_package = backend;
-        cfg.ecs = .mock;
-
-        try generate.generate(allocator, cfg, out_abs, game_abs, .{ .is_tests_target = true });
-
-        // The splice fired: the scripting plugin's b.dependency args carry
-        // the `-Dlanguage` option — absent exactly when detect() silently
-        // skipped (the pre-fix behavior).
-        const build_zig = try tmp.dir.readFileAlloc(io, "out/sokol_desktop/build.zig", allocator, .limited(1 << 20));
-        defer allocator.free(build_zig);
-        try std.testing.expect(std.mem.indexOf(u8, build_zig, ".language = .lua") != null);
-
-        // And the schema path still delivers the enum comptime.
-        const module = try tmp.dir.readFileAlloc(io, "out/sokol_desktop/plugin_scripting_params.zig", allocator, .limited(1 << 20));
-        defer allocator.free(module);
-        try std.testing.expect(std.mem.indexOf(u8, module, "pub const Language = enum { lua, typescript };") != null);
-        try std.testing.expect(std.mem.indexOf(u8, module, "pub const language: Language = .lua;") != null);
-    }
-
-    test "an enum-literal `.language` outside the POLICY vocabulary still fails the policy gate (#591 P2)" {
-        // Defense in depth: a third-party schema could vocabulary a language
-        // the toolkit doesn't support ("klingon") — validateAndResolve would
-        // accept it, but the one-language policy stays authoritative and
-        // rejects it (now that the enum spelling is visible to the gate at
-        // all — before the fix this ALSO silently skipped).
-        const allocator = std.testing.allocator;
-        var tmp = std.testing.tmpDir(.{});
-        defer tmp.cleanup();
-        try tmp.dir.createDirPath(io, "game/plugins/scripting");
-        try tmp.dir.createDirPath(io, "out");
-        try writeFileIn(tmp.dir, "game/plugins/scripting/plugin.labelle",
-            \\.{
-            \\    .name = "scripting",
-            \\    .manifest_version = 1,
-            \\    .params_schema = .{
-            \\        .{ .name = "language", .type = .@"enum", .values = .{ "klingon" } },
-            \\    },
-            \\}
-        );
-        const game_abs = try tmp.dir.realPathFileAlloc(io, "game", allocator);
-        defer allocator.free(game_abs);
-        const out_abs = try tmp.dir.realPathFileAlloc(io, "out", allocator);
-        defer allocator.free(out_abs);
-
-        const backend = try sokolFixtureAbs(allocator);
-        defer allocator.free(backend.repo);
-
-        const bag = [_]generate.plugin_params.Param{
-            .{ .name = "language", .value = .{ .enum_tag = "klingon" } },
-        };
-        const plugins = [_]generate.PluginDep{
-            .{ .name = "scripting", .repo = "local:plugins/scripting", .params_bag = &bag },
-        };
-        const cfg = generate.ProjectConfig{
-            .name = "klingon-game",
-            .backend = .sokol,
-            .backend_package = backend,
-            .ecs = .mock,
-            .plugins = &plugins,
-        };
-        try std.testing.expectError(
-            error.UnknownScriptLanguage,
-            generate.generate(allocator, cfg, out_abs, game_abs, .{ .is_tests_target = true }),
-        );
-        try std.testing.expectError(
-            error.FileNotFound,
-            tmp.dir.access(io, "out/sokol_desktop", .{}),
-        );
     }
 };

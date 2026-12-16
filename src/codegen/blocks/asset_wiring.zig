@@ -29,13 +29,13 @@ const std = @import("std");
 /// call that installs the adapter.
 ///
 /// Why a side-table: `engine.AssetTexture` is a flat `u32`, but backend
-/// `Texture` values are per-backend structs. Most backends (raylib,
-/// sdl, bgfx, wgpu) also store width/height in the struct — those
+/// `Texture` values are per-backend structs. Most backends (sdl,
+/// bgfx, wgpu) also store width/height in the struct — those
 /// fields are unused by their `unloadTexture` paths so a `.id`
-/// round-trip would work. Sokol, however, stores `sg.Image`,
-/// `sg.View`, and `sg.Sampler` handles alongside the id; those extra
-/// handles MUST reach `sg.destroyView` / `sg.destroySampler` on
-/// unload or every uploaded texture leaks two GL resources. A uniform
+/// round-trip would work. A backend may, however, store extra GPU
+/// handles (e.g. a view and a sampler) alongside the id; those extra
+/// handles MUST reach the backend's destroy calls on unload or every
+/// uploaded texture leaks them. A uniform
 /// side-table keyed by a fresh u32 handle handles every backend the
 /// same way without touching either contract.
 ///
@@ -53,7 +53,7 @@ pub fn writeImageBackendWiring(w: anytype, indent: []const u8) !void {
     try w.print("{s}// the engine's `DecodedImage` + flat `AssetTexture` (u32) handle.\n", .{indent});
     try w.print("{s}// A private slot table keyed by a fresh u32 preserves the full\n", .{indent});
     try w.print("{s}// backend `Texture` so unload releases every auxiliary GPU handle\n", .{indent});
-    try w.print("{s}// (e.g. sokol's `sg.View` + `sg.Sampler`) — a plain `.id` passthrough\n", .{indent});
+    try w.print("{s}// (e.g. a texture view + sampler) — a plain `.id` passthrough\n", .{indent});
     try w.print("{s}// would leak those aux handles.\n", .{indent});
     try w.print("{s}const ImageBackendAdapter = struct {{\n", .{indent});
     try w.print("{s}    const MAX_IMAGE_ASSETS = 1024;\n", .{indent});
@@ -150,7 +150,7 @@ pub fn writeImageBackendWiring(w: anytype, indent: []const u8) !void {
     // the renderer so the sprite draw path resolves correctly.
     // The slot handle is NOT a GL texture id; without this
     // registration `getTextureInfo(handle)` returns null and
-    // raylib renders white quads — see
+    // the backend renders white quads — see
     // labelle-toolkit/labelle-gfx#248.
     try w.print("{s}        const out_handle = handle + CATALOG_ID_BASE;\n", .{indent});
     try w.print("{s}        if (renderer_ref) |r| r.registerCatalogTexture(out_handle, tex);\n", .{indent});
@@ -210,7 +210,7 @@ pub fn writeImageBackendWiring(w: anytype, indent: []const u8) !void {
 /// Structural mirror of `writeImageBackendWiring`. The slot table
 /// marshals between the backend's per-backend `Sound` struct and the
 /// engine's flat `SoundId` ({ index: u16, generation: u16 }) handle.
-/// Concrete audio backends (raylib-audio, sokol-audio, …) publish
+/// Concrete audio backends publish
 /// `decodeAudio`/`uploadSound`/`unloadSound` next to their existing
 /// runtime playback functions in the backend's audio module
 /// (imported here as `BackendAudio` — see
@@ -313,8 +313,8 @@ pub fn writeAudioBackendWiring(w: anytype, indent: []const u8) !void {
 /// distinct `BackendGfx.FontBakeParams` before calling `decodeFont`.
 ///
 /// `@hasDecl` guard: labelle-gfx#258 gates the font decls behind the
-/// concrete backend opting in (raylib gets them first, sokol/sdl/bgfx/
-/// wgpu follow as glyph rasterisers are ported). The generated adapter
+/// concrete backend opting in (backends add them as glyph rasterisers
+/// are ported). The generated adapter
 /// mirrors that guard — every method's body is wrapped in
 /// `if (@hasDecl(BackendGfx, "decodeFont"))`-style checks so games
 /// that don't use fonts still compile on backends that haven't
@@ -417,7 +417,7 @@ pub fn writeFontBackendWiring(w: anytype, indent: []const u8) !void {
     // atlas after a scene unload — the font-side twin of the dangling
     // renderer entry that was labelle-engine#821.
     //
-    // A backend declaring NEITHER (bgfx and sokol today) keeps the flag
+    // A backend declaring NEITHER (bgfx today) keeps the flag
     // comptime-false, so every reference below is unanalysed and a
     // font-less backend compiles exactly as it does now.
     try w.print("{s}    const supports_catalog_font_registry = @hasDecl(BackendGfx, \"registerCatalogFont\") and @hasDecl(BackendGfx, \"unregisterCatalogFont\");\n", .{indent});

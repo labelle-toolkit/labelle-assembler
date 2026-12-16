@@ -96,9 +96,9 @@ const passing_lib_src =
 /// references only `b` and `test_step`, so it drops straight into a
 /// minimal build script.
 fn splicedFanOutBlock(allocator: std.mem.Allocator) ![]const u8 {
-    const build_zig = try h.genSokolBuildZigV2(allocator, .{
+    const build_zig = try h.genBgfxV2BuildZig(allocator, .{
         .name = "fanout-game",
-        .backend = .sokol,
+        .backend = .bgfx,
         .ecs = .mock,
         .plugins = &.{
             .{ .name = "fanout", .repo = "@libs/fanout" },
@@ -236,9 +236,9 @@ pub const LIB_TEST_FANOUT_E2E = struct {
 pub const LIB_TEST_FANOUT_EMISSION = struct {
     test "the fan-out spawns the parent build's zig, never a PATH `zig` (#691)" {
         const allocator = std.testing.allocator;
-        const build_zig = try h.genSokolBuildZigV2(allocator, .{
+        const build_zig = try h.genBgfxV2BuildZig(allocator, .{
             .name = "fanout-game",
-            .backend = .sokol,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = &.{
                 .{ .name = "fanout", .repo = "@libs/fanout" },

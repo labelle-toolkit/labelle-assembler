@@ -3,7 +3,7 @@
 //! The generated wasm build.zig `@import`s this file (staged beside it as
 //! `backend_build_hook.zig`) and calls `post_wire`, which owns the emcc link
 //! and the web install/run wiring, the same contract as labelle-bgfx and the
-//! raylib fixture hook. Desktop is fully declarative and never calls the hook.
+//! `backends/bgfx_v2` fixture hook. Desktop is fully declarative and never calls the hook.
 //! Like every backend hook it imports only `std`: the provider package is not
 //! visible from the generated root package.
 //!
@@ -32,7 +32,6 @@ pub const HookContext = struct {
     platform: Platform,
     ios_sdk_path: ?[]const u8,
     android_target_sdk: ?u32,
-    editor_preview: bool = false,
     wasm_threads: bool = false,
 };
 

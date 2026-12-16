@@ -10,7 +10,7 @@
 //!
 //! Renderer-agnostic — only ECS + the engine's Position / entity APIs —
 //! so it runs identically headless on `.null` (fixed dt, frame-capped)
-//! and on raylib / sokol / bgfx. Coins are snapshotted BEFORE any
+//! and on bgfx / wgpu. Coins are snapshotted BEFORE any
 //! destroy so the `view` is never mutated mid-iteration.
 
 const std = @import("std");

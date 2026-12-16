@@ -140,7 +140,7 @@ there is no hand-written writer that can fall behind a field.
     {
       "tag": "citizens__needs_low",   // the FINAL generated union tag
       "name": "needs_low",
-      "owner": "pack",                // game|pack|plugin|engine|engine_hook|script
+      "owner": "pack",                // game|pack|plugin|engine|engine_hook
       "owner_name": "citizens",
       "source": "packs/citizens/events/needs_low.zig",
       "payload": { "zig_type": "NeedsLow",

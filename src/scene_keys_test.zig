@@ -431,3 +431,19 @@ test "version gate: keys beside a legacy root wrapper are dead data (#805)" {
         \\{ "rooms__Room": {} }
     ));
 }
+
+test "version gate: a nested entity's `root` field is payload, not an entity (#864)" {
+    const gate = @import("scene_target_gate.zig");
+    // The engine applies `rootObject` to the document object only; a
+    // `root` field on any other entity is opaque data.
+    try std.testing.expect(!gate.sourceNeedsV211Keys(
+        \\{ "children": [ { "root": { "rooms__Room": {} } } ] }
+    ));
+    try std.testing.expect(!gate.sourceNeedsV211Keys(
+        \\{ "root": { "children": [ { "root": { "@door": { "Locked": {} } } } ] } }
+    ));
+    // The real wrapper's entity still counts.
+    try std.testing.expect(gate.sourceNeedsV211Keys(
+        \\{ "root": { "rooms__Room": {} } }
+    ));
+}
