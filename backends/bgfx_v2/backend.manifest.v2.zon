@@ -116,6 +116,10 @@
                 .{ .name = "gamepad_hidapi", .value = .gamepad_hidapi },
             },
             .package = .binary,
+            // Socket-preview frame readback (assembler#943, mirrors
+            // labelle-bgfx#288): bgfx's `window.preview_pbo` takes the shared
+            // loop-path readback blocks.
+            .preview_readback = .window_preview_pbo,
         },
         .android = .{
             .entry = "templates/android.txt",

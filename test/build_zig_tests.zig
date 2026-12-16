@@ -677,6 +677,41 @@ pub const MANIFEST_V2_CUTOVER_SEAMS = struct {
         const android = try generate.resolveLoopStyleOverride(std.testing.allocator, android_cfg, ".", "backend.manifest.v2.zon");
         try std.testing.expect(android.? == .callback);
     }
+
+    test "resolvePreviewReadbackOverride: bgfx declares the window readback on desktop only (#943)" {
+        // The bgfx fixture mirrors labelle-bgfx's manifest (labelle-bgfx#288):
+        // its desktop entry declares `.preview_readback = .window_preview_pbo`;
+        // Android declares nothing, so it reads as `.none`.
+        const desktop_cfg = generate.ProjectConfig{
+            .name = "loop-game",
+            .ecs = .mock,
+            .backend = .bgfx,
+            .platform = .desktop,
+            .backend_package = h.bgfx_v2_fixture_package,
+        };
+        try std.testing.expectEqual(
+            generate.manifest_v2.BackendManifestV2.PlatformEntry.PreviewReadback.window_preview_pbo,
+            generate.resolvePreviewReadbackOverride(std.testing.allocator, desktop_cfg, ".", "backend.manifest.v2.zon"),
+        );
+
+        const android_cfg = generate.ProjectConfig{
+            .name = "loop-game",
+            .ecs = .mock,
+            .backend = .bgfx,
+            .platform = .android,
+            .backend_package = h.bgfx_v2_fixture_package,
+        };
+        try std.testing.expectEqual(
+            generate.manifest_v2.BackendManifestV2.PlatformEntry.PreviewReadback.none,
+            generate.resolvePreviewReadbackOverride(std.testing.allocator, android_cfg, ".", "backend.manifest.v2.zon"),
+        );
+
+        // No detected v2 manifest: `.none`, never an error.
+        try std.testing.expectEqual(
+            generate.manifest_v2.BackendManifestV2.PlatformEntry.PreviewReadback.none,
+            generate.resolvePreviewReadbackOverride(std.testing.allocator, desktop_cfg, ".", null),
+        );
+    }
 };
 
 pub const BUILD_ZIG = struct {

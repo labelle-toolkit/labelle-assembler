@@ -87,3 +87,20 @@ pub fn resolveLifecycleOverride(
     const entry = manifest_v2_splice.platformEntry(m, cfg.platform) orelse return null;
     return entry.lifecycle;
 }
+
+/// Resolve the loop-path preview readback (assembler#943) from the v2 backend
+/// manifest's `.platforms[<platform>].preview_readback`. `.none` when no v2
+/// manifest is detected, the platform has no entry, or the load fails (same
+/// swallow-and-fall-back probing discipline as the resolvers above).
+pub fn resolvePreviewReadbackOverride(
+    allocator: std.mem.Allocator,
+    cfg: ProjectConfig,
+    game_dir: []const u8,
+    backend_manifest_name: ?[]const u8,
+) manifest_v2.BackendManifestV2.PlatformEntry.PreviewReadback {
+    const name = backend_manifest_name orelse return .none;
+    const m = manifest_v2.loadNamedManifest(allocator, cfg, game_dir, name) catch return .none;
+    defer zon_owned.free(allocator, m);
+    const entry = manifest_v2_splice.platformEntry(m, cfg.platform) orelse return .none;
+    return entry.preview_readback;
+}

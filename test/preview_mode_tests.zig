@@ -276,6 +276,89 @@ pub const PREVIEW_MODE = struct {
         }
     }
 
+    // ── bgfx desktop readback, declared in the v2 manifest (#943) ──
+    //
+    // labelle-bgfx's desktop entry declares `.preview_readback =
+    // .window_preview_pbo` (labelle-bgfx#288): its `window` module exposes the
+    // same `preview_pbo` surface as labelle-raylib, so the loop path emits the
+    // same attach / per-frame / teardown blocks for it. `root.zig` resolves the
+    // field into `preview_readback_override`; these tests set it directly, the
+    // way the lifecycle tests set `lifecycle_override`.
+    fn generateBgfxDesktop(readback: generate.manifest_v2.BackendManifestV2.PlatformEntry.PreviewReadback) ![]const u8 {
+        generate.main_template.loop_style_override = .loop;
+        generate.main_template.preview_readback_override = readback;
+        defer h.clearLifecycleOverrides();
+        return generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
+            .name = "test-game",
+            .backend = .bgfx,
+            .platform = .desktop,
+            .ecs = .mock,
+        }, preview_readback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+    }
+
+    test "bgfx desktop with a declared window readback emits the preview_pbo blocks (#943)" {
+        const main_zig = try generateBgfxDesktop(.window_preview_pbo);
+        defer std.testing.allocator.free(main_zig);
+
+        // Module scope: the engine.Preview bridges the vtable points at.
+        try std.testing.expect(std.mem.indexOf(u8, main_zig, "fn _preview_pbo_begin_bridge(") != null);
+        try std.testing.expect(std.mem.indexOf(u8, main_zig, "fn _preview_pbo_publish_ios_bridge(") != null);
+        try std.testing.expect(std.mem.indexOf(u8, main_zig, "fn _preview_pbo_accepted_bridge(") != null);
+
+        // Setup: attach after the connect, teardown registered with it.
+        const connect_idx = std.mem.indexOf(u8, main_zig, "g.preview = engine.Preview.connect(").?;
+        const attach_idx = std.mem.indexOf(u8, main_zig, "window.preview_pbo.attach(").?;
+        try std.testing.expect(connect_idx < attach_idx);
+        try std.testing.expect(std.mem.indexOf(u8, main_zig, "defer window.preview_pbo.deinit();") != null);
+
+        // Per frame: the readback runs after the render and before the swap.
+        const render_idx = std.mem.indexOf(u8, main_zig, "g.renderGizmos();").?;
+        const frame_idx = std.mem.indexOf(u8, main_zig, "window.preview_pbo.frame();").?;
+        const end_idx = std.mem.indexOf(u8, main_zig, "window.endFrame();").?;
+        try std.testing.expect(render_idx < frame_idx and frame_idx < end_idx);
+
+        // The control plane is unchanged, and a loop backend never hides its window.
+        try std.testing.expect(std.mem.indexOf(u8, main_zig, "_p.tickHeartbeat(") != null);
+        try std.testing.expect(std.mem.indexOf(u8, main_zig, "window.hideWindow") == null);
+        // Every hole is filled.
+        try std.testing.expect(std.mem.indexOf(u8, main_zig, "{{") == null);
+
+        const dup = try std.testing.allocator.dupeSentinel(u8, main_zig, 0);
+        defer std.testing.allocator.free(dup);
+        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .{});
+        defer ast.deinit(std.testing.allocator);
+        try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
+    }
+
+    test "bgfx desktop without the manifest declaration stays control-plane only (#943)" {
+        // A labelle-bgfx release that predates labelle-bgfx#288 declares no
+        // `.preview_readback`, and its window module has no `preview_pbo`:
+        // emitting the blocks there would not compile.
+        const main_zig = try generateBgfxDesktop(.none);
+        defer std.testing.allocator.free(main_zig);
+
+        try std.testing.expect(std.mem.indexOf(u8, main_zig, "preview_pbo") == null);
+        try std.testing.expect(std.mem.indexOf(u8, main_zig, "_p.sendHello(") != null);
+        try std.testing.expect(std.mem.indexOf(u8, main_zig, "_p.tickHeartbeat(") != null);
+        try std.testing.expect(std.mem.indexOf(u8, main_zig, "{{") == null);
+    }
+
+    test "raylib desktop readback is unchanged by the bgfx declaration (#943)" {
+        // raylib keeps its name match until #941 removes it; the override
+        // defaulting to `.none` must not turn it off.
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
+            .name = "test-game",
+            .backend = .raylib,
+            .ecs = .mock,
+        }, preview_readback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        defer std.testing.allocator.free(main_zig);
+
+        try std.testing.expect(std.mem.indexOf(u8, main_zig, "window.preview_pbo.attach(") != null);
+        try std.testing.expect(std.mem.indexOf(u8, main_zig, "window.preview_pbo.frame();") != null);
+    }
+
     // ── window.hideWindow on preview connect (labelle-assembler#137) ──
     //
     // When LABELLE_PREVIEW is set AND the engine successfully dials the

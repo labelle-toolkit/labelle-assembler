@@ -320,6 +320,7 @@ fn reportProviderProblem(message: []const u8) void {
 // ── Backend manifest-v2 detection + overrides (root/manifest_detect.zig) ─
 pub const resolveLoopStyleOverride = manifest_detect.resolveLoopStyleOverride;
 pub const resolveLifecycleOverride = manifest_detect.resolveLifecycleOverride;
+pub const resolvePreviewReadbackOverride = manifest_detect.resolvePreviewReadbackOverride;
 
 // ── Pack convention-dir scanning (root/pack_scan.zig) ───────────────
 pub const declModulePlugins = pack_scan.declModulePlugins;
@@ -2030,6 +2031,12 @@ pub fn generate(
         // pattern; null keeps the built-in enum-predicate shape.
         defer main_zig.main_template.lifecycle_override = null;
         main_zig.main_template.lifecycle_override = try resolveLifecycleOverride(allocator, cfg, game_dir, backend_manifest_name);
+
+        // Loop-path preview readback (assembler#943) — resolved from the SAME
+        // v2 manifest's `.platforms.<platform>.preview_readback`. Same scoped-
+        // threadlocal pattern; `.none` keeps the raylib-only readback gate.
+        defer main_zig.main_template.preview_readback_override = .none;
+        main_zig.main_template.preview_readback_override = resolvePreviewReadbackOverride(allocator, cfg, game_dir, backend_manifest_name);
 
         // Pack dir-scan results (Packs RFC §4, #439) — same module-level-var
         // pattern as loop_style_override, so the ~19-arg generator signature

@@ -56,6 +56,14 @@ pub threadlocal var loop_style_override: ?manifest_v2.BackendManifestV2.Platform
 /// Null keeps the enum-predicate shape verbatim for every built-in.
 pub threadlocal var lifecycle_override: ?manifest_v2.BackendManifestV2.PlatformEntry.Lifecycle = null;
 
+/// Manifest-declared loop-path preview readback (assembler#943). Set by
+/// `root.zig` from the v2 manifest's `.platforms.<platform>.preview_readback`
+/// right before the `generateMainZigFromTemplate` call and cleared after —
+/// the same scoped-threadlocal pattern as `lifecycle_override`. `.none` keeps
+/// the readback for raylib desktop only (matched by name in
+/// `lifecycle/render.zig`).
+pub threadlocal var preview_readback_override: manifest_v2.BackendManifestV2.PlatformEntry.PreviewReadback = .none;
+
 /// Pack dir-scan results (Packs RFC §4, labelle-assembler#439). Each entry
 /// carries one pack's scanned component/event/prefab stems + its
 /// `import_prefix`, so the registry block-writers can register them into the
@@ -541,6 +549,7 @@ pub fn generateMainZigWithAnimations(
         ctx.hooks_init = data.scalars.get("hooks_init_block") orelse "    var hooks = GameHooks{};\n";
         ctx.loop_style_override = loop_style_override;
         ctx.lifecycle_override = lifecycle_override;
+        ctx.preview_readback_override = preview_readback_override;
         const b = try block(allocator, &allocs, struct {
             fn emit(c: *Codegen, w: anytype, _: *[256]u8) !void {
                 try c.renderLifecycle(w, c.lifecycle_tmpl, c.hooks_init, c.loop_style_override, c.lifecycle_override);

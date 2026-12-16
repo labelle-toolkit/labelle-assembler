@@ -517,6 +517,7 @@ pub fn setAcmeCallbackLifecycle() void {
 pub fn clearLifecycleOverrides() void {
     generate.main_template.loop_style_override = null;
     generate.main_template.lifecycle_override = null;
+    generate.main_template.preview_readback_override = .none;
 }
 
 // Byte-copy MIRROR of `backends/acme_callback/templates/desktop.txt` — the
