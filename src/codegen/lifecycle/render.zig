@@ -348,13 +348,13 @@ pub fn Mixin(comptime Self: type) type {
                     "Android: the bgfx NativeActivity shell (android_app.zig) drives the lifecycle"
                 else switch (cfg.platform) {
                     .wasm => "WASM: Emscripten drives the main loop via callbacks",
-                    .ios, .android, .desktop => "",
+                    .android, .desktop => "",
                 };
                 const entry_comment: []const u8 = if (is_bgfx_shell)
                     "Android entry — the game owns android_main; the bgfx shell runs the loop"
                 else switch (cfg.platform) {
                     .wasm => "WASM entry — Emscripten drives the main loop via callbacks",
-                    .ios, .android, .desktop => "",
+                    .android, .desktop => "",
                 };
 
                 // ── Callback lifecycle holes (assembler#501) ──────────────

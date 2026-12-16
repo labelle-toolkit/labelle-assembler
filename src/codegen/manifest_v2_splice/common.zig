@@ -5,7 +5,7 @@
 //! predicate set, the base↔per-platform `dep_options` merge, the module/artifact
 //! ident helpers, the generic core-diamond walk splice, plus the
 //! platform-agnostic hook staging / packaging / root
-//! build-dep emitters. The per-platform renderers (desktop/android/ios/wasm) and
+//! build-dep emitters. The per-platform renderers (desktop/android/wasm) and
 //! the section dispatchers (dispatch.zig) build on these. Every string these
 //! helpers write feeds directly into generated `build.zig`/`build.zig.zon`
 //! source — a byte-identical contract; the tests below (and the golden suite)
@@ -158,14 +158,13 @@ pub fn platformEntry(
     return switch (platform) {
         .desktop => m.platforms.desktop,
         .android => m.platforms.android,
-        .ios => m.platforms.ios,
         .wasm => m.platforms.wasm,
     };
 }
 
 /// Whether the generated build.zig for `platform` imports the backend hook.
-/// Every non-desktop header does (`render{Android,Ios,Wasm}HeaderV2`):
-/// android/ios call `resolve_target` + `post_wire`, wasm calls `post_wire`
+/// Every non-desktop header does (`render{Android,Wasm}HeaderV2`):
+/// android calls `resolve_target` + `post_wire`, wasm calls `post_wire`
 /// for the emcc link and the web install/run steps. Desktop is declarative.
 /// So a manifest declaring such a platform without a `.build_hook` cannot
 /// generate: the hook import would name a file that is never staged.
@@ -178,7 +177,7 @@ pub fn platformNeedsBuildHook(platform: config.Platform) bool {
 pub fn missingBuildHookMessage(arena: std.mem.Allocator, backend_name: []const u8, platform: config.Platform) ![]const u8 {
     const what: []const u8 = switch (platform) {
         .wasm => "its `post_wire` for the emcc link and the web install/run steps",
-        .android, .ios => "its `resolve_target` and `post_wire`",
+        .android => "its `resolve_target` and `post_wire`",
         .desktop => unreachable,
     };
     return arena.print("labelle-assembler: backend '{s}' declares `.platforms.{s}` but no `.build_hook`. " ++
@@ -512,9 +511,8 @@ test "emitCoreDiamondWalk emits the PR-2 generic walk source (drift guard)" {
     try testing.expect(std.mem.indexOf(u8, out, "labelle-gfx") != null);
 }
 
-// A minimal v2 manifest exercising all four platform packaging recipes: desktop
-// `.binary` (no-op), android `.apk` (no-op since cli#405), wasm `.web`; ios
-// absent (unsupported).
+// A minimal v2 manifest exercising every platform packaging recipe: desktop
+// `.binary` (no-op), android `.apk` (no-op since cli#405), wasm `.web`.
 fn packagingManifest() BackendManifestV2 {
     const entry = struct {
         fn e(pkg: BackendManifestV2.Package) BackendManifestV2.PlatformEntry {
@@ -562,8 +560,10 @@ test "renderPackageV2: wasm delegates to the packager web recipe" {
 test "renderPackageV2: an absent platform is unsupported" {
     var aw: std.Io.Writer.Allocating = .init(testing.allocator);
     defer aw.deinit();
+    var m = packagingManifest();
+    m.platforms.android = null;
     try testing.expectError(
         error.V2PlatformUnsupported,
-        renderPackageV2(packagingManifest(), .ios, &aw.writer),
+        renderPackageV2(m, .android, &aw.writer),
     );
 }

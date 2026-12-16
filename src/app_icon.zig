@@ -30,7 +30,7 @@ const ProjectConfig = config.ProjectConfig;
 ///
 /// 512 is the largest size any current consumer needs (Android's
 /// xxxhdpi launcher mipmap is 192). Regenerate this — and any future
-/// higher-density or iOS 1024 variant — from the 2048×2048 master at
+/// higher-density variant — from the 2048×2048 master at
 /// `assets/default_icon_master.png`, which is the source of truth and
 /// deliberately NOT under `src/` so it never lands in the binary.
 pub const default_icon_bytes = @embedFile("assets/default_icon.png");
@@ -544,7 +544,7 @@ test "writeDesktopIconArtifacts: non-desktop platforms write nothing" {
     defer tmp.cleanup();
     const dir = try tmp.dir.realPathFileAlloc(io, ".", allocator);
     defer allocator.free(dir);
-    inline for (.{ .android, .wasm, .ios }) |plat| {
+    inline for (.{ .android, .wasm }) |plat| {
         try writeDesktopIconArtifacts(allocator, .{ .name = "game", .platform = plat }, dir, dir);
     }
     const rc_path = try std.fs.path.join(allocator, &.{ dir, windows_rc_rel_path });

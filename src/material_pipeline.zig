@@ -191,7 +191,7 @@ pub fn stage(a: std.mem.Allocator, game_dir: []const u8, target_dir: []const u8,
     }
     // Shader targets the platform needs, checked here so a missing variant
     // fails `labelle generate` instead of the Zig build (#812). Only the
-    // platforms decidable without `-Dtarget` (android, wasm, ios); desktop's
+    // platforms decidable without `-Dtarget` (android, wasm); desktop's
     // mtl-vs-spv choice waits for `material_build.create`, which checks the
     // same rule (`schema.missingTargetsMessage`) against the real target.
     var missing_targets = false;

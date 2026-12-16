@@ -34,7 +34,6 @@ const ProjectConfig = config.ProjectConfig;
 ///   - `.platform = .android` ⇒ `.android` + `.surface_loss` (mobile GPU
 ///     surface destroy/recreate — RFC §1669).
 ///   - `.platform = .wasm`    ⇒ `.wasm`.
-///   - `.platform = .ios`     ⇒ `.ios`.
 ///   - ASTC selected for the target platform (`asset_compression`) ⇒
 ///     `.compressed_textures` (the GPU-native upload path — #340).
 ///   - a resolved GUI plugin rendering in `raw_backend` mode AND satisfied by
@@ -72,7 +71,6 @@ pub fn requiredCapabilities(allocator: std.mem.Allocator, cfg: ProjectConfig) ![
             try add(allocator, &set, .surface_loss);
         },
         .wasm => try add(allocator, &set, .wasm),
-        .ios => try add(allocator, &set, .ios),
         .desktop => {},
     }
 
@@ -393,19 +391,11 @@ test "requiredCapabilities: android derives .android + .surface_loss" {
     try testing.expect(hasCap(req, .surface_loss));
 }
 
-test "requiredCapabilities: wasm derives .wasm, ios derives .ios" {
-    {
-        const cfg = ProjectConfig{ .name = "g", .platform = .wasm };
-        const req = try requiredCapabilities(testing.allocator, cfg);
-        defer testing.allocator.free(req);
-        try testing.expect(hasCap(req, .wasm));
-    }
-    {
-        const cfg = ProjectConfig{ .name = "g", .platform = .ios };
-        const req = try requiredCapabilities(testing.allocator, cfg);
-        defer testing.allocator.free(req);
-        try testing.expect(hasCap(req, .ios));
-    }
+test "requiredCapabilities: wasm derives .wasm" {
+    const cfg = ProjectConfig{ .name = "g", .platform = .wasm };
+    const req = try requiredCapabilities(testing.allocator, cfg);
+    defer testing.allocator.free(req);
+    try testing.expect(hasCap(req, .wasm));
 }
 
 test "requiredCapabilities: ASTC selection derives .compressed_textures" {

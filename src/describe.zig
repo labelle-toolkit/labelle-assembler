@@ -48,6 +48,7 @@
 const std = @import("std");
 const config = @import("config.zig");
 const removed_studio = @import("removed_studio.zig");
+const removed_targets = @import("removed_targets.zig");
 const capabilities = @import("capabilities.zig");
 const backend_registry = @import("backend_registry.zig");
 const manifest_v2 = @import("codegen/manifest_v2.zig");
@@ -112,7 +113,7 @@ pub fn parseTarget(target: []const u8) ?config.Platform {
     return std.meta.stringToEnum(config.Platform, target);
 }
 
-/// " desktop ios android wasm" — the accepted target names, for messages.
+/// " desktop android wasm" — the accepted target names, for messages.
 pub const target_list = blk: {
     var out: []const u8 = "";
     for (@typeInfo(config.Platform).@"enum".field_names) |f_name| out = out ++ " " ++ f_name;
@@ -288,7 +289,12 @@ fn describeTarget(arena: std.mem.Allocator, cfg_in: ProjectConfig, project_dir: 
             }
         }
         desc.supported = false;
-        desc.reason = try arena.print("backend '{s}' has no target '{s}': this assembler generates for{s}", .{ name, target, target_list });
+        // A removed target (`ios`, #951) gets the same reason `generate`
+        // gives, not a bare "has no target".
+        desc.reason = if (removed_targets.lookup(target)) |r|
+            try removed_targets.message(arena, r)
+        else
+            try arena.print("backend '{s}' has no target '{s}': this assembler generates for{s}", .{ name, target, target_list });
         return desc;
     }
 
@@ -555,21 +561,35 @@ test "describe: a third-party .backend_package with no .backend names the target
     try testing.expectEqualStrings(i.target_dir[".labelle/".len..], gen_name);
 }
 
-test "describe: an unsupported pair (wgpu + ios) is supported=false with a reason" {
+test "describe: an unsupported pair (wgpu + android) is supported=false with a reason" {
     var f = try Fixture.init();
     defer f.deinit();
     const cfg = try f.parse(".{ .name = \"g\", .backend = .wgpu }");
-    const d = try describe(f.arena(), cfg, f.dir, "ios");
+    const d = try describe(f.arena(), cfg, f.dir, "android");
     try testing.expect(!d.supported);
     // `capabilities.validate`'s own diagnostic: the message generate prints.
     try testing.expectEqualStrings(
-        "labelle-assembler: backend provider 'labelle.wgpu' does not support capability 'ios' required by this project.\n  Choose a provider that advertises 'ios', or remove the requirement.",
+        "labelle-assembler: backend provider 'labelle.wgpu' does not support capability 'android' required by this project.\n  Choose a provider that advertises 'android', or remove the requirement.\nlabelle-assembler: backend provider 'labelle.wgpu' does not support capability 'surface_loss' required by this project.\n  Choose a provider that advertises 'surface_loss', or remove the requirement.",
         d.reason.?,
     );
     // The same backend is fine on wasm.
     const w = try describe(f.arena(), cfg, f.dir, "wasm");
     try testing.expect(w.supported);
     try testing.expect(w.reason == null);
+}
+
+test "describe: the removed ios target is unsupported with the removal reason (#951)" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    const cfg = try f.parse(".{ .name = \"g\", .backend = .bgfx }");
+    const d = try describe(f.arena(), cfg, f.dir, "ios");
+    try testing.expect(!d.supported);
+    try testing.expectEqualStrings(
+        "labelle-assembler: the 'ios' target was removed from labelle (labelle-ios is archived; labelle-assembler#951). Build for desktop, android or wasm.",
+        d.reason.?,
+    );
+    // The accepted target list no longer offers it.
+    try testing.expect(std.mem.indexOf(u8, target_list, "ios") == null);
 }
 
 test "describe: an unknown target is unsupported and names the backend and the target" {
@@ -608,15 +628,15 @@ test "describe: offline — nothing is fetched or written to the cache" {
 test "describe: JSON shape (golden)" {
     var f = try Fixture.init();
     defer f.deinit();
-    const cfg = try f.parse(".{ .name = \"g\", .backend = .wgpu, .asset_compression = .{ .ios = .astc } }");
-    const d = try describe(f.arena(), cfg, f.dir, "ios");
+    const cfg = try f.parse(".{ .name = \"g\", .backend = .wgpu, .asset_compression = .{ .android = .astc } }");
+    const d = try describe(f.arena(), cfg, f.dir, "android");
     var out: std.Io.Writer.Allocating = .init(f.arena());
     try writeJson(&out.writer, d);
     const golden =
         \\{
         \\  "schema": "labelle.describe/v1",
-        \\  "target": "ios",
-        \\  "target_dir": ".labelle/wgpu_ios",
+        \\  "target": "android",
+        \\  "target_dir": ".labelle/wgpu_android",
         \\  "backend": {
         \\    "name": "wgpu",
         \\    "id": "labelle.wgpu",
@@ -626,7 +646,7 @@ test "describe: JSON shape (golden)" {
         \\  },
         \\  "asset_format": "astc",
         \\  "supported": false,
-        \\  "reason": "labelle-assembler: backend provider 'labelle.wgpu' does not support capability 'ios' required by this project.\n  Choose a provider that advertises 'ios', or remove the requirement.",
+        \\  "reason": "labelle-assembler: backend provider 'labelle.wgpu' does not support capability 'android' required by this project.\n  Choose a provider that advertises 'android', or remove the requirement.\nlabelle-assembler: backend provider 'labelle.wgpu' does not support capability 'surface_loss' required by this project.\n  Choose a provider that advertises 'surface_loss', or remove the requirement.",
         \\  "capabilities_source": "builtin"
         \\}
         \\
@@ -666,11 +686,11 @@ test "describe: human output" {
     var f = try Fixture.init();
     defer f.deinit();
     const cfg = try f.parse(".{ .name = \"g\", .backend = .wgpu }");
-    const d = try describe(f.arena(), cfg, f.dir, "ios");
+    const d = try describe(f.arena(), cfg, f.dir, "android");
     var out: std.Io.Writer.Allocating = .init(f.arena());
     try writeText(&out.writer, d);
     const text = out.written();
-    try testing.expect(std.mem.indexOf(u8, text, "target dir    .labelle/wgpu_ios\n") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "target dir    .labelle/wgpu_android\n") != null);
     try testing.expect(std.mem.indexOf(u8, text, "backend       wgpu (labelle.wgpu)\n") != null);
     try testing.expect(std.mem.indexOf(u8, text, "supported     NO") != null);
     try testing.expect(std.mem.indexOf(u8, text, "reason      labelle-assembler: backend provider 'labelle.wgpu'") != null);
@@ -760,6 +780,9 @@ const Case = struct {
     expect_id: ?[]const u8 = null,
 };
 
+const ios_v2_manifest = ".{ .manifest_version = 2, .dir_name = \"x\", .dep_name = \"labelle_x\", .id = \"acme.acme\", .capabilities = .{ .screenshots }, .modules = .{}, .frameworks = .{ .ios = .{ \"UIKit\" } }, .platforms = .{ " ++ loop_desktop ++ " } }";
+const ios_legacy_manifest = ".{ .id = \"acme.acme\", .capabilities = .{ .screenshots, .ios } }";
+
 const cases = [_]Case{
     .{ .name = "happy: loop backend with its id", .cfg = wgpu_cfg, .pkg = wgpu_dir, .id = "labelle.wgpu", .expect = null, .expect_id = "labelle.wgpu" },
     .{ .name = "happy: built-in without .id derives labelle.<name>", .cfg = wgpu_cfg, .pkg = wgpu_dir, .expect = null, .expect_id = "labelle.wgpu" },
@@ -786,6 +809,10 @@ const cases = [_]Case{
     .{ .name = "unknown builtin root build dep", .cfg = acme_cfg, .pkg = acme_dir, .id = "acme.acme", .platforms = ".desktop = .{ .entry = \"t/d.txt\", .loop_style = .loop, .target = .native, .package = .binary, .root_build_deps = .{ .{ .name = \"ndk\", .resolution = .builtin } } },", .expect = "UnknownBuiltinRootDep", .expect_id = "acme.acme" },
     .{ .name = "declared build hook missing", .cfg = acme_cfg, .pkg = acme_dir, .raw = "BUILD_HOOK", .expect = "FileNotFound", .expect_id = "acme.acme" },
     .{ .name = "version floor (bgfx 0.30.0 on core 1.32.0)", .cfg = ".{ .name = \"g\", .y_axis = .up, .backend = .bgfx, .core_version = \"1.32.0\", .engine_version = \"2.12.2\", .gfx_version = \"1.30.1\" }", .pkg = bgfx_dir, .id = "labelle.bgfx", .expect = "VersionFloorViolation", .expect_id = "labelle.bgfx" },
+    // The removed ios target (#951), in a v2 manifest and in a legacy-only
+    // identity manifest: a named error, not a silent drop or a bare parse error.
+    .{ .name = "v2 manifest still declares ios", .cfg = acme_cfg, .pkg = acme_dir, .raw = ios_v2_manifest, .expect = "BackendManifestDeclaresRemovedTarget" },
+    .{ .name = "legacy-only manifest declares the ios capability", .cfg = acme_cfg, .pkg = acme_dir, .file = manifest_splice.LEGACY_MANIFEST_NAME, .raw = ios_legacy_manifest, .expect = "BackendManifestDeclaresRemovedTarget" },
     .{ .name = "entry template is a directory", .cfg = acme_cfg, .pkg = acme_dir, .id = "acme.acme", .platforms = ".desktop = .{ .entry = \"t\", .loop_style = .loop, .target = .native, .package = .binary },", .expect = "TemplateNotFound", .expect_id = "acme.acme" },
 };
 
@@ -820,6 +847,30 @@ test "describe: agrees with generate's provider check on every case (supported/r
         }
         // A manifest that was not parsed never reads as the capability source.
         if (!v.manifest_loaded) try testing.expect(d.capabilities_source != .manifest);
+    }
+}
+
+test "describe: a backend manifest that declares ios gets the exact removal message, v2 and legacy (#951)" {
+    const rows = [_]struct { file: []const u8, raw: []const u8 }{
+        .{ .file = manifest_v2.V2_MANIFEST_NAME, .raw = ios_v2_manifest },
+        .{ .file = manifest_splice.LEGACY_MANIFEST_NAME, .raw = ios_legacy_manifest },
+    };
+    for (rows) |row| {
+        var f = try Fixture.init();
+        defer f.deinit();
+        const a = f.arena();
+        try f.installFile(acme_dir, row.file, row.raw);
+        const cfg = try f.parse(acme_cfg);
+        const d = try describeWith(a, cfg, f.dir, "desktop", .{});
+        try testing.expect(!d.supported);
+        const pkg_dir = try backend_registry.resolveBackendPackage(a, cfg, f.dir);
+        const want = try a.print(
+            "labelle-assembler: backend 'acme': {s} at '{s}' still declares the removed 'ios' target " ++
+                "(labelle-ios is archived; labelle-assembler#951). Remove its ios entries " ++
+                "(`.platforms.ios`, `.frameworks.ios`, `.system_libs.ios`, the `.ios` capability).",
+            .{ row.file, pkg_dir },
+        );
+        try testing.expectEqualStrings(want, d.reason.?);
     }
 }
 

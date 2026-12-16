@@ -1,5 +1,5 @@
 //! Backends this assembler used to offer and no longer does (the
-//! `ios_moved_keys.zig` pattern).
+//! `android_moved_keys.zig` pattern).
 //!
 //! sokol (labelle-assembler#914) and raylib (labelle-assembler#941) were
 //! removed from labelle (Epic #913): neither is a `config.Backend` tag any

@@ -176,6 +176,8 @@ pub fn renderAndroidLinkV2(m: BackendManifestV2, cfg: ProjectConfig, w: anytype)
     // default): it comes from `cfg.android.target_sdk_version`, which always has a
     // concrete value, and the hook PANICS on null.
     const android_sdk: u32 = if (cfg.android) |a| a.target_sdk_version else 34;
+    // `.ios_sdk_path = null`: reserved in the hook ABI; no backend implements
+    // ios (labelle-assembler#951). Kept until the next hook-ABI bump.
     try w.print(
         \\
         \\    // post_wire (design §4) — NDK sysroot include/lib paths + libc.txt.

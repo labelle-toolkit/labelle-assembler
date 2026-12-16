@@ -8,7 +8,6 @@ const std = @import("std");
 const common = @import("common.zig");
 const desktop = @import("desktop.zig");
 const android = @import("android.zig");
-const ios = @import("ios.zig");
 const wasm = @import("wasm.zig");
 
 const BackendManifestV2 = common.BackendManifestV2;
@@ -17,7 +16,7 @@ const ProjectConfig = common.ProjectConfig;
 /// Renders the backend-dep section from typed v2 manifest data (the sole
 /// backend-dep codegen path since the enum/v1 branch was removed in #461).
 /// Dispatches on the target platform: DESKTOP (generic declarative), ANDROID,
-/// IOS, WASM golden cells.
+/// WASM golden cells.
 pub fn renderBackendDepSectionV2(
     allocator: std.mem.Allocator,
     m: BackendManifestV2,
@@ -29,14 +28,13 @@ pub fn renderBackendDepSectionV2(
         // null/wgpu, PR 8).
         .desktop => try desktop.renderDesktopBackendDepGenericV2(allocator, m, cfg, w),
         .android => try android.renderAndroidBackendDepV2(allocator, m, cfg, w),
-        .ios => try ios.renderIosBackendDepV2(allocator, m, cfg, w),
         .wasm => try wasm.renderWasmBackendDepV2(allocator, m, cfg, w),
     }
 }
 
 /// Renders the link section from typed v2 manifest data (the sole link codegen
 /// path since the enum/v1 branch was removed in #461). Dispatches on the target
-/// platform: DESKTOP, ANDROID, IOS, WASM golden cells.
+/// platform: DESKTOP, ANDROID, WASM golden cells.
 pub fn renderLinkSectionV2(
     allocator: std.mem.Allocator,
     m: BackendManifestV2,
@@ -48,7 +46,6 @@ pub fn renderLinkSectionV2(
         // per-OS framework/syslib).
         .desktop => try desktop.renderDesktopLinkGenericV2(m, w),
         .android => try android.renderAndroidLinkV2(m, cfg, w),
-        .ios => try ios.renderIosLinkV2(m, w),
         .wasm => try wasm.renderWasmLinkV2(m, cfg, w),
     }
     _ = allocator;

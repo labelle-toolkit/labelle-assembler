@@ -20,6 +20,7 @@
 
 const std = @import("std");
 const zon_owned = @import("../zon_owned.zig");
+const removed_targets = @import("../removed_targets.zig");
 const config = @import("../config.zig");
 const backend_registry = @import("../backend_registry.zig");
 
@@ -189,7 +190,6 @@ pub const BackendManifestV2 = struct {
     pub const SystemLibs = struct {
         desktop: OsLibs = .{},
         android: []const []const u8 = &.{},
-        ios: []const []const u8 = &.{},
         /// usually empty — emcc handles these.
         wasm: []const []const u8 = &.{},
     };
@@ -197,7 +197,6 @@ pub const BackendManifestV2 = struct {
     pub const Frameworks = struct {
         /// OpenGL(macos)/Metal etc.
         desktop: OsLibs = .{},
-        ios: []const []const u8 = &.{},
     };
 
     pub const Target = union(enum) {
@@ -205,7 +204,7 @@ pub const BackendManifestV2 = struct {
         native,
         /// fixed cross target (wasm32-emscripten).
         triple: []const u8,
-        /// computed by the `resolve_target` phase (design §4): iOS/Android.
+        /// computed by the `resolve_target` phase (design §4): Android.
         resolved,
     };
 
@@ -265,7 +264,7 @@ pub const BackendManifestV2 = struct {
         loop_style: LoopStyle,
 
         /// How the cross-compile target is chosen. `.native` for desktop; a fixed
-        /// `.triple` for wasm; and `.resolved` for iOS/Android, computed
+        /// `.triple` for wasm; and `.resolved` for Android, computed
         /// dynamically by the `resolve_target` phase (design §4).
         target: Target,
 
@@ -376,7 +375,6 @@ pub const BackendManifestV2 = struct {
     pub const Platforms = struct {
         desktop: ?PlatformEntry = null,
         android: ?PlatformEntry = null,
-        ios: ?PlatformEntry = null,
         wasm: ?PlatformEntry = null,
     };
 
@@ -388,7 +386,6 @@ pub const BackendManifestV2 = struct {
         for ([_]?PlatformEntry{
             self.platforms.desktop,
             self.platforms.android,
-            self.platforms.ios,
             self.platforms.wasm,
         }) |maybe_p| {
             const p = maybe_p orelse continue;
@@ -418,13 +415,16 @@ pub const HookContext = struct {
     root_module: *std.Build.Module,
     /// For linkLibrary/setLibCFile/addLibraryPath.
     root_artifact: *std.Build.Step.Compile,
-    /// From `resolve_target` for iOS/Android.
+    /// From `resolve_target` for Android.
     target: std.Build.ResolvedTarget,
     optimize: std.lang.Optimize,
     platform: config.Platform,
 
-    /// iOS SDK path resolved in `resolve_target`, so `post_wire`'s
-    /// configureSdkPaths/addExeSdkPaths consume it without re-shelling xcrun.
+    /// Reserved; no backend implements ios. The ios target was removed
+    /// (labelle-assembler#951), and the generated `post_wire` calls always
+    /// pass `null`. Kept because bgfx and wgpu declare the field without a
+    /// default, so dropping it is a lockstep hook-ABI change for the next
+    /// `HOOK_ABI_VERSION` bump.
     ios_sdk_path: ?[]const u8,
 
     /// Android target SDK version — the libc.txt / addLibraryPath paths embed
@@ -498,6 +498,11 @@ pub fn parseManifest(allocator: std.mem.Allocator, raw_z: [:0]const u8) !Backend
         return error.BackendManifestUnknownVersion;
     }
 
+    // A removed target (`.platforms.ios`, `.frameworks.ios`,
+    // `.system_libs.ios`, the `.ios` capability; #951): name it, instead of
+    // the unknown field being dropped silently below.
+    try removed_targets.checkBackendManifest(allocator, raw_z, V2_MANIFEST_NAME);
+
     return zon_owned.fromSliceAlloc(BackendManifestV2, allocator, raw_z, null, .{
         .ignore_unknown_fields = true,
     }) catch return error.BackendManifestParseError;
@@ -558,7 +563,6 @@ const synthetic_v2 =
     \\    },
     \\    .frameworks = .{
     \\        .desktop = .{ .macos = .{ "IOSurface", "CoreFoundation" } },
-    \\        .ios = .{ "Foundation", "UIKit", "Metal" },
     \\    },
     \\    .platforms = .{
     \\        .desktop = .{
@@ -648,7 +652,6 @@ test "BackendManifestV2: a synthetic v2 manifest parses with the right fields" {
     try testing.expectEqual(@as(usize, 4), m.system_libs.android.len);
     try testing.expectEqualStrings("GLESv3", m.system_libs.android[2]);
     try testing.expectEqual(@as(usize, 2), m.frameworks.desktop.macos.len);
-    try testing.expectEqual(@as(usize, 3), m.frameworks.ios.len);
 
     // desktop platform entry: native target, appended gamepad dep_options
     const desktop = m.platforms.desktop.?;
@@ -686,9 +689,6 @@ test "BackendManifestV2: a synthetic v2 manifest parses with the right fields" {
     try testing.expectEqualStrings("emsdk", wasm.root_build_deps[0].name);
     try testing.expect(wasm.root_build_deps[0].resolution == .builtin);
     try testing.expect(wasm.package.web.shell == null);
-
-    // ios platform absent = unsupported in this synthetic manifest
-    try testing.expect(m.platforms.ios == null);
 
     try testing.expectEqualStrings("backend.hook.zig", m.build_hook.?);
 }
@@ -812,6 +812,20 @@ test "parseManifest: a malformed manifest surfaces BackendManifestParseError" {
         error.BackendManifestParseError,
         parseManifest(testing.allocator, src_z),
     );
+}
+
+test "parseManifest: a manifest that still declares ios fails with BackendManifestDeclaresRemovedTarget (#951)" {
+    const srcs = [_][]const u8{
+        ".{ .manifest_version = 2, .dir_name = \"d\", .dep_name = \"labelle_d\", .modules = .{}, .platforms = .{ .ios = .{ .entry = \"t.txt\", .loop_style = .callback, .target = .resolved, .package = .binary } } }",
+        ".{ .manifest_version = 2, .dir_name = \"d\", .dep_name = \"labelle_d\", .modules = .{}, .frameworks = .{ .ios = .{ \"UIKit\" } } }",
+        ".{ .manifest_version = 2, .dir_name = \"d\", .dep_name = \"labelle_d\", .modules = .{}, .system_libs = .{ .ios = .{} } }",
+        ".{ .manifest_version = 2, .dir_name = \"d\", .dep_name = \"labelle_d\", .modules = .{}, .capabilities = .{ .ios } }",
+    };
+    for (srcs) |src| {
+        const z = try dupeZ(src);
+        defer testing.allocator.free(z);
+        try testing.expectError(error.BackendManifestDeclaresRemovedTarget, parseManifest(testing.allocator, z));
+    }
 }
 
 test "HookContext + HOOK_ABI_VERSION: type surface is stable (compile-time only)" {

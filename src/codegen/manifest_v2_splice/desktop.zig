@@ -36,7 +36,7 @@ pub fn renderDesktopDepsDeclsV2(w: anytype) !void {
 /// the generic `b.dependency` literal (`.target = target`) + `.module(...)` decls
 /// (honoring `root_alias`) + `.artifact` decls, then the generic core-diamond walk
 /// CALLS (§5) rooted at gfx/engine + each backend module. This is the desktop
-/// analogue of the android/ios/wasm generic backend-dep emitters — fully
+/// analogue of the android/wasm generic backend-dep emitters — fully
 /// declarative, NO backend-specific prose and NO hardcoded `overrideImport`
 /// `if`-blocks.
 pub fn renderDesktopBackendDepGenericV2(
