@@ -3,10 +3,10 @@
 .{
     .cli_version = "3.0.0",
     .resolved = .{
-        .core = .{ .version = "3.0.0" },
-        .engine = .{ .version = "5.0.0" },
+        .core = .{ .version = "3.1.0" },
+        .engine = .{ .version = "6.2.0" },
         .gfx = .{ .version = "3.0.0" },
-        .labelle = .{ .version = "3.0.0" },
+        .labelle = .{ .version = "5.1.0" },
         .ecs = .{ .name = "zig_ecs" },
     },
     .plugins = .{
