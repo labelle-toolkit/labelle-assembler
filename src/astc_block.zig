@@ -81,14 +81,16 @@ const TargetCaps = struct {
     },
 };
 
-/// The texture section of `backend.manifest.zon`. One field per target the
-/// manifest may describe; anything else in the manifest is ignored.
+/// The texture section of `backend.manifest.zon`: one field per target name
+/// this assembler builds (`config.Platform`). Anything else in the manifest is
+/// ignored, including entries for other target names such as `.web`: the CLI
+/// reads `.texture_caps.<target>` by the exact target name, and a web build's
+/// target name is `wasm`, so reading `.web` here would disagree with it.
 const ManifestSlice = struct {
     texture_caps: ?struct {
         desktop: ?TargetCaps = null,
         android: ?TargetCaps = null,
         wasm: ?TargetCaps = null,
-        web: ?TargetCaps = null,
     } = null,
 };
 
@@ -137,8 +139,12 @@ pub fn loadCaps(gpa: std.mem.Allocator, cfg: config.ProjectConfig, project_dir: 
     const path = try std.fs.path.join(gpa, &.{ pkg_dir, "backend.manifest.zon" });
     defer gpa.free(path);
     const raw = std.Io.Dir.cwd().readFileAlloc(config.globalIo(), path, gpa, .limited(1024 * 1024)) catch |err| switch (err) {
-        error.OutOfMemory => return err,
-        else => return .{},
+        error.OutOfMemory => return error.OutOfMemory,
+        error.FileNotFound => return .{},
+        else => {
+            std.log.warn("labelle-assembler: cannot read '{s}' ({s}); looking for ASTC files at the 4x4 default", .{ path, @errorName(err) });
+            return .{};
+        },
     };
     defer gpa.free(raw);
     const source = try gpa.dupeSentinel(u8, raw, 0);
@@ -150,6 +156,31 @@ pub fn loadCaps(gpa: std.mem.Allocator, cfg: config.ProjectConfig, project_dir: 
             return .{};
         },
     };
+}
+
+/// Warn once for each `--astc-block` override whose atlas name matches no
+/// atlas in `lists` (the game's resources, then each pack's own): a typo
+/// would otherwise be ignored without a word.
+pub fn warnUnmatchedOverrides(overrides: []const Override, lists: []const []const config.ResourceDef) void {
+    for (overrides, 0..) |o, i| {
+        // Report a name once, even when it is passed twice.
+        const seen = for (overrides[0..i]) |prev| {
+            if (std.mem.eql(u8, prev.atlas, o.atlas)) break true;
+        } else false;
+        if (seen) continue;
+        if (!namesAnAtlas(o.atlas, lists)) {
+            std.log.warn("labelle-assembler: --astc-block {s}={s}: the project has no atlas named '{s}'", .{ o.atlas, @tagName(o.block), o.atlas });
+        }
+    }
+}
+
+fn namesAnAtlas(name: []const u8, lists: []const []const config.ResourceDef) bool {
+    for (lists) |list| {
+        for (list) |res| {
+            if (res.kind() == .atlas and std.mem.eql(u8, res.name, name)) return true;
+        }
+    }
+    return false;
 }
 
 /// The texture path that `labelle astc` writes for `stem` at `block`:
@@ -169,10 +200,14 @@ pub fn findSibling(
     stem: []const u8,
     block: Block,
 ) !?[]const u8 {
-    const per_block = try perBlockPath(allocator, stem, block);
-    if (try existsUnder(allocator, io, base_dir, per_block)) return per_block;
-    allocator.free(per_block);
+    {
+        const per_block = try perBlockPath(allocator, stem, block);
+        errdefer allocator.free(per_block);
+        if (try existsUnder(allocator, io, base_dir, per_block)) return per_block;
+        allocator.free(per_block);
+    }
     const legacy = try std.mem.concat(allocator, u8, &.{ stem, ".astc" });
+    errdefer allocator.free(legacy);
     if (try existsUnder(allocator, io, base_dir, legacy)) return legacy;
     allocator.free(legacy);
     return null;
@@ -193,7 +228,7 @@ const bgfx_like =
     \\    .texture_caps = .{
     \\        .desktop = .{ .astc = .{ .blocks = .{ .@"4x4", .@"8x8" }, .default_block = .@"8x8" }, .fallback = .none },
     \\        .android = .{ .astc = .{ .blocks = .{ .@"4x4", .@"6x6" }, .default_block = .@"6x6" }, .fallback = .none },
-    \\        .web = .{ .astc = .{ .blocks = .{.@"4x4"}, .default_block = .@"4x4" }, .fallback = .png },
+    \\        .web = .{ .astc = .{ .blocks = .{ .@"4x4", .@"8x8", .@"12x12" }, .default_block = .@"12x12" }, .fallback = .png },
     \\    },
     \\    .material_effects = .{ .flash, .outline },
     \\}
@@ -214,6 +249,8 @@ test "parseCaps: no texture_caps, or no entry for the target, is the 4x4 default
     try testing.expectEqual(Block.@"4x4", none.default_block);
     try testing.expect(none.supports(.@"4x4") and !none.supports(.@"8x8"));
 
+    // `bgfx_like` has no `.wasm` entry. Its `.web` entry is not the wasm
+    // target's (the CLI does not read it either), so wasm gets the default.
     const no_wasm = try parseCaps(testing.allocator, bgfx_like, .wasm);
     try testing.expectEqual(Block.@"4x4", no_wasm.default_block);
     try testing.expect(!no_wasm.supports(.@"8x8"));
@@ -259,6 +296,51 @@ test "parseOverride" {
     try testing.expect(parseOverride("=8x8") == null);
     try testing.expect(parseOverride("rooms=7x7") == null);
     try testing.expect(parseOverride("rooms=") == null);
+}
+
+test "namesAnAtlas: game and pack atlases by their own name, not images" {
+    const game = [_]config.ResourceDef{
+        .{ .name = "rooms", .json = "assets/rooms.json", .texture = "assets/rooms.png" },
+        .{ .name = "logo", .image = "assets/logo.png" },
+    };
+    const pack = [_]config.ResourceDef{.{ .name = "tiles", .json = "assets/tiles.json", .texture = "assets/tiles.png" }};
+    const lists = [_][]const config.ResourceDef{ &game, &pack };
+    try testing.expect(namesAnAtlas("rooms", &lists));
+    try testing.expect(namesAnAtlas("tiles", &lists));
+    try testing.expect(!namesAnAtlas("logo", &lists));
+    try testing.expect(!namesAnAtlas("romos", &lists));
+}
+
+test "loadCaps: reads the resolved local backend package, and falls back on a missing or invalid manifest" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(testing.io, "game");
+    try tmp.dir.createDirPath(testing.io, "backend");
+    const game_dir = try tmp.dir.realPathFileAlloc(testing.io, "game", testing.allocator);
+    defer testing.allocator.free(game_dir);
+    const cfg: config.ProjectConfig = .{
+        .name = "g",
+        .platform = .desktop,
+        .backend_package = .{ .name = "acme", .repo = "local:../backend" },
+    };
+
+    // No manifest: the default.
+    try testing.expectEqual(Block.@"4x4", (try loadCaps(testing.allocator, cfg, game_dir)).default_block);
+
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "backend/backend.manifest.zon", .data = bgfx_like });
+    const caps = try loadCaps(testing.allocator, cfg, game_dir);
+    try testing.expectEqual(Block.@"8x8", caps.default_block);
+    try testing.expect(caps.supports(.@"4x4"));
+
+    var android = cfg;
+    android.platform = .android;
+    try testing.expectEqual(Block.@"6x6", (try loadCaps(testing.allocator, android, game_dir)).default_block);
+
+    // An invalid section is reported (a warning) and gives the default.
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "backend/backend.manifest.zon", .data =
+        \\.{ .texture_caps = .{ .desktop = .{ .astc = .{ .blocks = .{.@"4x4"}, .default_block = .@"8x8" } } } }
+    });
+    try testing.expectEqual(Block.@"4x4", (try loadCaps(testing.allocator, cfg, game_dir)).default_block);
 }
 
 test "perBlockPath" {

@@ -622,6 +622,13 @@ pub fn generate(
         // labelle-bgfx#134: keep the PNG beside the ASTC on web only.
         cfg.platform == .wasm,
     );
+    if (astc_picker != null and opts.astc_block_overrides.len > 0) {
+        var lists: std.ArrayList([]const config.ResourceDef) = .empty;
+        defer lists.deinit(allocator);
+        try lists.append(allocator, mutable_resources);
+        for (resource_entries.items) |e| try lists.append(allocator, e.manifest.resources);
+        astc_block.warnUnmatchedOverrides(opts.astc_block_overrides, lists.items);
+    }
 
     // ── Generation token, advanced BEFORE any output changes (#724) ──────
     // `hook_routes.json` describes the last SUCCESSFUL generate. Writing it
