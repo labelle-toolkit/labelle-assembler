@@ -4,7 +4,7 @@
     // homes the player onto the nearest coin and clears the field.
     //
     // Everything is a `Shape` so the scene is renderer-agnostic — the
-    // headless `.null` backend, raylib, and bgfx all draw the
+    // headless `.null` backend, bgfx, and wgpu all draw the
     // same circles. Gameplay lives entirely in the script; the scene is
     // just the opening board state.
     "name": "main",

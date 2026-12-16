@@ -1,4 +1,4 @@
-# sprite-runner — sprite atlas + animation (raylib)
+# sprite-runner — sprite atlas + animation (bgfx)
 
 Showcase game for [labelle-toolkit#611](https://github.com/labelle-toolkit/labelle-assembler/issues/611)
 (`docs/showcase-plan.md`, row 7). A robot jogs across a scrolling ground
@@ -47,11 +47,12 @@ in-tree source, matching every sibling example — see the pins note in
 ```zig
 .core_version = "3.0.0", .engine_version = "5.0.0", .gfx_version = "3.0.0",
 .labelle_version = "1.58.0", .assembler_version = "local:../../",
-.backend_package = .{ .name = "raylib", … .version = "0.4.0" },
+.backend_package = .{ .name = "bgfx", … .version = "0.43.0" },
 ```
 
 The game was first built on labelle-sokol (#611). It moved to raylib when
-the sokol backend was removed from labelle (labelle-assembler#914).
+the sokol backend was removed from labelle (labelle-assembler#914), and to
+bgfx when the raylib backend was removed (labelle-assembler#942).
 
 ## Build & run
 
@@ -66,5 +67,5 @@ labelle run --timeout=20s
 labelle run --timeout=15s --screenshot=shot.png --after=3s
 ```
 
-raylib needs a GUI session (or xvfb) for the capture, so screenshots are
-not part of CI.
+A windowed backend needs a GUI session (or xvfb) for the capture, so
+screenshots are not part of CI.

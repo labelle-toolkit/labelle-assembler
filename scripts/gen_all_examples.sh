@@ -8,7 +8,6 @@ OUT="${1:?usage: gen_all_examples.sh <output-dir>}"
 mkdir -p "$OUT"
 
 EXAMPLES=(
-  raylib
   null
   plugin-controllers
   flows-smoke

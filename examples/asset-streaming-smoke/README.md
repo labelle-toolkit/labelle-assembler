@@ -69,7 +69,7 @@ This fixture tests the assembler's asset-streaming **codegen**
 rendering, so it targets the backend-agnostic headless `.null` backend
 (labelle-assembler#520). Generate + build + a frame-capped run all work
 with no display / GPU. To see the sprites actually render, point
-`project.labelle` at a windowed backend (`.raylib`) and run locally.
+`project.labelle` at a windowed backend (`.bgfx`) and run locally.
 
 ## Running locally (headless, null)
 
@@ -86,7 +86,7 @@ The null backend has no GPU to upload textures to, so it exercises the
 generated streaming main loop + `ImageBackendAdapter` wiring headless
 rather than actually drawing the sprites. For the visual round-trip
 (progress bar → two sprites in the top-right quadrant → `smoke-test.png`)
-switch the backend to `.raylib` and run with a display.
+switch the backend to `.bgfx` and run with a display.
 
 ## CI integration
 
@@ -96,4 +96,4 @@ predates `.null`), asserts the streaming codegen is emitted
 (`registerAtlasFromMemory` / `SceneAssetManifests`), builds
 `.labelle/null_desktop`, and runs the binary frame-capped for a clean
 headless exit — no display required. Real GPU texture upload / on-screen
-render stays a local `.raylib` check.
+render stays a local `.bgfx` check.

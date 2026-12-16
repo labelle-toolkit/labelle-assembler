@@ -19,7 +19,7 @@
     .height = 240,
     .target_fps = 60,
     // Headless null backend: no graphics context, no window, no input.
-    // Removes the xvfb-on-Linux dance the raylib backend required and
+    // Removes the xvfb-on-Linux dance the old raylib backend required and
     // lets the loop exit cleanly after N frames so the deinit defer
     // actually runs (closing the runtime coverage gap PR #73 flagged).
     .backend = .null,

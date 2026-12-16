@@ -90,15 +90,14 @@ jobs:
   # zig-ecs + deps_linker pipeline produces a project that actually
   # compiles, not just resolves paths.
   #
-  # The pure-raylib examples were migrated into their backend package
-  # (labelle-raylib#7), which now owns its own generate+build CI, so the assembler no longer owns
-  # them. The assembler tests its generate→build path against the
-  # backend-AGNOSTIC null backend (the `null` / `plugin-controllers`
-  # steps below) plus the still-in-tree feature smokes.
+  # The pure-raylib examples once moved into labelle-raylib (#7); the raylib
+  # backend has since been removed from labelle (#942). The assembler tests
+  # its generate→build path against the backend-AGNOSTIC null backend (the
+  # `null` / `plugin-controllers` steps below) plus the still-in-tree
+  # feature smokes. The bgfx showcase games are only GENERATED here; the
+  # `bgfx-examples-pinned` job builds them.
   #
-  # Linux only for now — raylib-zig's transitive hexops/xcode-frameworks
-  # dep doesn't fetch cleanly from the macos GitHub runner (see the
-  # slot-allocator gate above for context).
+  # Linux only.
   examples-integration:
     # NAMED for what it actually resolves (#732 half 2). This lane clones
     # labelle-core / labelle-engine / labelle-gfx / labelle-null at `main` as
@@ -240,14 +239,14 @@ jobs:
         with:
           version: 0.17.1
 
-      - name: Install raylib system libs
+      # SDL2 for the gamepad-sim harness below (it links the system SDL2).
+      # Nothing else in this lane builds a windowed backend: every example
+      # built here runs on the headless null backend, and the bgfx showcase
+      # games are generate-only (built in `bgfx-examples-pinned`).
+      - name: Install SDL2 system libs (gamepad-sim harness)
         run: |
           sudo apt-get update
-          sudo apt-get install -y \
-            libgl1-mesa-dev libx11-dev libxcursor-dev libxrandr-dev \
-            libxinerama-dev libxi-dev libxext-dev libxfixes-dev \
-            libwayland-dev libxkbcommon-dev libasound2-dev \
-            libsdl2-dev
+          sudo apt-get install -y libsdl2-dev
 
       - name: Build labelle-assembler
         run: cd labelle-assembler && zig build
@@ -349,9 +348,8 @@ jobs:
       # (backends/sdl_gamepad/sim — see its README). Attaches an
       # in-process SDL2 virtual gamecontroller, drives every button and
       # axis, and asserts the toolkit Source reports each one back with
-      # the correct canonical mapping. The gamepad example (now in
-      # labelle-raylib) only proves the source COMPILES; this proves
-      # connect detection,
+      # the correct canonical mapping. A build only proves the source
+      # COMPILES; this proves connect detection,
       # button routing, axis scaling/sign, and the synthesized
       # analog-trigger button actually behave — headless, no window, no
       # input devices on the runner needed.
@@ -588,7 +586,7 @@ jobs:
       # Backend: `.null` (see project.labelle). The null backend has no
       # graphics context, no window, no input — runs the engine's tick
       # loop for `LABELLE_NULL_FRAMES` (default 5) frames and exits.
-      # That removes the xvfb-on-Linux dance the raylib backend
+      # That removes the xvfb-on-Linux dance the old raylib backend
       # required and lets the loop exit cleanly so `defer
       # PluginControllers.deinit(&g)` actually runs (which is the whole
       # point of asserting `[demo-plugin] deinit` in the canonical log).
@@ -794,35 +792,20 @@ jobs:
       # bundled `ecs/zig-ecs` adapter a numbered assembler pin
       # would instead stage from ~/.labelle/packages/assembler/<ver>/ (only a
       # released `labelle` populates that; this CI does not). On the
-      # fully-released `labelle` path the bgfx/raylib games build on assembler
-      # 0.94.0 — see the READMEs.
+      # fully-released `labelle` path the bgfx games take the generic desktop
+      # codegen — see the READMEs.
       #
-      # generate is run for all four (the released-runtime codegen path); zig
-      # build is run for the two raylib games (their system libs are installed
-      # above; sprite-runner moved from sokol to raylib in #914). The two
-      # bgfx games (pack-city, material-demo) stay generate-only IN THIS LANE on purpose: here their
-      # pins are overridden by the sibling `main` checkouts, so a build would
-      # be a moving target. They are BUILT — not just generated — against their
-      # DECLARED pins in the `bgfx examples (PINNED resolution)` job below
-      # (#732). Screenshots are NOT part of CI: each game ships a committed
+      # All four games are bgfx (sprite-runner and tile-explorer moved off
+      # raylib in #942) and stay generate-only IN THIS LANE on purpose: here
+      # their pins are overridden by the sibling `main` checkouts, so a build
+      # would be a moving target. They are BUILT — not just generated —
+      # against their DECLARED pins in the `bgfx examples (PINNED resolution)`
+      # job below (#732). Screenshots are NOT part of CI: each game ships a committed
       # deterministic preview.png and documents manual `--screenshot` capture
       # (windowed backends need a GUI session / xvfb). See each game's README.
-      - name: Generate + build the #611 showcase games (released runtime pins)
+      - name: Generate the #611 showcase games (released runtime pins)
         run: |
           ASM=$GITHUB_WORKSPACE/labelle-assembler/zig-out/bin/labelle-assembler
-
-          fix_and_build () {
-            # labelle-cli-equivalent fixFingerprint dance, then build.
-            set +e
-            ERR=$(zig build 2>&1)
-            set -e
-            BAD=$(printf '%s\n' "$ERR" | grep -oE 'invalid fingerprint: 0x[0-9a-f]+' | head -1 | awk '{print $3}')
-            GOOD=$(printf '%s\n' "$ERR" | grep -oE 'use this value: 0x[0-9a-f]+' | head -1 | awk '{print $4}')
-            if [ -n "$BAD" ] && [ -n "$GOOD" ]; then
-              sed -i "s/${BAD}/${GOOD}/" build.zig.zon
-            fi
-            zig build
-          }
 
           # generate-only for all four (released-pin codegen path).
           for g in tile-explorer sprite-runner pack-city material-demo; do
@@ -832,14 +815,7 @@ jobs:
               $ASM generate --project-root . )
           done
 
-          # Full build for the raylib games (libs present above).
-          echo "== tile-explorer: zig build (raylib) =="
-          ( cd labelle-assembler/examples/tile-explorer/.labelle/raylib_desktop && fix_and_build )
-
-          echo "== sprite-runner: zig build (raylib) =="
-          ( cd labelle-assembler/examples/sprite-runner/.labelle/raylib_desktop && fix_and_build )
-
-          echo "PASS: #611 showcase games — 4 generated on released pins, raylib games built"
+          echo "PASS: #611 showcase games — 4 generated on released pins (built in bgfx-examples-pinned)"
 
   curated-set:
     name: Curated version set (init -> generate -> build)
@@ -1150,8 +1126,8 @@ jobs:
   #
   # This job fixes both: it checks out NOTHING but the assembler (+ the
   # labelle-gui path-dep that `build.zig.zon` needs), points LABELLE_HOME at a
-  # scratch dir so nothing is inherited from a warm cache, and BUILDS both
-  # bgfx examples against the exact `project.labelle` pins. It then ASSERTS the
+  # scratch dir so nothing is inherited from a warm cache, and BUILDS every
+  # bgfx example against the exact `project.labelle` pins. It then ASSERTS the
   # pins are what got used, rather than trusting a green build: the assembler
   # warns `is built from LOCAL sources, not the pinned <v>` whenever
   # auto-discovery wins, and this job fails on that string.
@@ -1167,12 +1143,13 @@ jobs:
   #     would have skipped the job on every PR while main stayed broken. A
   #     check that skips exactly when the break lands is the same class of
   #     defect as the one being fixed here.
-  #   * Cost is bounded by sharing one zig cache between the two examples —
-  #     the bgfx C++ objects compile once and pack-city links against them.
+  #   * Cost is bounded by sharing one zig cache between the examples — the
+  #     bgfx C++ objects compile once and the later examples link against
+  #     them.
   bgfx-examples-pinned:
     name: bgfx examples (PINNED resolution)
     runs-on: ubuntu-latest
-    # The first example pays a cold bgfx C++ compile; the second reuses it.
+    # The first example pays a cold bgfx C++ compile; the rest reuse it.
     # 45 bounds a wedged runner far under GitHub's 6h default while leaving
     # room for a cold package fetch on top.
     timeout-minutes: 45
@@ -1238,7 +1215,7 @@ jobs:
           ASM="$GITHUB_WORKSPACE/labelle-assembler/zig-out/bin/labelle-assembler"
           mkdir -p "$LABELLE_HOME"
 
-          for g in material-demo pack-city; do
+          for g in material-demo pack-city sprite-runner tile-explorer; do
             echo "::group::$g — declared pins"
             grep -E '_version|backend_package' \
               "$GITHUB_WORKSPACE/labelle-assembler/examples/$g/project.labelle" \
@@ -1301,7 +1278,7 @@ jobs:
             echo "PASS: $g BUILT against its declared pins"
           done
 
-          echo "PASS: both bgfx examples built from the registry-resolved pins"
+          echo "PASS: all four bgfx examples built from the registry-resolved pins"
 
   # ── The shader BUILD pipeline, end to end, with a real shaderc (#735) ─
   #
