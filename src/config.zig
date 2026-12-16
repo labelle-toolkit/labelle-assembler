@@ -1442,7 +1442,15 @@ pub const ProjectConfig = struct {
             // 0.53.0 adds the bgfx desktop editor-preview readback
             // (labelle-bgfx#290; `.preview_readback = .window_preview_pbo`,
             // labelle-assembler#946). Same core/gfx pins as 0.52.0.
-            .bgfx => .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.53.0" },
+            //
+            // 0.54.0 offers Android input events to `core.android` listeners
+            // first (labelle-bgfx#295, for the labelle-gamepad plugin), adds
+            // native cursor images (labelle-bgfx#223) and reserves view 200
+            // for imgui (labelle-bgfx#255). It pins core 3.1.0 (the scaffold
+            // default) and gfx 3.0.0, with the same capabilities as 0.53.0.
+            // No core 3.1.0 floor: the `core.android` call is guarded with
+            // `@hasDecl(core, "android")`, so it still builds on core 3.0.0.
+            .bgfx => .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.54.0" },
             // 0.4.0 was the first labelle-wgpu on Zig 0.17.1 (core 3.0.0, the
             // labelle-toolkit/wgpu_native_zig fork). 0.6.0 adds screenshots,
             // miniaudio output with OGG/MP3, TTF fonts and the SDL gamepad
