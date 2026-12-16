@@ -7,9 +7,8 @@
     // It keeps a golden on the generic desktop path that mixes BOTH per-OS
     // kinds in one `switch (target.result.os.tag)`: `linkFramework` on macOS
     // (from `.frameworks`) and `linkSystemLibrary` on Linux/Windows (from
-    // `.system_libs`), on the exe AND on `test_root`. The raylib fixture
-    // (`backends/raylib_v2`, OpenGL) was the only one covering this, and it
-    // goes with the raylib removal (labelle-toolkit/labelle-assembler#941).
+    // `.system_libs`), on the exe AND on `test_root` (labelle-toolkit/
+    // labelle-assembler#940).
     //
     // The library names are SYNTHETIC: labelle-wgpu as released declares no
     // system libs. They are only data for the codegen path under test.

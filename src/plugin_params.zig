@@ -488,7 +488,8 @@ fn parseTypedDiag(
     // Likewise the whole `.ios` block moved to providers/ios.json
     // (labelle-ios provider, labelle-cli#471 I4).
     try ios_moved_keys.check(gpa, source);
-    // A removed backend (`.backend = .sokol`, labelle-assembler#914): say it
+    // A removed backend (`.backend = .sokol`, labelle-assembler#914, or
+    // `.backend = .raylib`, labelle-assembler#941): say it
     // was removed instead of the typed parse's bare unknown-enum-tag error.
     try removed_backends.check(gpa, source);
     // labelle-scripting still attached (labelle-assembler#915): say the

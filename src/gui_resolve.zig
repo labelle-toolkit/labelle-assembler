@@ -246,6 +246,11 @@ const BridgeDef = struct {
 };
 
 const Bridges = struct {
+    /// ACCEPTED AND IGNORED. The raylib backend was removed
+    /// (labelle-assembler#941), but released labelle-imgui manifests still
+    /// declare a `.raylib` (rlImGui) bridge and `gui.labelle` is parsed
+    /// strictly, so dropping the field would break those pins. It never
+    /// selects a bridge (`ignored_bridges`).
     raylib: ?BridgeDef = null,
     /// ACCEPTED AND IGNORED. The sokol backend was removed
     /// (labelle-assembler#914), but every released labelle-imgui up to
@@ -271,10 +276,9 @@ const GuiLabelle = struct {
 };
 
 /// Select the GUI bridge variant for a backend by its NAME (not the closed
-/// `config.Backend` enum). An EXTERNAL backend leaves `cfg.backend` at its
-/// `.raylib` enum default (the tag is meaningless for a named package, #386),
-/// so keying off the enum would mis-select the raylib bridge for, e.g., an
-/// out-of-tree bgfx — pulling rlImGui + an old raylib-zig into a bgfx game.
+/// `config.Backend` enum). An EXTERNAL backend named only by package has no
+/// meaningful tag (#386), so keying off the enum would mis-select another
+/// backend's bridge for, e.g., an out-of-tree bgfx.
 /// Matching on `cfg.backendName()` resolves an external "bgfx" to `bridges.bgfx`
 /// and stays byte-identical for built-ins (their name IS the enum tag). A name
 /// with no matching bridge field (the null backend, or a third-party backend
@@ -293,7 +297,7 @@ fn getBridgeForBackendName(bridges: Bridges, name: []const u8) ?BridgeDef {
 
 /// `Bridges` fields kept only so older `gui.labelle` files still parse; they
 /// never select a bridge.
-const ignored_bridges = [_][]const u8{"sokol"};
+const ignored_bridges = [_][]const u8{ "raylib", "sokol" };
 
 fn isIgnoredBridge(f_name: []const u8) bool {
     for (ignored_bridges) |ignored| {
@@ -304,7 +308,7 @@ fn isIgnoredBridge(f_name: []const u8) bool {
 
 fn printAvailableBridges(bridges: Bridges) void {
     var first = true;
-    inline for (.{ "raylib", "sdl", "bgfx", "wgpu" }) |name| {
+    inline for (.{ "sdl", "bgfx", "wgpu" }) |name| {
         if (@field(bridges, name) != null) {
             if (!first) std.debug.print(",", .{});
             std.debug.print(" {s}", .{name});
@@ -461,29 +465,29 @@ test "resolveGuiPackage: a release version maps to the packages/plugins cache sl
 }
 
 test "getBridgeForBackendName: external backend selects its bridge by NAME, not the enum default" {
-    // Regression (#386): an external `.backend_package` leaves `cfg.backend` at
-    // its `.raylib` enum default, so selecting the GUI bridge by the enum pulled
-    // the raylib (rlImGui) bridge into a bgfx game — dragging in an old,
-    // Zig-0.16-incompatible raylib-zig. Selecting by `backendName()` resolves an
-    // external "bgfx" to the bgfx bridge. Surfaced by building Flying Platform
-    // (bgfx + imgui) against the out-of-tree labelle-bgfx package.
+    // Regression (#386): an external `.backend_package` left `cfg.backend` at
+    // an unrelated enum default, so selecting the GUI bridge by the enum
+    // pulled that backend's bridge into a bgfx game. Selecting by
+    // `backendName()` resolves an external "bgfx" to the bgfx bridge.
+    // Surfaced by building Flying Platform (bgfx + imgui) against the
+    // out-of-tree labelle-bgfx package.
     const bridges = Bridges{
-        .raylib = .{ .adapter = "rlimgui", .path = "bridges/raylib" },
+        .sdl = .{ .adapter = "sdl_imgui", .path = "bridges/sdl" },
         .bgfx = .{ .adapter = "bgfx_imgui", .path = "bridges/bgfx" },
     };
 
-    // External bgfx (backendName "bgfx") → the bgfx bridge, NOT raylib.
+    // External bgfx (backendName "bgfx") → the bgfx bridge, NOT sdl.
     const ext = getBridgeForBackendName(bridges, "bgfx").?;
     try std.testing.expectEqualStrings("bgfx_imgui", ext.adapter);
 
     // Built-ins still resolve by their (tag-equal) name — unchanged behavior.
-    try std.testing.expectEqualStrings("rlimgui", getBridgeForBackendName(bridges, "raylib").?.adapter);
+    try std.testing.expectEqualStrings("sdl_imgui", getBridgeForBackendName(bridges, "sdl").?.adapter);
     // A name with no declared bridge (null backend / unknown third-party) → null.
     try std.testing.expect(getBridgeForBackendName(bridges, "sokol") == null);
     try std.testing.expect(getBridgeForBackendName(bridges, "somethirdparty") == null);
 }
 
-test "gui.labelle: a released imgui manifest's .sokol bridge still parses but never selects (labelle-assembler#914)" {
+test "gui.labelle: a released imgui manifest's .sokol / .raylib bridges still parse but never select (labelle-assembler#914, #941)" {
     // labelle-imgui v0.19.0's gui.labelle, verbatim: it still declares the
     // sokol bridge. The strict parse must accept it, and no backend name may
     // select it now that sokol is gone.
@@ -507,6 +511,9 @@ test "gui.labelle: a released imgui manifest's .sokol bridge still parses but ne
     try std.testing.expect(bridges.sokol != null);
     try std.testing.expect(getBridgeForBackendName(bridges, "sokol") == null);
     try std.testing.expectEqualStrings("bgfx_imgui_bridge", getBridgeForBackendName(bridges, "bgfx").?.adapter);
+    // Same for its `.raylib` bridge, now that raylib is gone (#941).
+    try std.testing.expect(bridges.raylib != null);
+    try std.testing.expect(getBridgeForBackendName(bridges, "raylib") == null);
 }
 
 test "refersToRemovedNuklear: every reference form is caught; others are not (#917)" {

@@ -144,8 +144,6 @@ const builtin_snapshots = [_]BuiltinSnapshot{
     .{ .backend = .null, .version = "0.5.0", .capabilities = &.{.headless} },
     // labelle-sdl v0.6.0
     .{ .backend = .sdl, .version = "0.6.0", .capabilities = &.{.gamepad_polling} },
-    // labelle-raylib v0.4.2
-    .{ .backend = .raylib, .version = "0.4.2", .capabilities = &.{ .screenshots, .compressed_textures, .fonts, .gamepad_polling, .wasm, .audio_ogg } },
 };
 
 /// The snapshot for `bp` when it is a first-party package at its default
@@ -478,13 +476,13 @@ const Fixture = struct {
 test "describe: .backend shorthand resolves through builtinProvider" {
     var f = try Fixture.init();
     defer f.deinit();
-    const cfg = try f.parse(".{ .name = \"g\", .backend = .raylib }");
+    const cfg = try f.parse(".{ .name = \"g\", .backend = .wgpu }");
     const d = try describe(f.arena(), cfg, f.dir, "desktop");
-    try testing.expectEqualStrings(".labelle/raylib_desktop", d.target_dir);
-    try testing.expectEqualStrings("raylib", d.backend.name);
-    try testing.expectEqualStrings("labelle.raylib", d.backend.id.?);
-    try testing.expectEqualStrings("github.com/labelle-toolkit/labelle-raylib", d.backend.repo.?);
-    try testing.expectEqualStrings(ProjectConfig.builtinProvider(.raylib).?.version, d.backend.version.?);
+    try testing.expectEqualStrings(".labelle/wgpu_desktop", d.target_dir);
+    try testing.expectEqualStrings("wgpu", d.backend.name);
+    try testing.expectEqualStrings("labelle.wgpu", d.backend.id.?);
+    try testing.expectEqualStrings("github.com/labelle-toolkit/labelle-wgpu", d.backend.repo.?);
+    try testing.expectEqualStrings(ProjectConfig.builtinProvider(.wgpu).?.version, d.backend.version.?);
     try testing.expect(d.backend.local_path == null);
     try testing.expect(d.package_dir == null);
     try testing.expect(d.supported);
@@ -557,15 +555,15 @@ test "describe: a third-party .backend_package with no .backend names the target
     try testing.expectEqualStrings(i.target_dir[".labelle/".len..], gen_name);
 }
 
-test "describe: an unsupported pair (raylib + ios) is supported=false with a reason" {
+test "describe: an unsupported pair (wgpu + ios) is supported=false with a reason" {
     var f = try Fixture.init();
     defer f.deinit();
-    const cfg = try f.parse(".{ .name = \"g\", .backend = .raylib }");
+    const cfg = try f.parse(".{ .name = \"g\", .backend = .wgpu }");
     const d = try describe(f.arena(), cfg, f.dir, "ios");
     try testing.expect(!d.supported);
     // `capabilities.validate`'s own diagnostic: the message generate prints.
     try testing.expectEqualStrings(
-        "labelle-assembler: backend provider 'labelle.raylib' does not support capability 'ios' required by this project.\n  Choose a provider that advertises 'ios', or remove the requirement.",
+        "labelle-assembler: backend provider 'labelle.wgpu' does not support capability 'ios' required by this project.\n  Choose a provider that advertises 'ios', or remove the requirement.",
         d.reason.?,
     );
     // The same backend is fine on wasm.
@@ -610,7 +608,7 @@ test "describe: offline — nothing is fetched or written to the cache" {
 test "describe: JSON shape (golden)" {
     var f = try Fixture.init();
     defer f.deinit();
-    const cfg = try f.parse(".{ .name = \"g\", .backend = .raylib, .asset_compression = .{ .ios = .astc } }");
+    const cfg = try f.parse(".{ .name = \"g\", .backend = .wgpu, .asset_compression = .{ .ios = .astc } }");
     const d = try describe(f.arena(), cfg, f.dir, "ios");
     var out: std.Io.Writer.Allocating = .init(f.arena());
     try writeJson(&out.writer, d);
@@ -618,17 +616,17 @@ test "describe: JSON shape (golden)" {
         \\{
         \\  "schema": "labelle.describe/v1",
         \\  "target": "ios",
-        \\  "target_dir": ".labelle/raylib_ios",
+        \\  "target_dir": ".labelle/wgpu_ios",
         \\  "backend": {
-        \\    "name": "raylib",
-        \\    "id": "labelle.raylib",
-        \\    "repo": "github.com/labelle-toolkit/labelle-raylib",
-        \\    "version": "0.4.2",
+        \\    "name": "wgpu",
+        \\    "id": "labelle.wgpu",
+        \\    "repo": "github.com/labelle-toolkit/labelle-wgpu",
+        \\    "version": "0.8.0",
         \\    "local_path": null
         \\  },
         \\  "asset_format": "astc",
         \\  "supported": false,
-        \\  "reason": "labelle-assembler: backend provider 'labelle.raylib' does not support capability 'ios' required by this project.\n  Choose a provider that advertises 'ios', or remove the requirement.",
+        \\  "reason": "labelle-assembler: backend provider 'labelle.wgpu' does not support capability 'ios' required by this project.\n  Choose a provider that advertises 'ios', or remove the requirement.",
         \\  "capabilities_source": "builtin"
         \\}
         \\
@@ -636,7 +634,7 @@ test "describe: JSON shape (golden)" {
     try testing.expectEqualStrings(golden, out.written());
 
     // And the installed, supported form carries `package_dir` and no `reason`.
-    try f.installPackage("plugins/github.com/labelle-toolkit/labelle-raylib/0.4.2", try manifestV2(f.arena(), "labelle.raylib", ".screenshots", loop_desktop));
+    try f.installPackage("plugins/github.com/labelle-toolkit/labelle-wgpu/0.8.0", try manifestV2(f.arena(), "labelle.wgpu", ".screenshots", loop_desktop));
     const i = try describe(f.arena(), cfg, f.dir, "desktop");
     var out2: std.Io.Writer.Allocating = .init(f.arena());
     try writeJson(&out2.writer, i);
@@ -667,15 +665,15 @@ test "describe: builtin snapshots track builtinProvider's default versions" {
 test "describe: human output" {
     var f = try Fixture.init();
     defer f.deinit();
-    const cfg = try f.parse(".{ .name = \"g\", .backend = .raylib }");
+    const cfg = try f.parse(".{ .name = \"g\", .backend = .wgpu }");
     const d = try describe(f.arena(), cfg, f.dir, "ios");
     var out: std.Io.Writer.Allocating = .init(f.arena());
     try writeText(&out.writer, d);
     const text = out.written();
-    try testing.expect(std.mem.indexOf(u8, text, "target dir    .labelle/raylib_ios\n") != null);
-    try testing.expect(std.mem.indexOf(u8, text, "backend       raylib (labelle.raylib)\n") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "target dir    .labelle/wgpu_ios\n") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "backend       wgpu (labelle.wgpu)\n") != null);
     try testing.expect(std.mem.indexOf(u8, text, "supported     NO") != null);
-    try testing.expect(std.mem.indexOf(u8, text, "reason      labelle-assembler: backend provider 'labelle.raylib'") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "reason      labelle-assembler: backend provider 'labelle.wgpu'") != null);
 }
 
 /// The entry templates the fixture manifests name, so a supported case
@@ -715,11 +713,9 @@ const callback_wasm = ".wasm = .{ .entry = \"t/w.txt\", .loop_style = .callback,
 
 const acme_cfg = ".{ .name = \"g\", .y_axis = .up, .backend_package = .{ .name = \"acme\", .repo = \"github.com/acme/labelle-acme\", .version = \"1.0.0\" } }";
 const acme_dir = "plugins/github.com/acme/labelle-acme/1.0.0";
-const raylib_cfg = ".{ .name = \"g\", .y_axis = .up, .backend = .raylib }";
-const raylib_dir = "plugins/github.com/labelle-toolkit/labelle-raylib/" ++ ProjectConfig.builtinProvider(.raylib).?.version;
-const bgfx_dir = "plugins/github.com/labelle-toolkit/labelle-bgfx/" ++ ProjectConfig.builtinProvider(.bgfx).?.version;
 const wgpu_cfg = ".{ .name = \"g\", .y_axis = .up, .backend = .wgpu }";
 const wgpu_dir = "plugins/github.com/labelle-toolkit/labelle-wgpu/" ++ ProjectConfig.builtinProvider(.wgpu).?.version;
+const bgfx_dir = "plugins/github.com/labelle-toolkit/labelle-bgfx/" ++ ProjectConfig.builtinProvider(.bgfx).?.version;
 
 fn caseManifest(a: std.mem.Allocator, c: Case) ![]const u8 {
     if (c.raw) |r| {
@@ -765,8 +761,8 @@ const Case = struct {
 };
 
 const cases = [_]Case{
-    .{ .name = "happy: loop backend with its id", .cfg = raylib_cfg, .pkg = raylib_dir, .id = "labelle.raylib", .expect = null, .expect_id = "labelle.raylib" },
-    .{ .name = "happy: built-in without .id derives labelle.<name>", .cfg = raylib_cfg, .pkg = raylib_dir, .expect = null, .expect_id = "labelle.raylib" },
+    .{ .name = "happy: loop backend with its id", .cfg = wgpu_cfg, .pkg = wgpu_dir, .id = "labelle.wgpu", .expect = null, .expect_id = "labelle.wgpu" },
+    .{ .name = "happy: built-in without .id derives labelle.<name>", .cfg = wgpu_cfg, .pkg = wgpu_dir, .expect = null, .expect_id = "labelle.wgpu" },
     .{ .name = "happy: third-party with a vendor id", .cfg = acme_cfg, .pkg = acme_dir, .id = "acme.acme", .expect = null, .expect_id = "acme.acme" },
     .{ .name = "happy: declared callback lifecycle", .cfg = acme_cfg, .pkg = acme_dir, .id = "acme.acme", .platforms = callback_desktop_declared, .expect = null, .expect_id = "acme.acme" },
     .{ .name = "happy: an android entry + capability", .cfg = acme_cfg, .target = "android", .pkg = acme_dir, .id = "acme.acme", .caps = ".android, .surface_loss", .platforms = loop_android, .hook = true, .expect = null, .expect_id = "acme.acme" },
@@ -780,7 +776,7 @@ const cases = [_]Case{
     .{ .name = "legacy-only manifest", .cfg = acme_cfg, .pkg = acme_dir, .file = manifest_splice.LEGACY_MANIFEST_NAME, .raw = ".{ .id = \"acme.acme\", .capabilities = .{ .screenshots } }", .expect = "ExternalBackendNeedsManifest" },
     .{ .name = "unparseable v2 manifest", .cfg = acme_cfg, .pkg = acme_dir, .raw = ".{ .manifest_version = 2, .dir_name = }", .expect = "BackendManifestParseError" },
     .{ .name = "reserved namespace", .cfg = acme_cfg, .pkg = acme_dir, .id = "labelle.bgfx", .expect = "ReservedProviderNamespace" },
-    .{ .name = "shorthand id drift", .cfg = raylib_cfg, .pkg = raylib_dir, .id = "labelle.bgfx", .expect = "ProviderIdDrift" },
+    .{ .name = "shorthand id drift", .cfg = wgpu_cfg, .pkg = wgpu_dir, .id = "labelle.bgfx", .expect = "ProviderIdDrift" },
     .{ .name = "malformed id", .cfg = acme_cfg, .pkg = acme_dir, .id = "acme", .expect = "MalformedProviderId" },
     .{ .name = "privileged lifecycle from a third party", .cfg = acme_cfg, .pkg = acme_dir, .id = "acme.acme", .platforms = privileged_desktop, .expect = "PrivilegedLifecycleRequiresReservedNamespace", .expect_id = "acme.acme" },
     .{ .name = "undeclared callback lifecycle", .cfg = acme_cfg, .pkg = acme_dir, .id = "acme.acme", .platforms = callback_desktop, .expect = "ExternalCallbackBackendUnsupported", .expect_id = "acme.acme" },
@@ -847,14 +843,14 @@ test "describe: the failing cases fail the real generate with the same error" {
     }
 }
 
-test "describe: an installed .raylib whose manifest has no .id reports the derived labelle.raylib" {
+test "describe: an installed .wgpu whose manifest has no .id reports the derived labelle.wgpu" {
     var f = try Fixture.init();
     defer f.deinit();
-    try f.installFile(raylib_dir, manifest_v2.V2_MANIFEST_NAME, try manifestV2(f.arena(), null, ".screenshots", loop_desktop));
-    const d = try describe(f.arena(), try f.parse(raylib_cfg), f.dir, "desktop");
+    try f.installFile(wgpu_dir, manifest_v2.V2_MANIFEST_NAME, try manifestV2(f.arena(), null, ".screenshots", loop_desktop));
+    const d = try describe(f.arena(), try f.parse(wgpu_cfg), f.dir, "desktop");
     try testing.expect(d.supported);
     try testing.expectEqual(CapabilitySource.manifest, d.capabilities_source);
-    try testing.expectEqualStrings("labelle.raylib", d.backend.id.?);
+    try testing.expectEqualStrings("labelle.wgpu", d.backend.id.?);
 }
 
 test "describe: an unknown target still reads the installed manifest for backend.id and capabilities_source" {
@@ -872,8 +868,8 @@ test "describe: an unknown target still reads the installed manifest for backend
 test "describe: an installed package dir with no manifest keeps capabilities_source unknown" {
     var f = try Fixture.init();
     defer f.deinit();
-    try f.installFile("plugins/github.com/labelle-toolkit/labelle-raylib/0.4.2", null, "");
-    const d = try describe(f.arena(), try f.parse(".{ .name = \"g\", .backend = .raylib }"), f.dir, "desktop");
+    try f.installFile("plugins/github.com/labelle-toolkit/labelle-wgpu/0.8.0", null, "");
+    const d = try describe(f.arena(), try f.parse(".{ .name = \"g\", .backend = .wgpu }"), f.dir, "desktop");
     try testing.expect(!d.supported);
     try testing.expectEqual(CapabilitySource.unknown, d.capabilities_source);
     try testing.expect(d.package_dir != null);
@@ -882,8 +878,8 @@ test "describe: an installed package dir with no manifest keeps capabilities_sou
 test "describe: installed-but-no-manifest human wording follows package_dir, not 'not installed' (#777)" {
     var f = try Fixture.init();
     defer f.deinit();
-    try f.installFile("plugins/github.com/labelle-toolkit/labelle-raylib/0.4.2", null, "");
-    const d = try describe(f.arena(), try f.parse(".{ .name = \"g\", .backend = .raylib }"), f.dir, "desktop");
+    try f.installFile("plugins/github.com/labelle-toolkit/labelle-wgpu/0.8.0", null, "");
+    const d = try describe(f.arena(), try f.parse(".{ .name = \"g\", .backend = .wgpu }"), f.dir, "desktop");
     try testing.expect(d.package_dir != null);
     try testing.expectEqual(CapabilitySource.unknown, d.capabilities_source);
     var out: std.Io.Writer.Allocating = .init(f.arena());
@@ -902,14 +898,14 @@ test "describe: installed-but-no-manifest human wording follows package_dir, not
 }
 
 test "describe: the builtin snapshot uses the identity check's repo classification, not sameRemote (#777)" {
-    const official = ProjectConfig.builtinProvider(.raylib).?;
+    const official = ProjectConfig.builtinProvider(.wgpu).?;
     // The mechanism: every spelling `sameRemote` folds to the official repo
     // but `repoIsOfficialOrLocal` rejects gets NO snapshot.
     inline for (.{
-        "git+https://github.com/labelle-toolkit/labelle-raylib",
-        "git+https://github.com/labelle-toolkit/labelle-raylib?ref=main",
-        "http://github.com/labelle-toolkit/labelle-raylib",
-        "GITHUB.COM/labelle-toolkit/labelle-raylib",
+        "git+https://github.com/labelle-toolkit/labelle-wgpu",
+        "git+https://github.com/labelle-toolkit/labelle-wgpu?ref=main",
+        "http://github.com/labelle-toolkit/labelle-wgpu",
+        "GITHUB.COM/labelle-toolkit/labelle-wgpu",
     }) |spelling| {
         try testing.expect(config.sameRemote(spelling, official.repo));
         try testing.expect(!backend_registry.repoIsOfficialOrLocal(spelling));
@@ -917,24 +913,24 @@ test "describe: the builtin snapshot uses the identity check's repo classificati
     }
     // Spellings the identity check accepts still get it.
     inline for (.{
-        "github.com/labelle-toolkit/labelle-raylib",
-        "https://github.com/labelle-toolkit/labelle-raylib",
-        "https://github.com/labelle-toolkit/labelle-raylib.git",
+        "github.com/labelle-toolkit/labelle-wgpu",
+        "https://github.com/labelle-toolkit/labelle-wgpu",
+        "https://github.com/labelle-toolkit/labelle-wgpu.git",
     }) |spelling| {
         try testing.expect(builtinSnapshot(.{ .name = official.name, .repo = spelling, .version = official.version }) != null);
     }
     // Another labelle-toolkit repo under the same name is not this package.
     try testing.expect(builtinSnapshot(.{ .name = official.name, .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = official.version }) == null);
     // A local dev checkout is not the released manifest the snapshot records.
-    try testing.expect(builtinSnapshot(.{ .name = official.name, .repo = "local:vendor/raylib", .version = official.version }) == null);
+    try testing.expect(builtinSnapshot(.{ .name = official.name, .repo = "local:vendor/wgpu", .version = official.version }) == null);
 }
 
 test "describe: a git+https spelling of the official repo is not answered from the snapshot, and generate refuses it once installed (#777)" {
     var f = try Fixture.init();
     defer f.deinit();
     const a = f.arena();
-    const v = ProjectConfig.builtinProvider(.raylib).?.version;
-    const src = try a.print(".{{ .name = \"g\", .y_axis = .up, .backend = .raylib, .backend_package = .{{ .name = \"raylib\", .repo = \"git+https://github.com/labelle-toolkit/labelle-raylib\", .version = \"{s}\" }} }}", .{v});
+    const v = ProjectConfig.builtinProvider(.wgpu).?.version;
+    const src = try a.print(".{{ .name = \"g\", .y_axis = .up, .backend = .wgpu, .backend_package = .{{ .name = \"wgpu\", .repo = \"git+https://github.com/labelle-toolkit/labelle-wgpu\", .version = \"{s}\" }} }}", .{v});
     const cfg = try f.parse(src);
 
     // Not installed: previously `builtin` + supported (sameRemote accepted
@@ -950,11 +946,11 @@ test "describe: a git+https spelling of the official repo is not answered from t
     // The installed half needs that path on disk — POSIX only (#782).
     if (@import("builtin").target.os.tag == .windows) return;
 
-    // Installed with its real `labelle.raylib` id: the identity check (the
+    // Installed with its real `labelle.wgpu` id: the identity check (the
     // classification the snapshot now shares) refuses it, and describe says so.
     const pkg = try backend_registry.resolveBackendPackage(a, cfg, f.dir);
     try std.Io.Dir.cwd().createDirPath(testing.io, pkg);
-    const man = try manifestV2(a, "labelle.raylib", ".screenshots", loop_desktop);
+    const man = try manifestV2(a, "labelle.wgpu", ".screenshots", loop_desktop);
     const man_path = try std.fs.path.join(a, &.{ pkg, manifest_v2.V2_MANIFEST_NAME });
     try std.Io.Dir.cwd().writeFile(testing.io, .{ .sub_path = man_path, .data = man });
     const i = try describe(a, cfg, f.dir, "desktop");
@@ -978,7 +974,7 @@ test "describe: only FileNotFound selects the snapshot fallback; other access er
     var f = try Fixture.init();
     defer f.deinit();
     const a = f.arena();
-    const cfg = try f.parse(".{ .name = \"g\", .backend = .raylib }");
+    const cfg = try f.parse(".{ .name = \"g\", .backend = .wgpu }");
 
     // Control: a missing dir (the injected FileNotFound) answers from the
     // snapshot — proving the injected probe is the one consulted.

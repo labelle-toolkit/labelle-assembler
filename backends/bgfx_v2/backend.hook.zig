@@ -375,7 +375,7 @@ fn emTool(b: *std.Build, emsdk: *std.Build.Dependency, tool: []const u8) std.Bui
 }
 
 /// Reconstruction of the emcc link step using only `std.Build` + the emsdk
-/// dependency (mirrors raylib's hook). Builds the `emcc` shell-out that links
+/// dependency. Builds the `emcc` shell-out that links
 /// `lib_main` + the `bgfx` archive into the `.html`/`.wasm`/`.js` module and
 /// installs them under `web/`. Returns the install step so the caller can wire it
 /// into `b.getInstallStep()` + the run step.

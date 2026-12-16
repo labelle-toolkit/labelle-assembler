@@ -29,19 +29,6 @@ test {
 }
 
 pub const BUILD_ZIG_ZON = struct {
-    test "contains raylib dep for raylib backend" {
-        const zon = try generate.generateBuildZigZon(std.testing.allocator, .{
-            .name = "test-game",
-            .backend = .raylib,
-            .ecs = .mock,
-        }, null, null, null, .{});
-        defer std.testing.allocator.free(zon);
-
-        try std.testing.expect(std.mem.indexOf(u8, zon, "labelle_raylib") != null);
-        try std.testing.expect(std.mem.indexOf(u8, zon, "labelle_sokol") == null);
-        try std.testing.expect(std.mem.indexOf(u8, zon, "labelle_zig_ecs") == null);
-    }
-
     test "contains zig_ecs dep when selected" {
         const zon = try generate.generateBuildZigZon(std.testing.allocator, .{
             .name = "test-game",
@@ -63,7 +50,6 @@ pub const BUILD_ZIG_ZON = struct {
         defer std.testing.allocator.free(zon);
 
         try std.testing.expect(std.mem.indexOf(u8, zon, "labelle_sdl") != null);
-        try std.testing.expect(std.mem.indexOf(u8, zon, "labelle_raylib") == null);
         try std.testing.expect(std.mem.indexOf(u8, zon, "labelle_sokol") == null);
     }
 
@@ -76,7 +62,6 @@ pub const BUILD_ZIG_ZON = struct {
         defer std.testing.allocator.free(zon);
 
         try std.testing.expect(std.mem.indexOf(u8, zon, "labelle_bgfx") != null);
-        try std.testing.expect(std.mem.indexOf(u8, zon, "labelle_raylib") == null);
     }
 
     test "contains wgpu dep for wgpu backend" {
@@ -88,7 +73,6 @@ pub const BUILD_ZIG_ZON = struct {
         defer std.testing.allocator.free(zon);
 
         try std.testing.expect(std.mem.indexOf(u8, zon, "labelle_wgpu") != null);
-        try std.testing.expect(std.mem.indexOf(u8, zon, "labelle_raylib") == null);
     }
 
     test "uses config.version instead of hardcoded version" {

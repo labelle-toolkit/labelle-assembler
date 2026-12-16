@@ -1,12 +1,13 @@
 //! Backends this assembler used to offer and no longer does (the
 //! `ios_moved_keys.zig` pattern).
 //!
-//! sokol was removed from labelle (labelle-assembler#914, Epic #913): it is
-//! no longer a `config.Backend` tag, so `.backend = .sokol` would otherwise
-//! fail the strict typed parse with a bare "enum 'Backend' has no member named
-//! 'sokol'" that reads like a typo. This pre-pass names the backend, says it
-//! was removed, and points at the replacement instead. The same hint serves
-//! `--backend sokol` on the command line (`generate` and `init`).
+//! sokol (labelle-assembler#914) and raylib (labelle-assembler#941) were
+//! removed from labelle (Epic #913): neither is a `config.Backend` tag any
+//! more, so `.backend = .sokol` would otherwise fail the strict typed parse
+//! with a bare "enum 'Backend' has no member named 'sokol'" that reads like a
+//! typo. This pre-pass names the backend, says it was removed, and points at
+//! the replacement instead. The same hint serves `--backend sokol` on the
+//! command line (`generate` and `init`).
 
 const std = @import("std");
 
@@ -15,10 +16,13 @@ pub const Removed = struct {
     name: []const u8,
     /// What to use instead.
     replacement: []const u8,
+    /// The issue that removed it, for the hint (`labelle-assembler#NNN`).
+    issue: []const u8,
 };
 
 pub const removed = [_]Removed{
-    .{ .name = "sokol", .replacement = "bgfx" },
+    .{ .name = "sokol", .replacement = "bgfx", .issue = "labelle-assembler#914" },
+    .{ .name = "raylib", .replacement = "bgfx", .issue = "labelle-assembler#941" },
 };
 
 pub const Error = error{BackendRemoved};
@@ -33,7 +37,7 @@ pub fn lookup(name: []const u8) ?Removed {
 
 /// The removed backend the source names, if any: through its top-level
 /// `.backend` enum tag, or through a `.backend_package` whose `.repo` is the
-/// removed backend's own package (`.../labelle-sokol`). A source that does not
+/// removed backend's own package (`.../labelle-sokol`, `.../labelle-raylib`). A source that does not
 /// parse returns null: the strict typed parse owns that diagnostic.
 pub fn findRemovedBackend(gpa: std.mem.Allocator, source: [:0]const u8) !?Removed {
     var ast = try std.zig.Ast.parse(gpa, source, .{ .mode = .zon });
@@ -87,9 +91,9 @@ fn lookupPackage(zoir: *const std.zig.Zoir, val: std.zig.Zoir.Node) ?Removed {
 /// Write the user-facing hint for a removed backend.
 pub fn writeHint(w: *std.Io.Writer, r: Removed) std.Io.Writer.Error!void {
     try w.print(
-        "the {s} backend was removed from labelle (labelle-assembler#914); " ++
+        "the {s} backend was removed from labelle ({s}); " ++
             "switch to another backend, e.g. `.backend = .{s}`",
-        .{ r.name, r.replacement },
+        .{ r.name, r.issue, r.replacement },
     );
 }
 
@@ -121,6 +125,46 @@ test "removed backends: none of them is still a config.Backend tag" {
     }
 }
 
+test "removed backends: .backend = .raylib is named, with the replacement and its issue (#941)" {
+    const srcs = [_][:0]const u8{
+        ".{ .name = \"g\", .backend = .raylib }",
+        ".{\n    .name = \"g\",\n    .backend = .raylib,\n    .gamepad = .auto,\n}\n",
+    };
+    for (srcs) |src| {
+        const r = (try findRemovedBackend(testing.allocator, src)) orelse return error.TestExpectedRemovedBackend;
+        try testing.expectEqualStrings("raylib", r.name);
+        try testing.expectError(error.BackendRemoved, check(testing.allocator, src));
+    }
+
+    var buf: [256]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buf);
+    try writeHint(&w, lookup("raylib").?);
+    try testing.expectEqualStrings(
+        "the raylib backend was removed from labelle (labelle-assembler#941); switch to another backend, e.g. `.backend = .bgfx`",
+        w.buffered(),
+    );
+}
+
+test "removed backends: a .backend_package pointing at labelle-raylib is named too (#941)" {
+    const srcs = [_][:0]const u8{
+        ".{ .name = \"g\", .backend_package = .{ .name = \"raylib\", .repo = \"github.com/labelle-toolkit/labelle-raylib\", .version = \"0.4.2\" } }",
+        ".{ .name = \"g\", .backend_package = .{ .name = \"raylib_v2\", .repo = \"local:../labelle-raylib/\" } }",
+        ".{ .name = \"g\", .backend = .bgfx, .backend_package = .{ .name = \"r\", .repo = \"local:../labelle-raylib\" } }",
+    };
+    for (srcs) |src| {
+        const r = (try findRemovedBackend(testing.allocator, src)) orelse return error.TestExpectedRemovedBackend;
+        try testing.expectEqualStrings("raylib", r.name);
+        try testing.expectError(error.BackendRemoved, check(testing.allocator, src));
+    }
+    // A third-party package merely NAMED raylib, or `raylib` outside the
+    // top-level `.backend`, passes.
+    const ok = [_][:0]const u8{
+        ".{ .name = \"g\", .backend_package = .{ .name = \"raylib\", .repo = \"github.com/acme/acme-raylib\", .version = \"1.0.0\" } }",
+        ".{ .name = \"g\", .title = \"raylib\", .gui = .{ .backend = .raylib } }",
+    };
+    for (ok) |src| try testing.expect((try findRemovedBackend(testing.allocator, src)) == null);
+}
+
 test "removed backends: .backend = .sokol is named, with the replacement" {
     const srcs = [_][:0]const u8{
         ".{ .name = \"g\", .backend = .sokol }",
@@ -135,7 +179,7 @@ test "removed backends: .backend = .sokol is named, with the replacement" {
     var buf: [256]u8 = undefined;
     var w: std.Io.Writer = .fixed(&buf);
     try writeHint(&w, lookup("sokol").?);
-    try testing.expect(std.mem.indexOf(u8, w.buffered(), "the sokol backend was removed from labelle") != null);
+    try testing.expect(std.mem.indexOf(u8, w.buffered(), "the sokol backend was removed from labelle (labelle-assembler#914)") != null);
     try testing.expect(std.mem.indexOf(u8, w.buffered(), "`.backend = .bgfx`") != null);
 }
 
@@ -178,5 +222,9 @@ test "removed backends: the parse every project.labelle site uses fails with Bac
     try testing.expectError(
         error.BackendRemoved,
         plugin_params.parseProjectConfig(testing.allocator, ".{ .name = \"g\", .backend = .sokol }"),
+    );
+    try testing.expectError(
+        error.BackendRemoved,
+        plugin_params.parseProjectConfig(testing.allocator, ".{ .name = \"g\", .backend = .raylib }"),
     );
 }

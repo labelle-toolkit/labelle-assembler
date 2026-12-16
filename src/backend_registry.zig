@@ -453,7 +453,7 @@ test "open-config: an external backend config reports isExternal / backendName b
 test "enum-as-shorthand: every built-in backend resolves to its provider package" {
     // The enum-as-shorthand seam (#386 Phase 5) routes `isExternal`/`backendName`
     // through `effectiveBackendPackage`. As of #386 Phase 6c ALL built-ins
-    // (bgfx/wgpu/null/sdl/raylib) are EXTRACTED: `.backend = .<tag>`
+    // (bgfx/wgpu/null/sdl) are EXTRACTED: `.backend = .<tag>`
     // resolves to the provider package (external, named by the preserved tag).
     // There are no longer any bundled backends, so `builtinProvider` has no
     // `null` arms and production codegen is fully backend-agnostic.
@@ -470,7 +470,7 @@ test "enum-as-shorthand: an explicit backend_package still wins (external) over 
     // a fallback. (Proves the resolution order at the seam.)
     const cfg = config.ProjectConfig{
         .name = "g",
-        .backend = .raylib, // the default enum tag, deliberately left set
+        .backend = .sdl, // an enum tag, deliberately left set
         .backend_package = .{ .name = "stubbackend", .repo = "local:../stub" },
     };
     try std.testing.expect(cfg.isExternal());
@@ -546,9 +546,9 @@ test "identity: a third-party vendor namespace is accepted" {
 }
 
 test "identity: an enum-shorthand built-in whose id drifts from its tag errors" {
-    // `.backend = .raylib` is a shorthand for `labelle.raylib`; a manifest id of
+    // `.backend = .sdl` is a shorthand for `labelle.sdl`; a manifest id of
     // `labelle.bgfx` has drifted from the tag.
-    const cfg = config.ProjectConfig{ .name = "g", .backend = .raylib };
+    const cfg = config.ProjectConfig{ .name = "g", .backend = .sdl };
     try std.testing.expectError(
         error.ProviderIdDrift,
         validateProviderIdentity(cfg, "labelle.bgfx"),
@@ -556,8 +556,8 @@ test "identity: an enum-shorthand built-in whose id drifts from its tag errors" 
 }
 
 test "identity: an enum-shorthand built-in with the matching id is accepted" {
-    const cfg = config.ProjectConfig{ .name = "g", .backend = .raylib };
-    try validateProviderIdentity(cfg, "labelle.raylib");
+    const cfg = config.ProjectConfig{ .name = "g", .backend = .sdl };
+    try validateProviderIdentity(cfg, "labelle.sdl");
     // And every built-in tag agrees with its `labelle.<tag>` shorthand.
     inline for (@typeInfo(config.Backend).@"enum".field_names) |f_name| {
         const c = config.ProjectConfig{ .name = "g", .backend = @field(config.Backend, f_name) };
@@ -567,10 +567,10 @@ test "identity: an enum-shorthand built-in with the matching id is accepted" {
 }
 
 test "identity: a malformed id (no namespace) errors" {
-    const cfg = config.ProjectConfig{ .name = "g", .backend = .raylib };
+    const cfg = config.ProjectConfig{ .name = "g", .backend = .sdl };
     try std.testing.expectError(
         error.MalformedProviderId,
-        validateProviderIdentity(cfg, "raylibonly"),
+        validateProviderIdentity(cfg, "sdlonly"),
     );
 }
 
@@ -646,12 +646,12 @@ test "identity: the real labelle-toolkit owner forms may claim labelle.* (#453 s
 }
 
 test "identity: an id with an empty namespace or name is malformed (#453)" {
-    const cfg = config.ProjectConfig{ .name = "g", .backend = .raylib };
-    // Empty namespace (`.raylib`, dot == 0) and empty name (`labelle.`, dot is
+    const cfg = config.ProjectConfig{ .name = "g", .backend = .sdl };
+    // Empty namespace (`.sdl`, dot == 0) and empty name (`labelle.`, dot is
     // the last byte) are both rejected — a lone dot is not `<ns>.<name>`.
     try std.testing.expectError(
         error.MalformedProviderId,
-        validateProviderIdentity(cfg, ".raylib"),
+        validateProviderIdentity(cfg, ".sdl"),
     );
     try std.testing.expectError(
         error.MalformedProviderId,
@@ -660,7 +660,7 @@ test "identity: an id with an empty namespace or name is malformed (#453)" {
 }
 
 test "identity: back-compat — a built-in with no id derives silently (no error)" {
-    const cfg = config.ProjectConfig{ .name = "g", .backend = .raylib };
+    const cfg = config.ProjectConfig{ .name = "g", .backend = .sdl };
     try validateProviderIdentity(cfg, null);
 }
 
@@ -673,12 +673,12 @@ test "identity: back-compat — an external with no id warns but does not error"
 }
 
 test "collision: duplicate provider ids are a hard error, unique ids pass" {
-    try checkProviderIdCollisions(&.{ "labelle.raylib", "labelle.miniaudio" });
+    try checkProviderIdCollisions(&.{ "labelle.sdl", "labelle.miniaudio" });
     try std.testing.expectError(
         error.ProviderIdCollision,
-        checkProviderIdCollisions(&.{ "labelle.raylib", "acme.thing", "labelle.raylib" }),
+        checkProviderIdCollisions(&.{ "labelle.sdl", "acme.thing", "labelle.sdl" }),
     );
     // Empty / single sets never collide.
     try checkProviderIdCollisions(&.{});
-    try checkProviderIdCollisions(&.{"labelle.raylib"});
+    try checkProviderIdCollisions(&.{"labelle.sdl"});
 }

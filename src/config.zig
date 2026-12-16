@@ -70,9 +70,10 @@ test "wasmThreadsEnvEnabled: '1'/'true' enable; '0'/'false'/empty/garbage don't"
 /// rendering. Extracted out-of-tree — see the labelle-null package for the
 /// no-op implementations (resolved via builtinProvider, #386 Phase 6c).
 ///
-/// `sokol` was removed (labelle-assembler#914): a project that still names it
-/// fails with a "removed" hint (`removed_backends.zig`), not an enum error.
-pub const Backend = enum { raylib, sdl, bgfx, wgpu, null };
+/// `sokol` (labelle-assembler#914) and `raylib` (labelle-assembler#941) were
+/// removed: a project that still names one fails with a "removed" hint
+/// (`removed_backends.zig`), not an enum error.
+pub const Backend = enum { sdl, bgfx, wgpu, null };
 pub const Platform = enum { desktop, ios, android, wasm };
 
 /// A capability a backend provider may declare it supports (and a project may
@@ -189,19 +190,18 @@ pub const AssetCompression = struct {
 /// Desktop gamepad source selection (core#28 slice 5).
 ///
 /// The DEFAULT when `.gamepad` is omitted is backend-aware — see
-/// `ProjectConfig.effectiveGamepad()`: raylib defaults to `.auto`, bgfx
-/// and wgpu default to `.none` (assembler#533; both are renderers with no
-/// native gamepad input, so they should not pull SDL unless the project opts
-/// in explicitly).
+/// `ProjectConfig.effectiveGamepad()`: bgfx and wgpu default to `.none`
+/// (assembler#533; both are renderers with no native gamepad input, so they
+/// should not pull SDL unless the project opts in explicitly); the other
+/// backends default to `.auto`.
 ///
 /// - `.auto`: the shared windowless-SDL desktop gamepad source
-///   (`backends/sdl_gamepad/`) is staged, SDL2 is linked, and the raylib /
-///   bgfx desktop backends route their gamepad queries through it — on
-///   ALL desktop OSes including Linux.
+///   (`backends/sdl_gamepad/`) is staged, SDL2 is linked, and the desktop
+///   backends route their gamepad queries through it — on ALL desktop OSes
+///   including Linux.
 /// - `.none`: opt out entirely. `sdl_gamepad` is NOT staged, SDL2 is NOT
 ///   linked, and both backends' desktop gamepad queries resolve to a
-///   truly-disabled path (return false/0/empty). For raylib this means NO
-///   GLFW-native fallback — gamepad input is off. No SDL anywhere in the
+///   truly-disabled path (return false/0/empty). No SDL anywhere in the
 ///   generated build.
 ///
 /// NOTE: a Linux→udev native path (so `.auto` could avoid SDL on Linux) is
@@ -1164,7 +1164,7 @@ pub const ProjectConfig = struct {
     /// distinguishable from an explicit one: read it through
     /// `effectiveBackend()`, never directly. An absent `.backend` (and no
     /// `.backend_package`) resolves to `default_backend` — bgfx since
-    /// 2026-09-27; it was raylib before. See `effectiveBackend`.
+    /// 2026-09-27. See `effectiveBackend`.
     backend: ?Backend = null,
     /// External graphics backend declared by NAME + package (epic #386 Phase 5,
     /// the open-config seam). When set, the backend is *external*: it is named
@@ -1201,7 +1201,7 @@ pub const ProjectConfig = struct {
     y_axis: ?YAxis = null,
     ecs: EcsChoice = .mock,
     /// Desktop gamepad source. `.auto` stages + links + routes the shared SDL
-    /// desktop gamepad source for raylib/bgfx desktop; `.none` opts out
+    /// desktop gamepad source for the desktop backends; `.none` opts out
     /// entirely (no SDL, truly-disabled gamepad). See `GamepadSource`.
     ///
     /// OPTIONAL so an ABSENT key (`null`) is distinguishable from an explicit
@@ -1454,7 +1454,7 @@ pub const ProjectConfig = struct {
             // the same change. The other defaults moved to their
             // post-removal releases with it: wgpu 0.8.0, null 0.5.0, sdl
             // 0.6.0, and raylib to its latest release, 0.4.2. Each pins core
-            // 3.0.0.
+            // 3.0.0. (raylib was removed after that, labelle-assembler#941.)
             .bgfx => .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.52.0" },
             // 0.4.0 was the first labelle-wgpu on Zig 0.17.1 (core 3.0.0, the
             // labelle-toolkit/wgpu_native_zig fork). 0.6.0 adds screenshots,
@@ -1466,7 +1466,6 @@ pub const ProjectConfig = struct {
             .wgpu => .{ .name = "wgpu", .repo = "github.com/labelle-toolkit/labelle-wgpu", .version = "0.8.0" },
             .null => .{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.5.0" },
             .sdl => .{ .name = "sdl", .repo = "github.com/labelle-toolkit/labelle-sdl", .version = "0.6.0" },
-            .raylib => .{ .name = "raylib", .repo = "github.com/labelle-toolkit/labelle-raylib", .version = "0.4.2" },
         };
     }
 
@@ -1478,30 +1477,29 @@ pub const ProjectConfig = struct {
     /// `backend_registry.resolveBackendPackage` all agree on whether a backend
     /// is external and which package it is.
     pub fn effectiveBackendPackage(self: ProjectConfig) ?PluginDep {
-        return self.backend_package orelse builtinProvider(self.effectiveBackend());
+        if (self.backend_package) |bp| return bp;
+        return builtinProvider(self.effectiveBackend() orelse return null);
     }
 
     /// The backend a project with NO `.backend` key (and no
     /// `.backend_package`) gets: desktop + bgfx, the same default
-    /// `labelle-assembler init` scaffolds. BREAKING vs. the old implicit
-    /// raylib default — a project that relied on it must add
-    /// `.backend = .raylib`.
+    /// `labelle-assembler init` scaffolds.
     pub const default_backend: Backend = .bgfx;
 
-    /// The enum tag this config selects. THE accessor for `.backend` —
-    /// every reader goes through it:
+    /// The enum tag this config selects, or null for none. THE accessor for
+    /// `.backend` — every reader goes through it:
     ///
     ///   * an explicit `.backend = .<tag>` wins;
-    ///   * absent, with an explicit `.backend_package`: the tag is IGNORED
-    ///     (the package names the backend, #386 Phase 5) and reads as the
-    ///     legacy `.raylib` sentinel, exactly as it did before the default
-    ///     moved — so a third-party provider's `effectiveGamepad` /
-    ///     `isEnumTagBacked` / `material_pipeline.requireBackend` behaviour
-    ///     is unchanged by the default flip;
+    ///   * absent, with an explicit `.backend_package`: null. The package
+    ///     names the backend (#386 Phase 5), so no built-in tag applies. (It
+    ///     used to read as a `.raylib` sentinel; raylib was removed in
+    ///     labelle-assembler#941.) `effectiveGamepad` keeps such a project's
+    ///     `.auto` default, `isEnumTagBacked` is false and
+    ///     `material_pipeline.requireBackend` rejects it, as before;
     ///   * absent, with no package: `default_backend` (bgfx).
-    pub fn effectiveBackend(self: ProjectConfig) Backend {
+    pub fn effectiveBackend(self: ProjectConfig) ?Backend {
         if (self.backend) |b| return b;
-        if (self.backend_package != null) return .raylib;
+        if (self.backend_package != null) return null;
         return default_backend;
     }
 
@@ -1515,7 +1513,8 @@ pub const ProjectConfig = struct {
     /// enum tag that resolves to a provider) it's the provider name.
     pub fn backendName(self: ProjectConfig) []const u8 {
         if (self.effectiveBackendPackage()) |bp| return bp.name;
-        return @tagName(self.effectiveBackend());
+        // Without a package the tag is never null (see `effectiveBackend`).
+        return @tagName(self.effectiveBackend().?);
     }
 
     /// Resolve the effective desktop gamepad source, applying the backend-aware
@@ -1531,8 +1530,9 @@ pub const ProjectConfig = struct {
     ///     Such a project should build with zero system deps by default and opt
     ///     into gamepad explicitly. wgpu joined bgfx when it gained the SDL
     ///     gamepad source (labelle-wgpu#17).
-    ///   - every other desktop backend (raylib/sdl/…) → `.auto`, the
-    ///     historical default (unchanged).
+    ///   - every other desktop backend (sdl/…) → `.auto`, the historical
+    ///     default (unchanged). That includes a third-party backend named only
+    ///     by `.backend_package` (no tag, see `effectiveBackend`).
     ///
     /// We key off the ENUM TAG, not `backendName()` (assembler#534
     /// review evaluated + rejected the name/capability alternatives):
@@ -1557,8 +1557,8 @@ pub const ProjectConfig = struct {
     ///     deliberately out of scope for this change.
     ///
     /// LIMITATION (conscious + documented): a genuine THIRD-PARTY renderer-only
-    /// backend selected purely via `.backend_package` (with `.backend` left at
-    /// its default) therefore falls back to `.auto`. Such a project opts out
+    /// backend selected purely via `.backend_package` (with `.backend` left
+    /// unset) therefore falls back to `.auto`. Such a project opts out
     /// explicitly with `.gamepad = .none`.
     ///
     /// This is the SINGLE source of truth for the gamepad decision — every reader
@@ -1566,7 +1566,8 @@ pub const ProjectConfig = struct {
     /// routes through here so they can never disagree. Never read `.gamepad`
     /// directly.
     pub fn effectiveGamepad(self: ProjectConfig) GamepadSource {
-        return self.gamepad orelse switch (self.effectiveBackend()) {
+        const tag = self.effectiveBackend() orelse return self.gamepad orelse .auto;
+        return self.gamepad orelse switch (tag) {
             .bgfx, .wgpu => .none,
             else => .auto,
         };
@@ -1595,13 +1596,14 @@ pub const ProjectConfig = struct {
     ///
     /// It returns FALSE for a genuine THIRD-PARTY backend named only by string
     /// (`.backend_package = .{ .name = "acme_foo", .. }`), whose `cfg.backend`
-    /// sits at the meaningless `.raylib` default. Such a backend must therefore
-    /// route ENTIRELY through `backend_registry` + its (v2) manifest and MUST
-    /// NOT reach the enum `switch (cfg.backend)` codegen — which would mis-emit
-    /// raylib-shaped wiring. This is the ONE remaining place the enum tag is read
-    /// as an *identity*; a non-enum name never consults it.
+    /// has no tag at all (`effectiveBackend()` is null). Such a backend must
+    /// therefore route ENTIRELY through `backend_registry` + its (v2) manifest
+    /// and MUST NOT reach the enum `switch (cfg.backend)` codegen. This is the
+    /// ONE remaining place the enum tag is read as an *identity*; a non-enum
+    /// name never consults it.
     pub fn isEnumTagBacked(self: ProjectConfig) bool {
-        return std.mem.eql(u8, self.backendName(), @tagName(self.effectiveBackend()));
+        const tag = self.effectiveBackend() orelse return false;
+        return std.mem.eql(u8, self.backendName(), @tagName(tag));
     }
 
     /// The unset-`.y_axis` build guard (RFC-Y-AXIS-CONVENTION Migration §,
@@ -1709,7 +1711,7 @@ test "effectiveGamepad: bgfx/wgpu default to .none, other backends to .auto, exp
     // ABSENT `.gamepad` (null): backend-aware default.
     try std.testing.expectEqual(GamepadSource.none, (ProjectConfig{ .name = "g", .backend = .bgfx }).effectiveGamepad());
     try std.testing.expectEqual(GamepadSource.none, (ProjectConfig{ .name = "g", .backend = .wgpu }).effectiveGamepad());
-    inline for (.{ Backend.raylib, .sdl, .null }) |b| {
+    inline for (.{ Backend.sdl, .null }) |b| {
         try std.testing.expectEqual(GamepadSource.auto, (ProjectConfig{ .name = "g", .backend = b }).effectiveGamepad());
     }
 
@@ -1730,14 +1732,20 @@ test "effectiveGamepad: bgfx/wgpu default to .none, other backends to .auto, exp
         .backend_package = .{ .name = "wgpu", .repo = "local:../labelle-wgpu" },
     }).effectiveGamepad());
     // Documented limitation (assembler#534): a THIRD-PARTY renderer-only backend
-    // selected purely via `.backend_package`, with `.backend` left at its
-    // default, falls back to `.auto` — no capability signal marks it as needing
+    // selected purely via `.backend_package`, with `.backend` left unset (no
+    // tag: `effectiveBackend()` is null, #941), falls back to `.auto` — no capability signal marks it as needing
     // SDL for gamepad (`.gamepad_polling` is declared even by bgfx). It opts out
     // with an explicit `.gamepad = .none`.
     try std.testing.expectEqual(GamepadSource.auto, (ProjectConfig{
         .name = "g",
         .backend_package = .{ .name = "acme_vulkan", .repo = "local:../v" },
     }).effectiveGamepad());
+    // That name-only config carries no tag at all (#941): it is not
+    // enum-tag-backed, and its package is the one it named.
+    const acme = ProjectConfig{ .name = "g", .backend_package = .{ .name = "acme_vulkan", .repo = "local:../v" } };
+    try std.testing.expectEqual(@as(?Backend, null), acme.effectiveBackend());
+    try std.testing.expect(!acme.isEnumTagBacked());
+    try std.testing.expectEqualStrings("acme_vulkan", acme.backendName());
     try std.testing.expectEqual(GamepadSource.none, (ProjectConfig{
         .name = "g",
         .backend_package = .{ .name = "acme_vulkan", .repo = "local:../v" },
@@ -1746,7 +1754,7 @@ test "effectiveGamepad: bgfx/wgpu default to .none, other backends to .auto, exp
 
     // EXPLICIT `.gamepad` is honored verbatim on EVERY backend — an explicit
     // `.auto` on bgfx still enables gamepad (opts back into SDL), and an explicit
-    // `.none` on raylib still opts out.
+    // `.none` on sdl still opts out.
     inline for (@typeInfo(Backend).@"enum".field_names) |f_name| {
         const tag = @field(Backend, f_name);
         try std.testing.expectEqual(GamepadSource.auto, (ProjectConfig{ .name = "g", .backend = tag, .gamepad = .auto }).effectiveGamepad());

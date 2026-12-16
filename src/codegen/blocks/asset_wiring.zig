@@ -29,8 +29,8 @@ const std = @import("std");
 /// call that installs the adapter.
 ///
 /// Why a side-table: `engine.AssetTexture` is a flat `u32`, but backend
-/// `Texture` values are per-backend structs. Most backends (raylib,
-/// sdl, bgfx, wgpu) also store width/height in the struct — those
+/// `Texture` values are per-backend structs. Most backends (sdl,
+/// bgfx, wgpu) also store width/height in the struct — those
 /// fields are unused by their `unloadTexture` paths so a `.id`
 /// round-trip would work. A backend may, however, store extra GPU
 /// handles (e.g. a view and a sampler) alongside the id; those extra
@@ -150,7 +150,7 @@ pub fn writeImageBackendWiring(w: anytype, indent: []const u8) !void {
     // the renderer so the sprite draw path resolves correctly.
     // The slot handle is NOT a GL texture id; without this
     // registration `getTextureInfo(handle)` returns null and
-    // raylib renders white quads — see
+    // the backend renders white quads — see
     // labelle-toolkit/labelle-gfx#248.
     try w.print("{s}        const out_handle = handle + CATALOG_ID_BASE;\n", .{indent});
     try w.print("{s}        if (renderer_ref) |r| r.registerCatalogTexture(out_handle, tex);\n", .{indent});
@@ -210,7 +210,7 @@ pub fn writeImageBackendWiring(w: anytype, indent: []const u8) !void {
 /// Structural mirror of `writeImageBackendWiring`. The slot table
 /// marshals between the backend's per-backend `Sound` struct and the
 /// engine's flat `SoundId` ({ index: u16, generation: u16 }) handle.
-/// Concrete audio backends (raylib-audio, …) publish
+/// Concrete audio backends publish
 /// `decodeAudio`/`uploadSound`/`unloadSound` next to their existing
 /// runtime playback functions in the backend's audio module
 /// (imported here as `BackendAudio` — see
@@ -313,8 +313,8 @@ pub fn writeAudioBackendWiring(w: anytype, indent: []const u8) !void {
 /// distinct `BackendGfx.FontBakeParams` before calling `decodeFont`.
 ///
 /// `@hasDecl` guard: labelle-gfx#258 gates the font decls behind the
-/// concrete backend opting in (raylib gets them first, sdl/bgfx/
-/// wgpu follow as glyph rasterisers are ported). The generated adapter
+/// concrete backend opting in (backends add them as glyph rasterisers
+/// are ported). The generated adapter
 /// mirrors that guard — every method's body is wrapped in
 /// `if (@hasDecl(BackendGfx, "decodeFont"))`-style checks so games
 /// that don't use fonts still compile on backends that haven't

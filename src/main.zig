@@ -101,7 +101,7 @@ const usage =
     \\  --scene <name>          Override the initial prefab from project.labelle
     \\  --platform <name>       Override target platform (desktop, wasm, ios, android)
     \\  --target <name>         Alias for --platform (the CLI's target name)
-    \\  --backend <name>        Override graphics backend (raylib, sdl, bgfx, wgpu)
+    \\  --backend <name>        Override graphics backend (sdl, bgfx, wgpu)
     \\  --wasm-threads          Threaded wasm build (Emscripten pthreads, labelle-web#24);
     \\                          equivalent to LABELLE_WASM_THREADS=1. Wasm-only —
     \\                          ignored on every other platform. Serve the result
@@ -394,7 +394,7 @@ fn targetToPlatform(cfg: gen.ProjectConfig, target: []const u8) ?gen.Platform {
 fn parseBackend(val: []const u8) ?gen.Backend {
     if (std.meta.stringToEnum(gen.Backend, val)) |b| return b;
     if (gen.removed_backends.lookup(val)) |r| {
-        std.log.err("labelle-assembler: the {s} backend was removed from labelle (labelle-assembler#914); use another backend, e.g. --backend {s}", .{ r.name, r.replacement });
+        std.log.err("labelle-assembler: the {s} backend was removed from labelle ({s}); use another backend, e.g. --backend {s}", .{ r.name, r.issue, r.replacement });
         return null;
     }
     std.log.err("labelle-assembler: unknown backend '{s}'\n  expected one of:{s}", .{ val, enumFieldList(gen.Backend) });

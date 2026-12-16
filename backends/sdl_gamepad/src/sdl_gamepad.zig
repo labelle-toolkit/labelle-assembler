@@ -13,7 +13,7 @@
 //! gamepad STATE already lives — in the assembler, consumed through the
 //! backend `Impl` seam (see `backends/android_gamepad/src/android_gamepad_state.zig`).
 //!
-//! The desktop backends (raylib, bgfx) depend on this ONE copy (via a
+//! The desktop backends (bgfx) depend on this ONE copy (via a
 //! `.path = "../sdl_gamepad"` dependency in their `build.zig.zon`), so the
 //! Switch/8BitDo raw-HID handshake that GLFW cannot
 //! decode is closed once, everywhere. The SDL RENDER backend keeps its OWN
@@ -61,7 +61,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 
 // labelle-core supplies the cross-backend gamepad event contract. The
-// consuming backend (e.g. raylib) `overrideImport`s its OWN unified
+// consuming backend (e.g. bgfx) `overrideImport`s its OWN unified
 // `labelle-core` module onto this one (under the `"labelle_core"` key — see
 // this package's build.zig), so the `GamepadEvent`/`GamepadDescription`
 // values produced here are the SAME core types the backend's `input` module
@@ -88,13 +88,13 @@ pub const is_desktop = blk: {
     };
 };
 
-/// Max simultaneously-tracked controllers. Matches the raylib backend's
+/// Max simultaneously-tracked controllers. Matches the engine's
 /// 4-pad assumption; slots are dense 0..MAX_GAMEPADS-1.
 pub const MAX_GAMEPADS: usize = 4;
 
 // ── Canonical numbering (raylib-compatible) ─────────────────────────────
 //
-// Buttons (u32): the same values the raylib backend and engine already use.
+// Buttons (u32): the same values the engine already uses.
 pub const Button = struct {
     pub const left_face_up: u32 = 1;
     pub const left_face_right: u32 = 2;
@@ -679,7 +679,7 @@ pub const Source = struct {
 
     /// Diagnostic enumeration: one entry per slot (0..MAX_GAMEPADS-1), in
     /// slot order, with `connected=false` for free slots — matching the
-    /// fixed-slot snapshot the raylib backend's `describeGamepads` documents.
+    /// fixed-slot snapshot a backend's `describeGamepads` documents.
     /// Free slots are emitted with an empty name and default source class.
     pub fn describe(out: []GamepadDescription) usize {
         if (comptime !is_desktop) return 0;

@@ -59,9 +59,9 @@ pub threadlocal var lifecycle_override: ?manifest_v2.BackendManifestV2.PlatformE
 /// Manifest-declared loop-path preview readback (assembler#943). Set by
 /// `root.zig` from the v2 manifest's `.platforms.<platform>.preview_readback`
 /// right before the `generateMainZigFromTemplate` call and cleared after —
-/// the same scoped-threadlocal pattern as `lifecycle_override`. `.none` keeps
-/// the readback for raylib desktop only (matched by name in
-/// `lifecycle/render.zig`).
+/// the same scoped-threadlocal pattern as `lifecycle_override`. `.none`
+/// emits no readback (control plane only); it is the only signal
+/// `lifecycle/render.zig` reads (#941).
 pub threadlocal var preview_readback_override: manifest_v2.BackendManifestV2.PlatformEntry.PreviewReadback = .none;
 
 /// Pack dir-scan results (Packs RFC §4, labelle-assembler#439). Each entry
@@ -539,8 +539,8 @@ pub fn generateMainZigWithAnimations(
 
     // ── Lifecycle section (rendered from backend template, same as procedural path) ──
     // Extracted to codegen/lifecycle/render.zig — the stateful per-backend
-    // dispatch (raylib-wasm / bgfx-android callback paths + the loop
-    // path for raylib-desktop / sdl / bgfx-desktop / wgpu). `hooks_init` is
+    // dispatch (wasm / bgfx-android callback paths + the loop path for
+    // sdl / bgfx-desktop / wgpu). `hooks_init` is
     // the already-rendered `hooks_init_block` scalar the lifecycle templates
     // re-embed; the manifest-driven `loop_style_override` is read here and
     // passed by value so the render module stays free of the threadlocal.

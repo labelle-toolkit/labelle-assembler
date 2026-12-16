@@ -29,7 +29,7 @@
 //! The packaging text is held here as a packager-OWNED fixture (`@embedFile` of
 //! `templates/package_web.txt`). It was captured byte-identical to the former
 //! enum `.wasm_footer` template section (validated by the golden cells,
-//! now `bgfx_v2_wasm.build.zig` / `raylib_v2_wasm.build.zig`); that enum section was deleted with the rest of
+//! now `bgfx_v2_wasm.build.zig`); that enum section was deleted with the rest of
 //! the v1/enum path (#461), so this fixture is now the SOLE source of truth.
 //!
 //! Note on the `.web` fixture: it carries not only the emcc install/run step but
@@ -44,7 +44,7 @@ const Package = manifest_v2.BackendManifestV2.Package;
 
 /// The wasm/web packaging text (emcc install/run + build-fn close + the
 /// `overrideImport` helper def). Canonical since the enum `.wasm_footer` section
-/// was deleted (#461); the golden cells `bgfx_v2_wasm.build.zig` / `raylib_v2_wasm.build.zig` lock its output.
+/// was deleted (#461); the golden cell `bgfx_v2_wasm.build.zig` locks its output.
 pub const web_package_zig = @embedFile("../templates/package_web.txt");
 
 /// Emit the packaging step for a platform's `Package` recipe.

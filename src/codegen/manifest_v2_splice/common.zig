@@ -41,7 +41,7 @@ pub fn depOptionValue(vs: DepOption.ValueSource, cfg: ProjectConfig) []const u8 
         // Route through the resolver (never read `cfg.gamepad` directly) so the
         // codegen flag and `deps_linker.stagesSdlGamepad` can't disagree: a bgfx/wgpu
         // project with an absent `.gamepad` resolves to `.none` → "false"
-        // (assembler#533); raylib keeps the `.auto` default → "true".
+        // (assembler#533); sdl keeps the `.auto` default → "true".
         .gamepad_enabled => if (cfg.effectiveGamepad() == .auto) "true" else "false",
         .gamepad_hidapi => if (cfg.gamepad_hidapi) "true" else "false",
         .true_literal => "true",
@@ -297,18 +297,19 @@ test "mergeDepOptions: per-platform overrides a base entry by name, no duplicate
 
 test "depOptionValue: gamepad_enabled routes through effectiveGamepad (assembler#533)" {
     // bgfx with an ABSENT `.gamepad` resolves to `.none` → "false" (the default
-    // now differs from raylib). An explicit `.auto` on bgfx opts back in.
+    // differs from sdl's). An explicit `.auto` on bgfx opts back in.
     try testing.expectEqualStrings("false", depOptionValue(.gamepad_enabled, .{ .name = "g", .backend = .bgfx }));
     try testing.expectEqualStrings("true", depOptionValue(.gamepad_enabled, .{ .name = "g", .backend = .bgfx, .gamepad = .auto }));
     // wgpu forwards the same option since labelle-wgpu#17 and shares bgfx's
     // default: off unless the project writes `.gamepad = .auto`.
     try testing.expectEqualStrings("false", depOptionValue(.gamepad_enabled, .{ .name = "g", .backend = .wgpu }));
     try testing.expectEqualStrings("true", depOptionValue(.gamepad_enabled, .{ .name = "g", .backend = .wgpu, .gamepad = .auto }));
-    // raylib/sdl keep the historical `.auto` default when `.gamepad` is absent.
-    try testing.expectEqualStrings("true", depOptionValue(.gamepad_enabled, .{ .name = "g", .backend = .raylib }));
+    // sdl keeps the historical `.auto` default when `.gamepad` is absent, and
+    // so does a third-party backend named only by `.backend_package` (#941).
     try testing.expectEqualStrings("true", depOptionValue(.gamepad_enabled, .{ .name = "g", .backend = .sdl }));
+    try testing.expectEqualStrings("true", depOptionValue(.gamepad_enabled, .{ .name = "g", .backend_package = .{ .name = "acme_foo", .repo = "local:../acme" } }));
     // Explicit `.none` opts out everywhere.
-    try testing.expectEqualStrings("false", depOptionValue(.gamepad_enabled, .{ .name = "g", .backend = .raylib, .gamepad = .none }));
+    try testing.expectEqualStrings("false", depOptionValue(.gamepad_enabled, .{ .name = "g", .backend = .sdl, .gamepad = .none }));
 }
 
 test "depOptionValue: closed predicate set matches the v1 paramValue predicates" {
@@ -316,10 +317,10 @@ test "depOptionValue: closed predicate set matches the v1 paramValue predicates"
     // Default backend is bgfx (an absent `.backend` since 2026-09-27); an
     // absent `.gamepad` on bgfx resolves to .none → gamepad_enabled false;
     // hidapi false; no gui → false.
-    try testing.expectEqual(config.Backend.bgfx, base_cfg.effectiveBackend());
+    try testing.expectEqual(config.Backend.bgfx, base_cfg.effectiveBackend().?);
     try testing.expectEqualStrings("false", depOptionValue(.gamepad_enabled, base_cfg));
-    // An explicit raylib keeps the historical `.auto` → true.
-    try testing.expectEqualStrings("true", depOptionValue(.gamepad_enabled, ProjectConfig{ .name = "g", .backend = .raylib }));
+    // An explicit sdl keeps the historical `.auto` → true.
+    try testing.expectEqualStrings("true", depOptionValue(.gamepad_enabled, ProjectConfig{ .name = "g", .backend = .sdl }));
     try testing.expectEqualStrings("false", depOptionValue(.gamepad_hidapi, base_cfg));
     try testing.expectEqualStrings("false", depOptionValue(.gui_is_imgui, base_cfg));
     try testing.expectEqualStrings("true", depOptionValue(.true_literal, base_cfg));

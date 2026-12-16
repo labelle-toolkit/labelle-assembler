@@ -435,7 +435,7 @@ pub fn generate(
 
     const cwd = std.Io.Dir.cwd();
 
-    // Target subfolder: .labelle/raylib_desktop/, .labelle/bgfx_android/, etc.
+    // Target subfolder: .labelle/bgfx_desktop/, .labelle/bgfx_android/, etc.
     // Override is used for the `.labelle/tests/` target where the name
     // shouldn't reflect the backend (issue #83). Resolved HERE — ahead of the
     // validation gates rather than after them — because the grid-expansion
@@ -2034,7 +2034,7 @@ pub fn generate(
 
         // Loop-path preview readback (assembler#943) — resolved from the SAME
         // v2 manifest's `.platforms.<platform>.preview_readback`. Same scoped-
-        // threadlocal pattern; `.none` keeps the raylib-only readback gate.
+        // threadlocal pattern; `.none` emits no readback (control plane only).
         defer main_zig.main_template.preview_readback_override = .none;
         main_zig.main_template.preview_readback_override = resolvePreviewReadbackOverride(allocator, cfg, game_dir, backend_manifest_name);
 
@@ -2223,7 +2223,7 @@ fn testsTargetConfig(cfg_in: ProjectConfig) ProjectConfig {
     // for its GAME targets, but the tests target sees backend `.null` → `.auto`
     // → the staged backend dep gets `gamepad_enabled = true` and links SDL2 —
     // failing `zig build test` on any host without libsdl2 (bit FP's CI).
-    // Applies to every backend: raylib tests shouldn't link SDL either.
+    // Applies to every backend: sdl tests shouldn't link SDL either.
     cfg.gamepad = .none;
     return cfg;
 }
@@ -2244,9 +2244,9 @@ test "tests target must take the GAME's material toolchain, not its own (.null b
 }
 
 test "testsTargetConfig: never resolves gamepad .auto — tests must not link SDL (any backend)" {
-    // bgfx (defaults .none) AND raylib/sdl (default .auto) all pin to .none
+    // bgfx (defaults .none) AND sdl (default .auto) all pin to .none
     // for the tests target; an explicit project-level .auto is overridden too.
-    const backends = [_]config.Backend{ .bgfx, .raylib, .sdl };
+    const backends = [_]config.Backend{ .bgfx, .sdl };
     for (backends) |b| {
         const implicit = testsTargetConfig(.{ .name = "g", .backend = b });
         try std.testing.expectEqual(config.GamepadSource.none, implicit.effectiveGamepad());
@@ -2255,7 +2255,7 @@ test "testsTargetConfig: never resolves gamepad .auto — tests must not link SD
     }
     // And the other overrides hold: null backend, host platform.
     const c = testsTargetConfig(.{ .name = "g", .backend = .bgfx, .platform = .android });
-    try std.testing.expectEqual(config.Backend.null, c.effectiveBackend());
+    try std.testing.expectEqual(config.Backend.null, c.effectiveBackend().?);
     try std.testing.expectEqual(config.Platform.desktop, c.platform);
 }
 

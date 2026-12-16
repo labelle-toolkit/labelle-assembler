@@ -181,13 +181,3 @@ pub const SUBFOLDERS = struct {
         try std.testing.expect(std.mem.indexOf(u8, main_zig, ".hud = @import(\"views/hud.zon\")") != null);
     }
 };
-
-pub const PLUGINS_IMGUI = struct {
-    test "imgui plugin build.zig adds module as labelle_imgui" {
-        const plugin_build = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, "plugins/imgui/build.zig", std.testing.allocator, .limited(1 * 1024 * 1024));
-        defer std.testing.allocator.free(plugin_build);
-        try std.testing.expect(std.mem.indexOf(u8, plugin_build, "addModule(\"labelle_imgui\"") != null);
-        // Old name guarded against — would silently break game builds.
-        try std.testing.expect(std.mem.indexOf(u8, plugin_build, "addModule(\"gui\"") == null);
-    }
-};

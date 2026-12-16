@@ -3,8 +3,8 @@
 //!
 //! Extracted from `main_template.zig`'s orchestrator (labelle-assembler
 //! file-size refactor). This is the stateful block: it renders the
-//! per-backend lifecycle (raylib-wasm / bgfx-android / wasm callback
-//! paths + the loop path for raylib-desktop / sdl / bgfx-desktop / wgpu)
+//! per-backend lifecycle (bgfx-android / wasm callback paths + the loop
+//! path for sdl / bgfx-desktop / wgpu)
 //! by feeding the backend `lifecycle_tmpl` to `tpl.render` with the
 //! per-target hole set. Preview-mode wiring (GL/D3D11/Metal readback,
 //! heartbeat, input dispatch) is concatenated into the relevant holes.
@@ -35,7 +35,7 @@ const immersive = @import("immersive.zig");
 /// Which preview-mode wiring a callback lifecycle emits (assembler#501). The
 /// three callback branches used to hard-code this; it is now a computed value.
 ///   - `callback_basic`: the generic emscripten INIT/HEARTBEAT callbacks the
-///     raylib/bgfx wasm else-path fills (backend-agnostic).
+///     bgfx/wgpu wasm else-path fills (backend-agnostic).
 ///   - `none`: no preview wiring (bgfx-android, declared third-party callback).
 const CallbackPreview = enum { none, callback_basic };
 
@@ -238,12 +238,12 @@ pub fn Mixin(comptime Self: type) type {
             // it fills only backend-agnostic template holes, and the wasm shape
             // (loop callback, `g.tick`, no module-scope runner) is shipped by the
             // backend's OWN `templates/wasm.txt`. So any FIRST-PARTY (enum-tag-
-            // backed) external backend on wasm — raylib, bgfx — is safe
+            // backed) external backend on wasm — bgfx, wgpu — is safe
             // through it. What stays rejected is a genuine THIRD-PARTY callback
-            // backend named only by string (`cfg.backend` at its `.raylib`
-            // default, `backendName()` != the tag): `isEnumTagBacked()` is false
-            // for it, so it never inherits the raylib-shaped wasm wiring against
-            // an unvalidated template.
+            // backend named only by string (no `.backend` tag,
+            // `backendName()` != any tag): `isEnumTagBacked()` is false for
+            // it, so it never inherits the first-party wasm wiring against an
+            // unvalidated template.
             //
             // A DECLARED callback backend (assembler#501/#461) is handled by the
             // manifest signal: its `.platforms.<p>.lifecycle` (surfaced as
@@ -326,9 +326,8 @@ pub fn Mixin(comptime Self: type) type {
                 const runner_decl: []const u8 = if (shape.runner) "var runner: Runner = undefined;\n" else "";
                 // PREVIEW_INPUT_DISPATCH emits `extern fn imgui_bridge_mouse_*`
                 // symbols, which only exist when the gui plugin is imgui. Gate
-                // narrowly on plugin name — other gui plugins (clay, simple-raylib,
-                // …) would link-fail on these externs. The stub
-                // variant provides safe no-ops for those projects. Only the
+                // narrowly on plugin name — other gui plugins (clay, …) would
+                // link-fail on these externs. The stub variant provides safe no-ops for those projects. Only the
                 // bgfx-android shape takes the imgui-conditional dispatch;
                 // wasm/third-party always take the safe stub.
                 const input_dispatch_cb: []const u8 = if (cfg.resolved_gui) |gui|
@@ -421,48 +420,22 @@ pub fn Mixin(comptime Self: type) type {
                 const setup_code = try self.buildSetupCode();
                 defer allocator.free(setup_code);
 
-                // Raylib desktop gets the PBO async-readback block
-                // (labelle-engine#544), and so does any loop backend whose
-                // manifest declares `.preview_readback = .window_preview_pbo`
-                // (bgfx desktop, assembler#943). Other loop backends
-                // (sdl/wgpu/null) keep an empty readback slot. raylib WASM
-                // takes the callback branch above, so the raylib match only
-                // fires for raylib desktop.
-                // Match on the RESOLVED backend NAME, not `!isExternal()`.
-                // Post-#386 flip, `.backend = .raylib` resolves to the external
-                // labelle-raylib package (`isExternal()` is now true even for the
-                // default raylib), yet labelle-raylib's desktop template STILL
-                // carries the `{{preview_setup}}`/`{{preview_readback}}` holes this
-                // block fills — so a `!isExternal()` gate emits them EMPTY and the
-                // socket preview connects but publishes no frames (the #409 gate,
-                // written while raylib was still bundled, over-fired after the
-                // flip). `backendName()` is "raylib" for both the (former) bundled
-                // build and the tag-matched external default, so the PBO readback
-                // fires for raylib desktop either way. A THIRD-PARTY external
-                // backend leaves `cfg.backend` at its `.raylib` enum default but
-                // resolves a differently-NAMED package, so `backendName()` is NOT
-                // "raylib" — it correctly stays on the empty-readback path (the
-                // #409 intent: don't emit raylib's PBO readback against a window
-                // module with no `preview_pbo`), same as null/sdl/bgfx/wgpu.
-                const is_raylib_desktop = std.mem.eql(u8, cfg.backendName(), "raylib");
-                // A backend can also DECLARE the readback in its v2 manifest
-                // (`.platforms.<p>.preview_readback = .window_preview_pbo`,
-                // assembler#943): its `window` module exposes the same
-                // `preview_pbo` surface, so it takes the same blocks. bgfx
-                // desktop declares it (labelle-bgfx#288). raylib keeps the
-                // name match until its removal (#941).
-                const emit_readback = is_raylib_desktop or
-                    self.preview_readback_override == .window_preview_pbo;
+                // The PBO async-readback block (labelle-engine#544) is emitted
+                // for a loop backend whose v2 manifest declares
+                // `.platforms.<p>.preview_readback = .window_preview_pbo`
+                // (assembler#943): its `window` module exposes the
+                // `preview_pbo` surface the blocks call. bgfx desktop declares
+                // it (labelle-bgfx#288). Every other loop backend (sdl/wgpu/
+                // null, or a bgfx release without the field) keeps an empty
+                // readback slot: the socket preview runs the control plane
+                // only. The manifest is the only signal; no backend NAME is
+                // matched (#941).
+                const emit_readback = self.preview_readback_override == .window_preview_pbo;
                 // Preview mouse-input forwarding never runs on a loop backend:
-                // the raylib imgui bridge (`bridges/raylib`, rlImGui) does NOT
-                // export the `imgui_bridge_mouse_*` externs
-                // `PREVIEW_INPUT_DISPATCH` declares — rlImGui reads raylib's own
-                // input each frame — so a raylib+imgui build that emitted the
-                // imgui dispatch failed to link with
-                // `undefined symbol: _imgui_bridge_mouse_button`. This loop
-                // lifecycle path is reached by raylib desktop (and other loop
-                // backends), so it must always take the STUB; the imgui
-                // dispatch lives on the callback site above.
+                // the `imgui_bridge_mouse_*` externs `PREVIEW_INPUT_DISPATCH`
+                // declares are only exported by the callback-path imgui
+                // bridges, so this loop lifecycle path always takes the STUB;
+                // the imgui dispatch lives on the callback site above.
                 const input_dispatch: []const u8 = PREVIEW_INPUT_DISPATCH_STUB;
                 const module_vars_loop = if (emit_readback)
                     try std.mem.concat(allocator, u8, &.{ PREVIEW_HELPERS, PREVIEW_READBACK_HELPERS, input_dispatch })

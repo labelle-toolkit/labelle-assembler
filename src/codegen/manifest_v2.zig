@@ -179,7 +179,7 @@ pub const BackendManifestV2 = struct {
     };
 
     /// Per-OS lists so the `switch (target.result.os.tag)` blocks in
-    /// `.link_raylib`/`.link_wgpu` become data.
+    /// `.link_wgpu` become data.
     pub const OsLibs = struct {
         macos: []const []const u8 = &.{},
         linux: []const []const u8 = &.{},
@@ -315,7 +315,7 @@ pub const BackendManifestV2 = struct {
         /// (assembler#943). Read on a `.loop` entry: `.window_preview_pbo`
         /// says the backend's `window` module exposes `preview_pbo`
         /// (`attach(vtable, allocator)` / `frame()` / `deinit()`, the vtable
-        /// fields of labelle-raylib's `PreviewPboVtable`), so codegen wires
+        /// fields of the `PreviewPboVtable` the bridges fill), so codegen wires
         /// `LABELLE_PREVIEW` frames through it and fills the entry template's
         /// `{{preview_readback}}` hole. `.none` (the default) keeps the
         /// control plane only (hello / heartbeat / bye, no pixels).

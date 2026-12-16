@@ -83,8 +83,8 @@ pub const InitOptions = struct {
     /// Desktop + bgfx is the default new project (2026-09-27). Desktop is
     /// the core CLI's own host, so the default proposes no provider
     /// (web/android); the backend resolves through
-    /// `ProjectConfig.builtinProvider(.bgfx)`. `--backend=raylib` (or any
-    /// other tag) still selects the old choice explicitly.
+    /// `ProjectConfig.builtinProvider(.bgfx)`. `--backend=<tag>` selects
+    /// another backend explicitly.
     backend: []const u8 = DEFAULT_BACKEND,
     ecs: []const u8 = "zig_ecs",
     gui: ?[]const u8 = null,
@@ -240,9 +240,9 @@ pub fn checkBackendName(name: []const u8) error{UnknownBackend}!config.Backend {
 /// lists every valid backend, derived from the enum (never a literal list).
 pub fn unknownBackendDiagnostic(name: []const u8, buf: []u8) []const u8 {
     var w: std.Io.Writer = .fixed(buf);
-    // A removed backend (sokol, labelle-assembler#914) is not a typo: say so.
+    // A removed backend (sokol, raylib) is not a typo: say so.
     if (removed_backends.lookup(name)) |r| {
-        w.print("the {s} backend was removed from labelle (labelle-assembler#914); valid backends: ", .{r.name}) catch return "unknown --backend (diagnostic too long to render)";
+        w.print("the {s} backend was removed from labelle ({s}); valid backends: ", .{ r.name, r.issue }) catch return "unknown --backend (diagnostic too long to render)";
     } else {
         w.print("unknown --backend '{s}'; valid backends: ", .{name}) catch return "unknown --backend (diagnostic too long to render)";
     }
@@ -268,15 +268,24 @@ test "init refuses an unknown --backend with a diagnostic listing the enum's bac
     for (std.enums.values(config.Backend)) |tag| {
         try std.testing.expect(std.mem.indexOf(u8, msg, @tagName(tag)) != null);
     }
-    try std.testing.expectEqualStrings("unknown --backend 'bgxf'; valid backends: raylib, sdl, bgfx, wgpu, null", msg);
+    try std.testing.expectEqualStrings("unknown --backend 'bgxf'; valid backends: sdl, bgfx, wgpu, null", msg);
 }
 
 test "init refuses --backend=sokol saying the backend was removed (labelle-assembler#914)" {
     try std.testing.expectError(error.UnknownBackend, checkBackendName("sokol"));
     var buf: [512]u8 = undefined;
     try std.testing.expectEqualStrings(
-        "the sokol backend was removed from labelle (labelle-assembler#914); valid backends: raylib, sdl, bgfx, wgpu, null",
+        "the sokol backend was removed from labelle (labelle-assembler#914); valid backends: sdl, bgfx, wgpu, null",
         unknownBackendDiagnostic("sokol", &buf),
+    );
+}
+
+test "init refuses --backend=raylib saying the backend was removed (labelle-assembler#941)" {
+    try std.testing.expectError(error.UnknownBackend, checkBackendName("raylib"));
+    var buf: [512]u8 = undefined;
+    try std.testing.expectEqualStrings(
+        "the raylib backend was removed from labelle (labelle-assembler#941); valid backends: sdl, bgfx, wgpu, null",
+        unknownBackendDiagnostic("raylib", &buf),
     );
 }
 
@@ -665,7 +674,7 @@ fn parseSlice(argv: []const []const u8) ParseResult {
     return parseArgs(&it);
 }
 
-test "init with no --backend parses to bgfx; --backend=raylib still parses to raylib" {
+test "init with no --backend parses to bgfx; --backend=sdl parses to sdl" {
     // The mechanism: the PARSED options carry the backend, through the same
     // `parseArgs` `cmdInit` runs — not just the struct field default.
     const bare = parseSlice(&.{"foo"});
@@ -675,15 +684,14 @@ test "init with no --backend parses to bgfx; --backend=raylib still parses to ra
     try std.testing.expect(bare.opts.dir == null);
     try std.testing.expectEqual(config.Backend.bgfx, try checkBackendName(bare.opts.backend));
 
-    const explicit = parseSlice(&.{ "foo", "--backend=raylib", "dir" });
+    const explicit = parseSlice(&.{ "foo", "--backend=sdl", "dir" });
     try std.testing.expect(explicit == .opts);
-    try std.testing.expectEqualStrings("raylib", explicit.opts.backend);
+    try std.testing.expectEqualStrings("sdl", explicit.opts.backend);
     try std.testing.expectEqualStrings("dir", explicit.opts.dir.?);
-    try std.testing.expectEqual(config.Backend.raylib, try checkBackendName(explicit.opts.backend));
+    try std.testing.expectEqual(config.Backend.sdl, try checkBackendName(explicit.opts.backend));
 
     // The help text advertises the same default.
     try std.testing.expect(std.mem.indexOf(u8, init_usage, "(default " ++ DEFAULT_BACKEND ++ ")") != null);
-    try std.testing.expect(std.mem.indexOf(u8, init_usage, "default raylib") == null);
 }
 
 test "parseArgs reports help, unknown flags, stray args and a missing name" {
@@ -777,7 +785,7 @@ test "scaffold with the default options writes `.backend = .bgfx` (golden)" {
     try std.testing.expectEqualStrings("bgfx", cfg.backendName());
 }
 
-test "scaffold with --backend=raylib writes `.backend = .raylib`" {
+test "scaffold with --backend=sdl writes `.backend = .sdl`" {
     const alloc = std.testing.allocator;
 
     var tmp = std.testing.tmpDir(.{});
@@ -785,15 +793,15 @@ test "scaffold with --backend=raylib writes `.backend = .raylib`" {
 
     const io = config.globalIo();
 
-    try tmp.dir.createDirPath(io, "init-raylib");
-    const project_dir = try tmp.dir.realPathFileAlloc(io, "init-raylib", alloc);
+    try tmp.dir.createDirPath(io, "init-sdl");
+    const project_dir = try tmp.dir.realPathFileAlloc(io, "init-sdl", alloc);
     defer alloc.free(project_dir);
 
-    var opts = parseSlice(&.{ "init-raylib", "--backend=raylib" }).opts;
+    var opts = parseSlice(&.{ "init-sdl", "--backend=sdl" }).opts;
     opts.dir = project_dir;
     try scaffold(alloc, io, opts);
 
-    const labelle = try tmp.dir.readFileAlloc(io, "init-raylib/project.labelle", alloc, .limited(4096));
+    const labelle = try tmp.dir.readFileAlloc(io, "init-sdl/project.labelle", alloc, .limited(4096));
     defer alloc.free(labelle);
 
     const src = try alloc.dupeSentinel(u8, labelle, 0);
@@ -801,6 +809,6 @@ test "scaffold with --backend=raylib writes `.backend = .raylib`" {
     var arena = std.heap.ArenaAllocator.init(alloc);
     defer arena.deinit();
     const cfg = try zon_owned.fromSliceAlloc(config.ProjectConfig, arena.allocator(), src, null, .{});
-    try std.testing.expectEqual(config.Backend.raylib, cfg.backend.?);
-    try std.testing.expect(std.mem.indexOf(u8, labelle, ".backend = .raylib,") != null);
+    try std.testing.expectEqual(config.Backend.sdl, cfg.backend.?);
+    try std.testing.expect(std.mem.indexOf(u8, labelle, ".backend = .sdl,") != null);
 }

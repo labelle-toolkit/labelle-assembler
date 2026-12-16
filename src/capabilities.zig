@@ -41,7 +41,7 @@ const ProjectConfig = config.ProjectConfig;
 ///     the backend's OWN in-backend imgui adapter (no GUI bridge resolved for
 ///     this backend — `bridge_dir == null`) ⇒ `.raw_gui_adapter` (RFC Q#6). A
 ///     `raw_backend` GUI that a separate GUI-bridge plugin renders for this
-///     backend (raylib → rlImGui; `bridge_dir != null`) does NOT require it —
+///     backend (`bridge_dir != null`) does NOT require it —
 ///     the bridge, not the backend, supplies the adapter. This mirrors the
 ///     bridge-vs-in-backend split the codegen already makes in `build_files`
 ///     (`rendering == .raw_backend and bridge_dir != null` ⇒ wire the bridge).
@@ -83,11 +83,11 @@ pub fn requiredCapabilities(allocator: std.mem.Allocator, cfg: ProjectConfig) ![
     if (cfg.resolved_gui) |gui| {
         // Only the IN-BACKEND-adapter path requires the backend to declare
         // `.raw_gui_adapter`. A `raw_backend` GUI whose rendering is handled by
-        // a resolved GUI-bridge plugin for this backend (raylib → rlImGui;
-        // `bridge_dir != null`) is satisfied by the BRIDGE, not the backend, so
-        // it must NOT require the capability — otherwise raylib (which has no
-        // in-backend adapter and correctly omits `.raw_gui_adapter`) fails the
-        // gate for every imgui project. `bridge_dir == null` on a `raw_backend`
+        // a resolved GUI-bridge plugin for this backend (`bridge_dir != null`)
+        // is satisfied by the BRIDGE, not the backend, so it must NOT require
+        // the capability — otherwise a backend with no in-backend adapter
+        // (which correctly omits `.raw_gui_adapter`) fails the gate for every
+        // imgui project. `bridge_dir == null` on a `raw_backend`
         // GUI means no bridge was resolved for this backend, i.e. the backend's
         // own in-backend adapter renders it (e.g. bgfx) — that DOES require it.
         if (gui.rendering == .raw_backend and gui.bridge_dir == null)
@@ -438,21 +438,21 @@ test "requiredCapabilities: a raw_backend GUI on the in-backend adapter (no brid
     try testing.expect(hasCap(req, .raw_gui_adapter));
 }
 
-test "requiredCapabilities: a raw_backend GUI rendered by a bridge (raylib/rlImGui) does NOT derive .raw_gui_adapter" {
-    // Regression for the raylib→v2 cutover gamepad failure (#477): raylib
-    // renders imgui via the rlImGui BRIDGE (a separate plugin the assembler
-    // wires — `bridge_dir` is set), NOT an in-backend raw adapter. raylib
-    // legitimately omits `.raw_gui_adapter`, so deriving it here made every
-    // raylib+imgui project fail the capability gate with UnsupportedCapability.
+test "requiredCapabilities: a raw_backend GUI rendered by a bridge does NOT derive .raw_gui_adapter" {
+    // Regression for the v2 cutover gamepad failure (#477): a backend that
+    // renders imgui via a GUI BRIDGE (a separate plugin the assembler wires —
+    // `bridge_dir` is set), NOT an in-backend raw adapter, legitimately omits
+    // `.raw_gui_adapter`, so deriving it here made every such imgui project
+    // fail the capability gate with UnsupportedCapability.
     const cfg = ProjectConfig{
         .name = "g",
-        .backend = .raylib,
+        .backend = .sdl,
         .resolved_gui = .{
             .name = "imgui",
             .rendering = .raw_backend,
             .plugin_dir = "x",
-            .bridge_dir = "/abs/plugins/imgui/bridges/raylib", // bridge resolved
-            .bridge_artifact = "rlimgui_bridge",
+            .bridge_dir = "/abs/imgui/bridges/sdl", // bridge resolved
+            .bridge_artifact = "sdl_imgui_bridge",
         },
     };
     const req = try requiredCapabilities(testing.allocator, cfg);
@@ -461,38 +461,38 @@ test "requiredCapabilities: a raw_backend GUI rendered by a bridge (raylib/rlImG
     try testing.expect(!hasCap(req, .raw_gui_adapter));
 }
 
-test "capability gate end-to-end: raylib+imgui (bridge) generates; bgfx+imgui (in-backend) still gated" {
-    // Prove BOTH directions against the real backend-manifest capability sets:
-    //   raylib_v2 declares NO `.raw_gui_adapter` (bridge case) — must pass.
+test "capability gate end-to-end: bridge-rendered imgui generates; bgfx+imgui (in-backend) still gated" {
+    // Prove BOTH directions against backend-manifest capability sets:
+    //   a bridge-rendered backend declares NO `.raw_gui_adapter` — must pass.
     //   bgfx declares it (in-backend case) — the requirement is derived,
     //   and a manifest that omitted it would fail.
-    const raylib_declared: []const Capability = &.{
+    const bridged_declared: []const Capability = &.{
         .screenshots, .compressed_textures, .fonts, .gamepad_polling, .wasm, .audio_ogg,
     };
     const in_backend_declared: []const Capability = &.{
         .screenshots, .compressed_textures, .fonts, .gamepad_polling, .raw_gui_adapter, .surface_loss,
     };
 
-    // raylib + imgui via the rlImGui bridge — this is the #477 gamepad scenario
-    // (raylib backend + imgui GUI, exe target). Must NOT require .raw_gui_adapter
-    // and must validate cleanly against raylib's (adapter-less) declared set.
+    // imgui via a GUI bridge — the #477 gamepad scenario (bridge-rendered
+    // backend + imgui GUI, exe target). Must NOT require .raw_gui_adapter and
+    // must validate cleanly against the backend's (adapter-less) declared set.
     {
         const cfg = ProjectConfig{
             .name = "example_gamepad",
-            .backend = .raylib,
+            .backend = .sdl,
             .resolved_gui = .{
                 .name = "imgui",
                 .rendering = .raw_backend,
                 .plugin_dir = "x",
-                .bridge_dir = "/abs/plugins/imgui/bridges/raylib",
-                .bridge_artifact = "rlimgui_bridge",
+                .bridge_dir = "/abs/imgui/bridges/sdl",
+                .bridge_artifact = "sdl_imgui_bridge",
             },
         };
         const req = try requiredCapabilities(testing.allocator, cfg);
         defer testing.allocator.free(req);
         try testing.expect(!hasCap(req, .raw_gui_adapter));
-        // No UnsupportedCapability against the real raylib manifest.
-        try validate(req, raylib_declared, "labelle.raylib");
+        // No UnsupportedCapability against the adapter-less manifest.
+        try validate(req, bridged_declared, "labelle.sdl");
     }
 
     // bgfx + imgui via the in-backend adapter (no bridge) — STILL requires
@@ -581,7 +581,7 @@ test "validateSurfaceLossConsistency: manifest bit and hooks agree (both absent)
     try validateSurfaceLossConsistency(
         false,
         &.{ .screenshots, .fonts },
-        "labelle.raylib",
+        "labelle.sdl",
     );
 }
 
