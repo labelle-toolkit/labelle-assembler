@@ -57,13 +57,21 @@ jobs:
     needs: cli-version
     strategy:
       matrix:
+        # Every leg cross-compiles on ubuntu-latest, including macOS (#965).
+        # The assembler links only libc (libSystem on macOS), and Zig ships
+        # the macOS libSystem stubs itself, so no Apple SDK or macOS runner
+        # is needed. Zig's linker ad-hoc signs ("linker-signed") the arm64
+        # binary, which is what Apple Silicon requires to run it. This keeps
+        # a backed-up macOS runner queue off the release's critical path:
+        # v0.141.0 got no assets at all because both macOS legs were never
+        # picked up by a runner.
         include:
           - target: aarch64-macos
             artifact: labelle-assembler-macos-aarch64
-            os: macos-latest
+            os: ubuntu-latest
           - target: x86_64-macos
             artifact: labelle-assembler-macos-x86_64
-            os: macos-latest
+            os: ubuntu-latest
           - target: aarch64-linux
             artifact: labelle-assembler-linux-aarch64
             os: ubuntu-latest
@@ -147,6 +155,33 @@ jobs:
           # `working-directory: labelle-assembler` only affects `run:` steps,
           # so the `uses:` action needs the explicit relative path.
           path: labelle-assembler/${{ matrix.artifact }}
+
+  # Non-blocking check that the cross-built Apple Silicon binary really
+  # runs on macOS (#965). `release` does NOT depend on this job and it is
+  # continue-on-error, so a stuck macOS queue or a failure here never holds
+  # back or fails the release; it only shows up as a red/pending job to look at.
+  macos-smoke:
+    needs: build
+    runs-on: macos-latest
+    continue-on-error: true
+    timeout-minutes: 10
+    steps:
+      - name: Download the aarch64-macos binary
+        uses: actions/download-artifact@v4
+        with:
+          name: labelle-assembler-macos-aarch64
+
+      - name: Run it
+        run: |
+          chmod +x labelle-assembler-macos-aarch64
+          # Must be a valid (linker-signed, ad-hoc) signature, or arm64
+          # macOS kills the process on exec.
+          codesign -v --strict labelle-assembler-macos-aarch64
+          ./labelle-assembler-macos-aarch64 --protocol-version
+          # Exercise real work offline: scaffold a project and describe it.
+          ./labelle-assembler-macos-aarch64 init smoke "$RUNNER_TEMP/smoke"
+          ./labelle-assembler-macos-aarch64 describe \
+            --project-root "$RUNNER_TEMP/smoke" --target desktop
 
   release:
     needs: build
