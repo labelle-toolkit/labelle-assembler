@@ -55,9 +55,10 @@ The binary is written to `zig-out/bin/labelle-assembler`.
 
 A `project.labelle` with no `.backend` (and no `.backend_package`) builds
 with **bgfx** on desktop, the same default `labelle-assembler init`
-scaffolds. Before v0.117.0 the implicit default was raylib, which labelle
-no longer supports; a project that relied on it must move to bgfx (or
-declare another backend such as `.backend = .wgpu`). The bgfx default
+scaffolds. The raylib backend (the implicit default before v0.117.0) was
+removed (labelle-assembler#941): `.backend = .raylib`, or a
+`.backend_package` pointing at labelle-raylib, fails with a "removed" error
+naming bgfx as the replacement. The bgfx default
 needs `.core_version` >= 2.1.0, and `generate` refuses an older core with a
 diagnostic that names the floor.
 

@@ -4,7 +4,6 @@ const generate = @import("generator");
 const h = @import("helpers.zig");
 
 const engine_template = h.engine_template;
-const raylib_lifecycle = h.raylib_lifecycle;
 const null_lifecycle = h.null_lifecycle;
 const empty_names = h.empty_names;
 const ScriptEntry = h.ScriptEntry;
@@ -29,8 +28,8 @@ test {
 }
 
 pub const PREVIEW_MODE = struct {
-    // Loop-style lifecycle (raylib / sdl / bgfx / wgpu desktop). Matches
-    // the placement in `backends/raylib/templates/desktop.txt` — preview
+    // Loop-style lifecycle (sdl / bgfx / wgpu desktop). Matches the
+    // placement in the loop backends' desktop templates — preview
     // setup runs AFTER `var g = AssembledGame.init(...)` so it can
     // assign directly into `g.preview` (labelle-engine#520); heartbeat
     // sits at the top of the loop.
@@ -103,7 +102,7 @@ pub const PREVIEW_MODE = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
         }, preview_loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
@@ -158,11 +157,11 @@ pub const PREVIEW_MODE = struct {
         try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
     }
 
-    // PBO async-readback codegen for the raylib desktop loop
-    // (labelle-engine#544). Mirrors `backends/raylib/templates/desktop.txt`
-    // placement: the `{{preview_readback}}` block sits between
+    // PBO async-readback codegen for a loop backend that declares it
+    // (labelle-engine#544, assembler#943). Mirrors the loop desktop
+    // templates' placement: the `{{preview_readback}}` block sits between
     // `g.renderGizmos()` / GUI draw and `window.endFrame()`, so the
-    // glReadPixels DMA hits the still-bound back buffer before raylib
+    // readback hits the still-bound back buffer before the backend
     // swaps. The test uses a stripped-down lifecycle that mirrors the
     // real shape — full template assertions live in the smoke run
     // documented in the PR body.
@@ -193,13 +192,12 @@ pub const PREVIEW_MODE = struct {
         \\
     ;
 
-    test "non-raylib loop backends do not pull in GL externs or PBO readback" {
-        // sdl is the regression lock: it shares the loop-style lifecycle
-        // branch with raylib but doesn't link OpenGL directly, so
-        // emitting `_gl_read_pixels` etc. there would either fail to
-        // link or compile against the wrong driver. The conditional on
-        // `cfg.backend == .raylib` in `main_zig.zig` is what keeps the
-        // readback block out of sdl/bgfx/wgpu — this asserts that.
+    test "loop backends without the manifest declaration do not pull in GL externs or PBO readback" {
+        // sdl is the regression lock: it takes the loop-style lifecycle
+        // branch but declares no `.preview_readback`, so emitting the
+        // readback there would fail to compile against its window module.
+        // The manifest declaration is the only thing that turns the
+        // readback block on — this asserts that.
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
@@ -214,7 +212,7 @@ pub const PREVIEW_MODE = struct {
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "_p.beginFrameStream(") == null);
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "_p.publishFrame(") == null);
 
-        // Control-plane wiring stays intact for the non-raylib backends
+        // Control-plane wiring stays intact for the non-readback backends
         // — they still speak the heartbeat / hello / bye protocol over
         // TCP, just without the SHM pixel stream.
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "_p.sendHello(") != null);
@@ -222,28 +220,25 @@ pub const PREVIEW_MODE = struct {
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "_p.sendBye(.normal)") != null);
     }
 
-    test "external backend does not pull in raylib PBO readback (cfg.backend defaults to .raylib)" {
+    test "external backend does not pull in the PBO readback without the manifest declaration" {
         // Pluggable-backends regression (#386). An external `backend_package`
-        // leaves `cfg.backend` at its `.raylib` enum DEFAULT — the tag is
-        // meaningless for a named out-of-tree backend; selection comes from the
-        // package manifest. A bare `cfg.backend == .raylib` readback gate would
-        // therefore misfire and splice raylib's PBO async-readback
+        // named only by string has no enum tag; selection comes from the
+        // package manifest. Splicing the PBO async-readback
         // (`window.preview_pbo.*`, the `_preview_pbo_*` bridges) into a game
-        // whose backend window module has no such surface — the exact compile
-        // failure the headless `nullfixture` external backend hit before the
-        // gate was tightened to `== .raylib and !cfg.isExternal()`. The
+        // whose backend window module has no such surface is the exact compile
+        // failure the headless `nullfixture` external backend once hit. The
         // control plane (hello/heartbeat/bye) must still be wired, exactly like
         // the sdl/bgfx/wgpu non-readback loop backends above.
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            // backend left at the .raylib default on purpose; the package makes it external.
+            // No `.backend` tag on purpose; the package makes it external.
             .backend_package = .{ .name = "nullfixture", .repo = "local:../nullfixture" },
             .ecs = .mock,
         }, preview_readback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
-        // No raylib PBO readback surface — this is what broke the e2e build.
+        // No PBO readback surface — this is what broke the e2e build.
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "preview_pbo") == null);
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "_preview_pbo_begin_bridge") == null);
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "_gl_read_pixels") == null);
@@ -253,11 +248,10 @@ pub const PREVIEW_MODE = struct {
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "_p.sendBye(.normal)") != null);
     }
 
-    test "non-raylib loop backends still do not pull in IOSurface lifecycle" {
-        // Regression-lock: the macOS gating is raylib-desktop-only.
-        // Pure loop-style sdl currently shares no pixel publish path
-        // with raylib's readback, so neither the SHM nor the IOSurface
-        // preview API should leak in.
+    test "loop backends without the declaration still do not pull in IOSurface lifecycle" {
+        // Regression-lock: the macOS gating rides the declared readback.
+        // Pure loop-style sdl declares none, so neither the SHM nor the
+        // IOSurface preview API should leak in.
         for ([_]generate.Backend{.sdl}) |backend| {
             const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
                 .y_axis = .up,
@@ -280,8 +274,8 @@ pub const PREVIEW_MODE = struct {
     //
     // labelle-bgfx's desktop entry declares `.preview_readback =
     // .window_preview_pbo` (labelle-bgfx#288): its `window` module exposes the
-    // same `preview_pbo` surface as labelle-raylib, so the loop path emits the
-    // same attach / per-frame / teardown blocks for it. `root.zig` resolves the
+    // `preview_pbo` surface, so the loop path emits the attach / per-frame /
+    // teardown blocks for it. `root.zig` resolves the
     // field into `preview_readback_override`; these tests set it directly, the
     // way the lifecycle tests set `lifecycle_override`.
     fn generateBgfxDesktop(readback: generate.manifest_v2.BackendManifestV2.PlatformEntry.PreviewReadback) ![]const u8 {
@@ -344,19 +338,24 @@ pub const PREVIEW_MODE = struct {
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "{{") == null);
     }
 
-    test "raylib desktop readback is unchanged by the bgfx declaration (#943)" {
-        // raylib keeps its name match until #941 removes it; the override
-        // defaulting to `.none` must not turn it off.
+    test "no backend NAME turns the readback on; only the manifest declaration does (#941)" {
+        // The readback used to be matched on the backend name "raylib". With
+        // raylib removed, a package that merely carries that name (and no
+        // `.preview_readback` declaration) stays control-plane only.
+        generate.main_template.loop_style_override = .loop;
+        defer h.clearLifecycleOverrides();
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .platform = .desktop,
+            .backend_package = .{ .name = "raylib", .repo = "local:../acme-renderer" },
             .ecs = .mock,
         }, preview_readback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "window.preview_pbo.attach(") != null);
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "window.preview_pbo.frame();") != null);
+        try std.testing.expect(std.mem.indexOf(u8, main_zig, "preview_pbo") == null);
+        try std.testing.expect(std.mem.indexOf(u8, main_zig, "_p.sendHello(") != null);
+        try std.testing.expect(std.mem.indexOf(u8, main_zig, "{{") == null);
     }
 
     // ── window.hideWindow on preview connect (labelle-assembler#137) ──
@@ -375,8 +374,8 @@ pub const PREVIEW_MODE = struct {
     //   2. Run AFTER `sendHello` so the editor sees the hello before
     //      we vanish from the desktop (purely cosmetic ordering, but
     //      keeps the wire trace readable).
-    //   3. Stay on the callback preview path — the raylib desktop loop doesn't open a
-    //      separate window-in-window surface; its `LABELLE_PREVIEW`
+    //   3. Stay on the callback preview path — a desktop loop backend doesn't
+    //      open a separate window-in-window surface; its `LABELLE_PREVIEW`
     //      block must not reference `window.hideWindow`.
     test "callback preview emits window.hideWindow inside preview-connect arm (#137)" {
         setCallbackPreviewLifecycle();
@@ -392,9 +391,9 @@ pub const PREVIEW_MODE = struct {
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "window.hideWindow()") != null);
 
         // The call site MUST be `@hasDecl`-guarded so this same
-        // `PREVIEW_INIT_CALLBACK` template (shared with the raylib-
-        // WASM callback path) doesn't break the raylib build —
-        // raylib's `window` module has no `hideWindow` decl. Verify
+        // `PREVIEW_INIT_CALLBACK` template (shared with the WASM
+        // callback path) doesn't break a backend whose `window` module
+        // has no `hideWindow` decl. Verify
         // the guard sits in front of the call and references the
         // backend-side `hideWindow` symbol.
         try std.testing.expect(std.mem.indexOf(
@@ -430,16 +429,15 @@ pub const PREVIEW_MODE = struct {
         try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
     }
 
-    test "raylib loop backend does NOT reference window.hideWindow (#137)" {
-        // The hide-window call lives on the callback preview path — raylib desktop has
-        // no separate window-in-window surface, and `window.hideWindow`
-        // doesn't exist on the raylib backend's window module. Any
-        // leak of the symbol into the raylib template would be a
-        // hard link error.
+    test "loop backend does NOT reference window.hideWindow (#137)" {
+        // The hide-window call lives on the callback preview path — a desktop
+        // loop backend has no separate window-in-window surface, and
+        // `window.hideWindow` need not exist on its window module. Any leak
+        // of the symbol into the loop template would be a hard link error.
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .sdl,
             .ecs = .mock,
         }, preview_readback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
@@ -447,7 +445,7 @@ pub const PREVIEW_MODE = struct {
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "window.hideWindow") == null);
 
         // Sanity: the LABELLE_PREVIEW control-plane wiring IS present
-        // on the raylib path — only the hide call is callback-only.
+        // on the loop path — only the hide call is callback-only.
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "_preview_getenv(\"LABELLE_PREVIEW\")") != null);
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "_p.sendHello(") != null);
     }

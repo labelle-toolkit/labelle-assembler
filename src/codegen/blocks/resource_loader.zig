@@ -120,8 +120,7 @@ pub fn emitResourceLoad(w: anytype, res: ResourceDef, style: LoadStyle) !void {
         .image => {
             // Loose image (#675). `file_type` carries the LEADING DOT —
             // the same spelling the atlas arm passes ("`.png`"), which is
-            // what raylib's `LoadImageFromMemory` expects and what every
-            // other backend's `decodeImage` is written against. Derived
+            // what every backend's `decodeImage` is written against. Derived
             // from the declared path rather than hard-coded so a `.astc` /
             // `.rgba` sibling pointed at directly still reports its real
             // type.

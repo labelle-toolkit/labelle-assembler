@@ -13,9 +13,9 @@
 //!   - `preview/wasm_workaround.zig` — Zig 0.16 wasm32-emscripten panic /
 //!                                     debug-io workarounds
 //!   - `preview/helpers.zig`         — module-scope clock/getenv helper +
-//!                                     raylib desktop PBO readback bridges
-//!   - `preview/loop.zig`            — loop-backend snippets (raylib/sdl/
-//!                                     bgfx/wgpu): setup, readback, heartbeat,
+//!                                     loop-path PBO readback bridges
+//!   - `preview/loop.zig`            — loop-backend snippets (sdl/bgfx/
+//!                                     wgpu): setup, readback, heartbeat,
 //!                                     input dispatch
 //!   - `preview/callback.zig`        — callback-backend snippets (wasm,
 //!                                     declared callback): init/heartbeat

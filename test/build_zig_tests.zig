@@ -300,8 +300,7 @@ pub const MANIFEST_V2_WGPU_GOLDEN = struct {
 // `backends/wgpu_v2syslibs` is the wgpu desktop manifest plus `.system_libs.desktop`
 // for Linux/Windows. The generic desktop path must emit ONE per-OS switch that
 // holds the macOS `linkFramework` calls and the Linux/Windows `linkSystemLibrary`
-// calls, on the exe and on `test_root`. This replaces the raylib-desktop golden's
-// coverage of that path (raylib goes in #941). The golden differs from
+// calls, on the exe and on `test_root` (#940). The golden differs from
 // `wgpu_v2.build.zig` only by the `.linux`/`.windows` arms.
 pub const MANIFEST_V2_DESKTOP_SYSLIBS_GOLDEN = struct {
     const golden = @embedFile("goldens/wgpu_v2_desktop_syslibs.build.zig");
@@ -358,7 +357,7 @@ pub const MANIFEST_V2_DESKTOP_SYSLIBS_GOLDEN = struct {
 // ── open config: a THIRD-PARTY backend, name+package only (epic #453 PR 11) ──
 // The capstone of the pluggable-backends epic. `backends/acme_foo` is a
 // HYPOTHETICAL third-party backend selected purely by NAME + package with NO
-// matching `Backend` enum tag (its `cfg.backend` sits at the `.raylib` default)
+// matching `Backend` enum tag (its `cfg.backend` is unset)
 // and a NON-`labelle.` canonical id (`acme.foo`). It must resolve + generate a
 // valid build.zig entirely through `backend_registry` + its v2 manifest, never
 // through the enum `switch (cfg.backend)`. PLUS: capability validation runs on
@@ -371,17 +370,17 @@ pub const MANIFEST_V2_THIRD_PARTY_OPEN_CONFIG = struct {
     }
 
     test "open config: a name-only third-party backend (no enum tag) generates a valid build.zig via its v2 manifest" {
-        // `cfg.backend` is left at its `.raylib` default — the ONLY selector is
+        // `cfg.backend` is left unset — the ONLY selector is
         // `backend_package`. If routing leaked to the enum path this would emit
-        // raylib-shaped wiring; instead it must emit the acme_foo dep from the
+        // the default backend's wiring; instead it must emit the acme_foo dep from the
         // manifest and the generic loop-form core-diamond walk.
         const cfg = generate.ProjectConfig{ .name = "acme-game", .ecs = .mock };
         const out = try genAcmeFoo(cfg);
         defer std.testing.allocator.free(out);
 
-        // Generated from the v2 manifest data — NOT the enum's raylib default.
+        // Generated from the v2 manifest data — NOT the enum's default backend.
         try std.testing.expect(std.mem.indexOf(u8, out, "b.dependency(\"acme_foo\"") != null);
-        try std.testing.expect(std.mem.indexOf(u8, out, "b.dependency(\"labelle_raylib\"") == null);
+        try std.testing.expect(std.mem.indexOf(u8, out, "b.dependency(\"labelle_bgfx\"") == null);
         // Provider modules under their default `backend_<name>` aliases.
         try std.testing.expect(std.mem.indexOf(u8, out, "const backend_gfx = backend_dep.module(\"gfx\");") != null);
         // The generic (loop-form) core-diamond walk replaced the unrolled overrides.
@@ -468,9 +467,9 @@ pub const MANIFEST_V2_GENERATE_CUTOVER = struct {
         const out = try h.generateAndReadBuildZig(std.testing.allocator, cfg, h.acme_foo_fixture_package);
         defer std.testing.allocator.free(out);
 
-        // v2 output, generated from the manifest data — NOT the enum raylib default.
+        // v2 output, generated from the manifest data — NOT the enum default backend.
         try std.testing.expect(std.mem.indexOf(u8, out, "b.dependency(\"acme_foo\"") != null);
-        try std.testing.expect(std.mem.indexOf(u8, out, "b.dependency(\"labelle_raylib\"") == null);
+        try std.testing.expect(std.mem.indexOf(u8, out, "b.dependency(\"labelle_bgfx\"") == null);
         // The v2 generic (loop-form) core-diamond walk — the unambiguous v2 marker.
         try std.testing.expect(std.mem.indexOf(u8, out, "fn unifyCoreDiamond(") != null);
         try std.testing.expect(std.mem.indexOf(u8, out, "unifyCoreDiamond(b.allocator, gfx_mod, core_mod, gfx_mod,") != null);
@@ -840,8 +839,8 @@ pub const BUILD_ZIG = struct {
 
     test "external backend named ONLY by string (no matching tag) still needs a manifest (#386)" {
         // A genuine third-party backend whose package name has no matching enum
-        // tag (`cfg.backend` sits at its `.raylib` default) cannot use the enum
-        // switch — that would emit raylib codegen. With no manifest splice
+        // tag (`cfg.backend` unset) cannot use the enum switch — that would
+        // emit the wrong backend's codegen. With no manifest splice
         // (project_dir null here), it must hard-error rather than mis-emit.
         try std.testing.expectError(error.ExternalBackendNeedsManifest, generate.generateBuildZig(std.testing.allocator, .{
             .name = "test-game",
@@ -853,7 +852,7 @@ pub const BUILD_ZIG = struct {
     test "non-tag-matched external on wasm still needs a manifest (#386)" {
         // A genuine third-party backend whose package name has no matching enum
         // tag cannot use the enum path on wasm — the `switch (cfg.backend)` would
-        // emit raylib-default codegen. With no manifest splice it must hard-error.
+        // emit another backend's codegen. With no manifest splice it must hard-error.
         try std.testing.expectError(error.ExternalBackendNeedsManifest, generate.generateBuildZig(std.testing.allocator, .{
             .name = "test-game",
             .platform = .wasm,
@@ -922,7 +921,7 @@ pub const BUILD_ZIG = struct {
     // package for a unit test to resolve. The self-contained → no-override
     // behavior is covered by the external-backend tests + the examples-integration
     // external-null/null steps; the IN-TREE core-import override paths
-    // (raylib/sdl) are covered by the dedicated tests below.
+    // (sdl) are covered by the dedicated tests below.
 
     test "resolved_gui wires gui_backend" {
         const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
@@ -1293,27 +1292,16 @@ pub const PLUGINS = struct {
     }
 };
 
-// ── manifest-v2 sdl + raylib GOLDEN cells (epic #453 item 3, PR 9, design §7) ──
-// sdl and raylib are converted to v2 here. Both reuse the GENERIC declarative
-// desktop path (loop-form `unifyCoreDiamond` walk) landed in PR 8; raylib adds a
-// WASM cell (the emcc residual in a std-only hook, mirroring the bgfx/raylib wasm cells).
+// ── manifest-v2 sdl GOLDEN cell (epic #453 item 3, PR 9, design §7) ──
+// sdl reuses the GENERIC declarative desktop path (loop-form `unifyCoreDiamond`
+// walk) landed in PR 8.
 //
 //   - sdl_v2 (desktop): HOOKLESS, fully declarative, NO artifact / NO system_lib —
 //     SDL2 is linked inside the backend package's own window module, so the v1
 //     `link.txt` is EMPTY (design §2 classifies `.link_sdl` as "empty → nothing").
-//   - raylib_v2 desktop: HOOKLESS, links the `raylib` artifact + the per-OS OpenGL
-//     framework/syslib switch (macOS `OpenGL` framework, Linux `GL`, Windows
-//     `opengl32`), mirrored onto `test_root` (PR-8 test_root fix, review #469).
-//   - raylib_v2 wasm: imports the backend hook + calls `post_wire` for the emcc
-//     link residual; the manifest's `.root_build_deps = emsdk` puts emsdk in the
-//     generated build.zig.zon so the hook's `b.dependency("emsdk", .{})` resolves.
 //
-// The core-diamond covers raylib's transitive `sdl_gamepad` sub-package generically
-// (design §5): the `unifyCoreDiamond` walk rooted at `backend_input` overrides its
-// direct `labelle-core` (hyphen) onto `core_mod`, then recurses into the
-// `sdl_gamepad` sub-import and overrides its `labelle_core` (underscore) too — the
-// two hand-written overrides in raylib's `backend_dep.txt`, without a per-backend
-// site. sdl's single underscore override is handled the same way.
+// The core-diamond handles sdl's single underscore `labelle_core` override
+// generically (design §5), without a per-backend site.
 pub const MANIFEST_V2_SDL_GOLDEN = struct {
     const golden = @embedFile("goldens/sdl_v2.build.zig");
 
@@ -1359,223 +1347,6 @@ pub const MANIFEST_V2_SDL_GOLDEN = struct {
         try std.testing.expect(std.mem.indexOf(u8, out, "linkLibrary") == null);
         try std.testing.expect(std.mem.indexOf(u8, out, "linkSystemLibrary") == null);
         try std.testing.expect(std.mem.indexOf(u8, out, "linkFramework") == null);
-    }
-};
-
-pub const MANIFEST_V2_RAYLIB_DESKTOP_GOLDEN = struct {
-    const golden = @embedFile("goldens/raylib_v2_desktop.build.zig");
-
-    fn genRaylibV2Desktop() ![]const u8 {
-        return h.genRaylibV2BuildZig(std.testing.allocator, .{
-            .name = "anchor-game",
-            .backend = .raylib,
-            .ecs = .mock,
-        }, .{});
-    }
-
-    test "golden: v2 raylib-desktop build.zig matches the committed golden" {
-        const out = try genRaylibV2Desktop();
-        defer std.testing.allocator.free(out);
-        try std.testing.expectEqualStrings(golden, out);
-    }
-
-    test "golden: v2 raylib-desktop build.zig is syntactically valid Zig" {
-        const out = try genRaylibV2Desktop();
-        defer std.testing.allocator.free(out);
-        const dup = try std.testing.allocator.dupeSentinel(u8, out, 0);
-        defer std.testing.allocator.free(dup);
-        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .{});
-        defer ast.deinit(std.testing.allocator);
-        try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
-    }
-
-    test "v2 raylib-desktop is HOOKLESS, links raylib + per-OS OpenGL on exe AND test_root" {
-        const out = try genRaylibV2Desktop();
-        defer std.testing.allocator.free(out);
-        // Hookless desktop: NO hook import / phases.
-        try std.testing.expect(std.mem.indexOf(u8, out, "backend_build_hook") == null);
-        try std.testing.expect(std.mem.indexOf(u8, out, "resolve_target") == null);
-        try std.testing.expect(std.mem.indexOf(u8, out, "post_wire") == null);
-        // Declarative backend dep forwards the gamepad flags (default cfg: auto → true).
-        try std.testing.expect(std.mem.indexOf(u8, out, "b.dependency(\"labelle_raylib\", .{ .target = target, .optimize = optimize, .gamepad_enabled = true, .gamepad_hidapi = false });") != null);
-        try std.testing.expect(std.mem.indexOf(u8, out, "const raylib = backend_dep.artifact(\"raylib\");") != null);
-        // Generic core-diamond walk (covers the transitive sdl_gamepad at build time).
-        try std.testing.expect(std.mem.indexOf(u8, out, "fn unifyCoreDiamond(") != null);
-        try std.testing.expect(std.mem.indexOf(u8, out, "unifyCoreDiamond(b.allocator, backend_input, core_mod, gfx_mod,") != null);
-        // exe: link raylib + the per-OS OpenGL switch.
-        try std.testing.expect(std.mem.indexOf(u8, out, "exe.root_module.linkLibrary(raylib);") != null);
-        try std.testing.expect(std.mem.indexOf(u8, out, "exe.root_module.linkFramework(\"OpenGL\", .{});") != null);
-        try std.testing.expect(std.mem.indexOf(u8, out, "exe.root_module.linkSystemLibrary(\"GL\", .{});") != null);
-        try std.testing.expect(std.mem.indexOf(u8, out, "exe.root_module.linkSystemLibrary(\"opengl32\", .{});") != null);
-        // test_root: the SAME native linkage (PR-8 test_root fix, review #469).
-        try std.testing.expect(std.mem.indexOf(u8, out, "test_root.root_module.linkLibrary(raylib);") != null);
-        try std.testing.expect(std.mem.indexOf(u8, out, "test_root.root_module.linkFramework(\"OpenGL\", .{});") != null);
-        try std.testing.expect(std.mem.indexOf(u8, out, "test_root.root_module.linkSystemLibrary(\"GL\", .{});") != null);
-        try std.testing.expect(std.mem.indexOf(u8, out, "test_root.root_module.linkSystemLibrary(\"opengl32\", .{});") != null);
-    }
-};
-
-pub const MANIFEST_V2_RAYLIB_WASM_GOLDEN = struct {
-    const golden = @embedFile("goldens/raylib_v2_wasm.build.zig");
-
-    const wasm_cfg: generate.ProjectConfig = .{
-        .name = "anchor-game",
-        .backend = .raylib,
-        .platform = .wasm,
-        .ecs = .mock,
-    };
-
-    // The build.zig helper pins the v2 fixture internally (backend_package +
-    // project_dir + manifest name). The ZON tests call `generateBuildZigZon`
-    // directly, so they must pin `backend_package` to the raylib_v2 fixture
-    // themselves — a bare cfg would resolve through the enum/provider `.raylib`
-    // path (backends/raylib_v2/backend.manifest.v2.zon is never consulted),
-    // making the emsdk root-build-dep coverage a false positive (PR #470
-    // coderabbit finding). With the fixture pinned the emsdk emission is
-    // genuinely the v2 manifest's `.platforms.wasm.root_build_deps` behavior.
-    const wasm_v2_cfg: generate.ProjectConfig = blk: {
-        var c = wasm_cfg;
-        c.backend_package = h.raylib_v2_fixture_package;
-        break :blk c;
-    };
-
-    fn genRaylibV2Wasm() ![]const u8 {
-        return h.genRaylibV2BuildZig(std.testing.allocator, wasm_cfg, .{});
-    }
-
-    test "golden: v2 raylib-wasm build.zig matches the committed golden" {
-        const out = try genRaylibV2Wasm();
-        defer std.testing.allocator.free(out);
-        try std.testing.expectEqualStrings(golden, out);
-    }
-
-    test "golden: v2 raylib-wasm build.zig is syntactically valid Zig" {
-        const out = try genRaylibV2Wasm();
-        defer std.testing.allocator.free(out);
-        const dup = try std.testing.allocator.dupeSentinel(u8, out, 0);
-        defer std.testing.allocator.free(dup);
-        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .{});
-        defer ast.deinit(std.testing.allocator);
-        try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
-    }
-
-    test "v2 raylib-wasm imports the hook; post_wire does the emcc step (§2 (c))" {
-        const out = try genRaylibV2Wasm();
-        defer std.testing.allocator.free(out);
-        // The hook is imported and post_wire is called for wasm — the emcc link
-        // residual lives IN the hook (std-only reconstruction), not inline.
-        try std.testing.expect(std.mem.indexOf(u8, out, "@import(\"backend_build_hook.zig\")") != null);
-        try std.testing.expect(std.mem.indexOf(u8, out, "backend_build_hook.post_wire(b, .{") != null);
-        try std.testing.expect(std.mem.indexOf(u8, out, ".platform = .wasm,") != null);
-        // NO inline emcc / provider import — the enum `@import("labelle_raylib")` +
-        // `emsdk.emccStep(...)`/`emcc_step` are GONE (the enum-vs-v2 boundary).
-        try std.testing.expect(std.mem.indexOf(u8, out, "emccStep") == null);
-        try std.testing.expect(std.mem.indexOf(u8, out, "emcc_step") == null);
-        try std.testing.expect(std.mem.indexOf(u8, out, "@import(\"labelle_raylib\")") == null);
-        // wasm has NO resolve_target CALL (static triple) — resolves inline.
-        try std.testing.expect(std.mem.indexOf(u8, out, "backend_build_hook.resolve_target(") == null);
-        try std.testing.expect(std.mem.indexOf(u8, out, ".cpu_arch = .wasm32,") != null);
-        try std.testing.expect(std.mem.indexOf(u8, out, "b.resolveTargetQuery(.{") != null);
-        // Declarative graph: the raylib archive is linked into the wasm lib.
-        try std.testing.expect(std.mem.indexOf(u8, out, "wasm.root_module.linkLibrary(raylib);") != null);
-        try std.testing.expect(std.mem.indexOf(u8, out, "fn unifyCoreDiamond(") != null);
-    }
-
-    test "v2 raylib-wasm build.zig.zon carries the emsdk root build dep (§3 RootBuildDep)" {
-        const zon = try generate.generateBuildZigZon(
-            std.testing.allocator,
-            wasm_v2_cfg,
-            null,
-            null,
-            ".",
-            .{ .backend_manifest_name = "backend.manifest.v2.zon" },
-        );
-        defer std.testing.allocator.free(zon);
-        try std.testing.expect(std.mem.indexOf(u8, zon, ".emsdk = .{") != null);
-        try std.testing.expect(std.mem.indexOf(u8, zon, "git+https://github.com/emscripten-core/emsdk#4.0.23") != null);
-    }
-
-    test "v2 raylib-wasm zon emsdk is byte-identical to the enum-path zon" {
-        // `.builtin` reuses the enum path's pinned `dep_emsdk` section (design §3).
-        // Both sides pin the raylib_v2 fixture so the ONLY axis under test is the
-        // manifest-v2 opt-in (v2 side sets `.backend_manifest_name`, enum side
-        // does not): the v2 manifest's `.root_build_deps` emsdk emission must be
-        // byte-identical to the enum-fallback `dep_emsdk` section (PR #470
-        // coderabbit finding — a bare cfg made the v2 side fall to the enum path
-        // too, comparing enum-vs-enum).
-        //
-        // #472 P1: the emsdk section is this test's subject. The BACKEND dep key,
-        // however, now legitimately differs between the two zons: the raylib_v2
-        // FIXTURE's package name ("raylib_v2") differs from its manifest
-        // `dep_name` ("labelle_raylib"), and the v2 build.zig resolves the backend
-        // via `b.dependency("labelle_raylib", ..)`. The v2 zon therefore CORRECTLY
-        // keys the backend dep `labelle_raylib` (matching build.zig), while the
-        // enum-path zon still derives it from the package name. The emsdk block is
-        // emitted after all path-deps and is unaffected — compare from there.
-        const v2_zon = try generate.generateBuildZigZon(
-            std.testing.allocator,
-            wasm_v2_cfg,
-            null,
-            null,
-            ".",
-            .{ .backend_manifest_name = "backend.manifest.v2.zon" },
-        );
-        defer std.testing.allocator.free(v2_zon);
-        const enum_zon = try generate.generateBuildZigZon(
-            std.testing.allocator,
-            wasm_v2_cfg,
-            null,
-            null,
-            ".",
-            .{},
-        );
-        defer std.testing.allocator.free(enum_zon);
-
-        const v2_emsdk = v2_zon[std.mem.indexOf(u8, v2_zon, ".emsdk = .{").?..];
-        const enum_emsdk = enum_zon[std.mem.indexOf(u8, enum_zon, ".emsdk = .{").?..];
-        try std.testing.expectEqualStrings(enum_emsdk, v2_emsdk);
-
-        // Lock in the P1 fix: the v2 zon keys the backend dep by `dep_name`
-        // (`labelle_raylib`, matching `b.dependency("labelle_raylib")` in the v2
-        // build.zig), NOT the package-name derivation (`labelle_raylib_v2`).
-        try std.testing.expect(std.mem.indexOf(u8, v2_zon, ".labelle_raylib = .{") != null);
-        try std.testing.expect(std.mem.indexOf(u8, v2_zon, "labelle_raylib_v2") == null);
-    }
-};
-
-// ── PR 9: the raylib v2 backend build hook is staged as a sibling ──
-// The generated v2 raylib-wasm build.zig `@import`s `backend_build_hook.zig`; the
-// generator must copy the raylib_v2 manifest's `build_hook` to that sibling name.
-pub const PR9_STAGE_RAYLIB_HOOK = struct {
-    test "stages raylib_v2 build_hook next to build.zig as backend_build_hook.zig" {
-        const io = std.testing.io;
-        var tmp = std.testing.tmpDir(.{});
-        defer tmp.cleanup();
-        const target_dir = try tmp.dir.realPathFileAlloc(io, ".", std.testing.allocator);
-        defer std.testing.allocator.free(target_dir);
-
-        var cfg: generate.ProjectConfig = .{
-            .name = "anchor-game",
-            .backend = .raylib,
-            .platform = .wasm,
-            .ecs = .mock,
-        };
-        cfg.backend_package = h.raylib_v2_fixture_package;
-
-        const staged = try generate.stageBackendBuildHook(
-            std.testing.allocator,
-            cfg,
-            ".",
-            "backend.manifest.v2.zon",
-            target_dir,
-        );
-        try std.testing.expect(staged);
-
-        const got = try tmp.dir.readFileAlloc(io, generate.backend_build_hook_name, std.testing.allocator, .limited(256 * 1024));
-        defer std.testing.allocator.free(got);
-        const want = try std.Io.Dir.cwd().readFileAlloc(io, "backends/raylib_v2/backend.hook.zig", std.testing.allocator, .limited(256 * 1024));
-        defer std.testing.allocator.free(want);
-        try std.testing.expectEqualStrings(want, got);
     }
 };
 
@@ -1846,8 +1617,7 @@ pub const MANIFEST_V2_BGFX_WASM_GOLDEN = struct {
 
     // The bgfx fixture pinned, as `generateBuildZigZon` is called directly: a
     // bare cfg would resolve through the enum/provider path and never read
-    // `backends/bgfx_v2/backend.manifest.v2.zon`. These carry over the
-    // raylib-wasm zon checks (raylib goes in #941).
+    // `backends/bgfx_v2/backend.manifest.v2.zon`.
     const wasm_v2_cfg: generate.ProjectConfig = .{
         .name = "bgfxgame",
         .backend = .bgfx,
@@ -1895,7 +1665,7 @@ pub const MANIFEST_V2_BGFX_WASM_GOLDEN = struct {
 // The assembler names no backend for web: a backend gets a wasm build.zig when
 // its manifest declares `.wasm`, a `.platforms.wasm` entry and a `build_hook`.
 // `backends/wgpu_v2web` is the wgpu manifest plus that contract, so this cell
-// proves wgpu generates for web through the same generic path as bgfx/raylib.
+// proves wgpu generates for web through the same generic path as bgfx.
 // What is specific to it: NO wasm artifacts (no glfw, no native wgpu archive),
 // so the declarative link section links nothing and emcc links the game lib
 // alone in the hook, and the desktop-only macOS frameworks stay off the web.

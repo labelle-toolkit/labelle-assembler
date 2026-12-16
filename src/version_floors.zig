@@ -480,10 +480,10 @@ test "the 2.x core line floors an OLD engine/gfx pinned under it — #742" {
 ///
 /// Deliberately does NOT consult `cfg.backend` (#746 review, P1). When a
 /// project selects a backend purely through `.backend_package`, the
-/// `.backend` enum is IGNORED and sits at its meaningless `.raylib` default
+/// `.backend` enum is IGNORED: any tag beside the package means nothing
 /// (see `ProjectConfig.isEnumTagBacked`). Asking "is this package the
 /// official provider for `cfg.backend`?" therefore compared an explicit
-/// bgfx package against the raylib remote, answered "not official", and
+/// bgfx package against another backend's remote, answered "not official", and
 /// silently dropped the bgfx/core floor for exactly the configs that most
 /// need it: `.backend_package = .{ .repo = "github.com/labelle-toolkit/
 /// labelle-bgfx", .version = "0.21.0" }` with `core_version = "1.32.0"`
@@ -532,11 +532,11 @@ pub fn configBackendCoreFloorViolation(cfg: config.ProjectConfig) error{Unparsab
 
 test "an explicit bgfx `.backend_package` is floored even though `.backend` is the ignored default — #746 review" {
     // The config `ProjectConfig` documents as ignoring `.backend`: the
-    // provider is named ONLY by `.backend_package`, so `.backend` sits at
-    // its `.raylib` default and means nothing.
+    // provider is named ONLY by `.backend_package`, so a `.backend` tag
+    // beside it means nothing.
     const cfg: config.ProjectConfig = .{
         .name = "p",
-        .backend = .raylib, // ignored — the package selects the backend
+        .backend = .sdl, // ignored — the package selects the backend
         .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.21.0" },
         .core_version = "1.32.0",
         .engine_version = config.ENGINE_VERSION,
@@ -544,7 +544,7 @@ test "an explicit bgfx `.backend_package` is floored even though `.backend` is t
     };
 
     // Assert the MECHANISM, not just the value: the package must identify
-    // BGFX, not the `.raylib` tag beside it.
+    // BGFX, not the `.sdl` tag beside it.
     try std.testing.expectEqual(config.Backend.bgfx, officialBackendOf(cfg.backend_package.?).?);
 
     // 0.21.0 hard-floors core >= 2.0.0, so this pairing must be refused.
@@ -554,11 +554,11 @@ test "an explicit bgfx `.backend_package` is floored even though `.backend` is t
     try std.testing.expectEqualStrings("0.21.0", v.backend_version);
 
     // The old code path: `isOfficialProvider(cfg.backend, bp)` compared the
-    // bgfx package against the RAYLIB remote and returned false, so the
-    // floor was skipped entirely. Pin that the two remotes really do differ,
-    // so this test cannot pass for the wrong reason.
-    const raylib_official = config.ProjectConfig.builtinProvider(.raylib).?;
-    try std.testing.expect(!config.sameRemote(cfg.backend_package.?.repo, raylib_official.repo));
+    // bgfx package against the tag's (here SDL's) remote and returned false,
+    // so the floor was skipped entirely. Pin that the two remotes really do
+    // differ, so this test cannot pass for the wrong reason.
+    const sdl_official = config.ProjectConfig.builtinProvider(.sdl).?;
+    try std.testing.expect(!config.sameRemote(cfg.backend_package.?.repo, sdl_official.repo));
 
     // A genuine third-party provider is still left alone, whatever its pin.
     const third_party: config.ProjectConfig = .{
@@ -700,13 +700,13 @@ test "the resolved-config gate judges an explicit .backend_package init can neve
     var local = base;
     local.backend_package = .{ .name = "bgfx", .repo = "local:../labelle-bgfx", .version = "0.1.0" };
     try std.testing.expect((try configBackendCoreFloorViolation(local)) == null);
-    var raylib = base;
-    raylib.backend = .raylib;
-    raylib.core_version = "1.26.0";
-    raylib.engine_version = "2.6.0";
-    raylib.gfx_version = "1.28.1";
-    try std.testing.expect((try configBackendCoreFloorViolation(raylib)) == null);
-    try std.testing.expect(!(try verdict(raylib)).refused());
+    var sdl = base;
+    sdl.backend = .sdl;
+    sdl.core_version = "1.26.0";
+    sdl.engine_version = "2.6.0";
+    sdl.gfx_version = "1.28.1";
+    try std.testing.expect((try configBackendCoreFloorViolation(sdl)) == null);
+    try std.testing.expect(!(try verdict(sdl)).refused());
     var local_core = base;
     local_core.core_version = "local:../labelle-core";
     try std.testing.expect((try configBackendCoreFloorViolation(local_core)) == null);
@@ -723,7 +723,7 @@ test "the resolved-config gate judges an explicit .backend_package init can neve
 
 test "the resolved-config gate refuses an incoherent TRIO on a floorless backend — #739" {
     // The trio half is backend-independent: a `.backend = .null` project
-    // (or raylib, or a `local:` backend) still cannot mix the 2.0.0 line
+    // (or sdl, or a `local:` backend) still cannot mix the 2.0.0 line
     // with the 1.x line.
     const cfg: config.ProjectConfig = .{
         .name = "g",
@@ -932,7 +932,7 @@ test "init refuses --backend=bgfx --core-version=1.26.0 with a named diagnostic,
 
     // Not this validator's business: other backends, a non-release core pin,
     // a backend name the enum does not know (init's own parser rejects it).
-    try std.testing.expect((try backendCoreFloorViolation("raylib", "1.26.0")) == null);
+    try std.testing.expect((try backendCoreFloorViolation("sdl", "1.26.0")) == null);
     try std.testing.expect((try backendCoreFloorViolation("null", "1.0.0")) == null);
     try std.testing.expect((try backendCoreFloorViolation("bgfx", "local:../labelle-core")) == null);
     try std.testing.expect((try backendCoreFloorViolation("klingon", "1.0.0")) == null);
@@ -977,11 +977,11 @@ test "a project.labelle with NO .backend resolves to bgfx and the builtin bgfx 0
 
     // Mechanism: the key really is ABSENT (null), and it is
     // `effectiveBackend`'s no-package branch that picks bgfx — not an
-    // explicit tag and not the `.backend_package` sentinel branch.
+    // explicit tag and not the `.backend_package` (no tag) branch.
     try std.testing.expect(cfg.backend == null);
     try std.testing.expect(cfg.backend_package == null);
-    try std.testing.expectEqual(config.ProjectConfig.default_backend, cfg.effectiveBackend());
-    try std.testing.expectEqual(config.Backend.bgfx, cfg.effectiveBackend());
+    try std.testing.expectEqual(config.ProjectConfig.default_backend, cfg.effectiveBackend().?);
+    try std.testing.expectEqual(config.Backend.bgfx, cfg.effectiveBackend().?);
 
     // ...and it resolves to the builtin official bgfx provider at 0.52.0.
     const bp = cfg.effectiveBackendPackage() orelse return error.TestUnexpectedResult;
@@ -997,23 +997,22 @@ test "a project.labelle with NO .backend resolves to bgfx and the builtin bgfx 0
     try std.testing.expect(!(try verdict(cfg)).refused());
     try std.testing.expect(!(try verdict(cfg)).warned());
 
-    // Controls: an explicit `.backend = .raylib` still selects raylib, and
-    // an explicit `.backend_package` with no `.backend` keeps the legacy
-    // (ignored) `.raylib` sentinel — the default flip does not touch
-    // package-selected backends.
-    const ray: config.ProjectConfig = .{ .name = "g", .backend = .raylib };
-    try std.testing.expectEqual(config.Backend.raylib, ray.effectiveBackend());
-    try std.testing.expectEqualStrings("raylib", ray.backendName());
+    // Controls: an explicit `.backend = .sdl` still selects sdl, and an
+    // explicit `.backend_package` with no `.backend` has no tag at all
+    // (#941) — the default flip does not touch package-selected backends.
+    const sdl: config.ProjectConfig = .{ .name = "g", .backend = .sdl };
+    try std.testing.expectEqual(config.Backend.sdl, sdl.effectiveBackend().?);
+    try std.testing.expectEqualStrings("sdl", sdl.backendName());
     const pkg: config.ProjectConfig = .{ .name = "g", .backend_package = .{ .name = "acme_foo", .repo = "github.com/acme/foo", .version = "0.1.0" } };
-    try std.testing.expectEqual(config.Backend.raylib, pkg.effectiveBackend());
+    try std.testing.expectEqual(@as(?config.Backend, null), pkg.effectiveBackend());
     try std.testing.expectEqualStrings("acme_foo", pkg.backendName());
     try std.testing.expect(!pkg.isEnumTagBacked());
     try std.testing.expectEqual(config.GamepadSource.auto, pkg.effectiveGamepad());
 }
 
 test "a project with NO .backend and a core below bgfx's floor is refused with a named diagnostic" {
-    // BREAKING for projects that relied on the implicit raylib default: the
-    // same file now resolves to the builtin bgfx (0.52.0 today), whose
+    // BREAKING for projects that relied on the implicit pre-v0.117.0 default:
+    // the same file now resolves to the builtin bgfx (0.52.0 today), whose
     // bgfx >= 0.26.0 hard floor is core 2.1.0.
     // `generate`/`check` run `enforce`, which must refuse BEFORE the build
     // with a message naming bgfx, the floor, and the fix — not let the
@@ -1041,11 +1040,10 @@ test "a project with NO .backend and a core below bgfx's floor is refused with a
     // (`enforce` is `verdict` + the log line; calling it here would log an
     // error, which the test runner counts as a failure.)
 
-    // The same pins with `.backend = .raylib` added — the migration the
-    // release notes tell such projects to make — pass.
-    var ray = cfg;
-    ray.backend = .raylib;
-    try std.testing.expect(!(try verdict(ray)).refused());
+    // The same pins with a floorless `.backend = .sdl` added pass.
+    var floorless = cfg;
+    floorless.backend = .sdl;
+    try std.testing.expect(!(try verdict(floorless)).refused());
 }
 
 test "shared cursor engine requires core 2.2.0" {

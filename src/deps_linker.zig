@@ -21,7 +21,7 @@ pub const DepEntry = struct {
 };
 
 /// Whether the shared SDL desktop-gamepad sub-package (`backends/sdl_gamepad`)
-/// is staged for `cfg`. Built-in-specific: raylib/bgfx whose EFFECTIVE
+/// is staged for `cfg`. Built-in-specific: bgfx whose EFFECTIVE
 /// gamepad source resolves to `.auto` (via `cfg.effectiveGamepad()` — so bgfx
 /// with an absent `.gamepad` resolves to `.none` and stages nothing, per
 /// assembler#533). An EXTERNAL backend is self-contained — it stages none of these
@@ -32,17 +32,17 @@ pub const DepEntry = struct {
 ///
 /// DEFENSIVE DEAD CODE (post-#386 Phase 6c): every `Backend` tag now resolves to
 /// an external provider via `builtinProvider`, so `isExternal()` is true for
-/// EVERY config and the `.raylib, .bgfx` arm below is unreachable —
+/// EVERY config and the `.bgfx` arm below is unreachable —
 /// pinned by the "stagesSdlGamepad: every built-in is now external" test. Kept
 /// (not deleted) for a future bundled backend; do NOT add new tags here
 /// (assembler#501 forbids enum growth).
 pub fn stagesSdlGamepad(cfg: ProjectConfig) bool {
     if (cfg.isExternal()) return false;
-    return switch (cfg.effectiveBackend()) {
+    return switch (cfg.effectiveBackend() orelse return false) {
         // Route through the resolver (never read `cfg.gamepad` directly): a bgfx
         // project with an ABSENT `.gamepad` resolves to `.none` (assembler#533),
-        // so it stages no SDL, while raylib keeps the `.auto` default.
-        .raylib, .bgfx => cfg.effectiveGamepad() == .auto,
+        // so it stages no SDL.
+        .bgfx => cfg.effectiveGamepad() == .auto,
         else => false,
     };
 }
@@ -59,7 +59,7 @@ pub fn stagesSdlGamepad(cfg: ProjectConfig) bool {
 /// (assembler#501 forbids enum growth).
 pub fn stagesAndroidGamepad(cfg: ProjectConfig) bool {
     if (cfg.isExternal()) return false;
-    return switch (cfg.effectiveBackend()) {
+    return switch (cfg.effectiveBackend() orelse return false) {
         .bgfx => true,
         else => false,
     };
@@ -171,21 +171,21 @@ pub fn createDepsLinks(
         }
 
         // Backend-owned transitive sub-package: the shared windowless-SDL
-        // desktop gamepad source (`backends/sdl_gamepad/`, core#28). The
-        // raylib desktop backend declares it as a relative-path dep
+        // desktop gamepad source (`backends/sdl_gamepad/`, core#28). A
+        // desktop backend declares it as a relative-path dep
         // (`.labelle_sdl_gamepad = .{ .path = "../sdl_gamepad" }`) in its own
         // build.zig.zon. The backend zon is staged verbatim into
         // .labelle/deps/labelle-<backend>/ (its `.path` is NOT rewritten — only
         // local plugins/gui are), so `../sdl_gamepad` resolves to
         // .labelle/deps/sdl_gamepad. Stage the sub-package there under exactly
         // that link name so the path resolves. Other backends don't depend on
-        // it, so only register it for raylib/bgfx. Gated on
+        // it, so only register it for bgfx. Gated on
         // `cfg.effectiveGamepad() == .auto`: the opt-out (`.none`, core#28 slice
         // 5 — and the assembler#533 bgfx default when `.gamepad` is absent) does
         // NOT stage the sub-package at all, so no SDL ends up in the build. (bgfx
         // desktop reads gamepads through GLFW by default (#315) but GLFW can't
         // decode Switch-mode Nintendo pads; routing the desktop getters through
-        // the SDL HIDAPI source fixes that, mirroring raylib.)
+        // the SDL HIDAPI source fixes that.)
         // Built-in-specific sub-package: skipped entirely for an EXTERNAL
         // backend, which is self-contained — its staged `build.zig.zon`
         // declares whatever gamepad source it needs. (`switch (cfg.effectiveBackend())` is
@@ -876,7 +876,7 @@ test "stagesSdlGamepad: every built-in is now external → stages NOTHING" {
     // bare `.backend = .<tag>` config and the behavioral switch is gated OFF: an
     // external backend is self-contained and carries its own gamepad source, so
     // the assembler never stages the sibling sub-package — even with
-    // `.gamepad = .auto`. (The `.raylib, .bgfx` switch arm is now
+    // `.gamepad = .auto`. (The `.bgfx` switch arm is now
     // defensive dead code, reachable only if a future backend ships bundled.)
     inline for (@typeInfo(config.Backend).@"enum".field_names) |f_name| {
         const tag = @field(config.Backend, f_name);

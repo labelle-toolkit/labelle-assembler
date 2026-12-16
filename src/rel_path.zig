@@ -51,7 +51,7 @@ test "relativeAgainst: `--project-root .` shapes (#904)" {
         .{ .from = ".", .to = "./packs/foo/scripts", .want = "packs/foo/scripts" },
         .{ .from = ".", .to = "./.labelle/deps/x", .want = ".labelle/deps/x" },
         // Both "./"-relative.
-        .{ .from = "./.labelle/raylib_desktop", .to = "./scripts", .want = "../../scripts" },
+        .{ .from = "./.labelle/bgfx_desktop", .to = "./scripts", .want = "../../scripts" },
         // Absolute from, relative to (and the other way round).
         .{ .from = "/work/repo/.labelle/t", .to = "gui", .want = "../../gui" },
         .{ .from = "game", .to = "/work/plugin/src", .want = "../../plugin/src" },

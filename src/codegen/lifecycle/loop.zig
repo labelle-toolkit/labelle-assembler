@@ -1,5 +1,5 @@
 //! Loop-lifecycle code builders for backends that drive `main()` themselves
-//! (raylib desktop, sdl, bgfx, wgpu).
+//! (sdl, bgfx, wgpu).
 //!
 //! Extracted from `src/main_zig.zig` as the eighth step of the #183 refactor
 //! (see `docs/REFACTOR-PLAN-main-zig.md`). Pure cut + import — call order
@@ -96,7 +96,7 @@ pub fn Mixin(comptime Self: type) type {
 
             // Window icon hand-off (labelle-cli#359). Desktop only: the
             // loop templates call `window.initWindow` before `{{setup_code}}`,
-            // so the window exists here. Gated on the backend DECL, so raylib/
+            // so the window exists here. Gated on the backend DECL, so
             // sdl/null/wgpu (no `setWindowIconPng`) and bgfx releases predating
             // it build unchanged — the `@embedFile` inside the dead branch is
             // never analysed, so the icon bytes are not even embedded there.
@@ -132,8 +132,7 @@ pub fn Mixin(comptime Self: type) type {
             //
             //   1. The audio adapter references `BackendAudio.decodeAudio` /
             //      `uploadSound` / `unloadSound`. Concrete audio backends
-            //      (raylib-audio, …) only implement those once
-            //      they opt in. Emitting the adapter unconditionally would
+            //      only implement those once they opt in. Emitting the adapter unconditionally would
             //      break compilation against backends that haven't.
             //
             //   2. The font adapter references `BackendGfx.FontAtlas` /

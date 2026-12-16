@@ -59,7 +59,7 @@
         .gamepad_polling,
         .raw_gui_adapter,
         // WASM/Emscripten (bgfx-wasm epic labelle-bgfx#8): the web PlatformEntry +
-        // emcc hook arm mirror the proven raylib wasm pattern.
+        // emcc hook arm.
         .wasm,
     },
 
@@ -161,8 +161,7 @@
             .dep_options = .{},
             .package = .{ .apk = .{ .manifest = "AndroidManifest.xml.tmpl" } },
         },
-        // WASM/Emscripten (bgfx-wasm epic labelle-bgfx#8) — mirrors the proven
-        // raylib wasm PlatformEntry: a `.callback` loop driven by
+        // WASM/Emscripten (bgfx-wasm epic labelle-bgfx#8): a `.callback` loop driven by
         // `emscripten_set_main_loop`, the static `wasm32-emscripten` triple, the
         // emcc `post_wire` residual, `.web` package, and the emsdk root build dep.
         // No per-platform `dep_options` → inherits the base `gui_enabled`

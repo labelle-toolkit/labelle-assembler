@@ -666,7 +666,7 @@ fn underNestedCheckout(walk: *Walk, canon: []const u8) bool {
 /// Why descendants must be covered at all (#631 codex): the walk stops
 /// AT an excluded root, so a descendant can only be reached by a
 /// symlink jumping into the middle of the excluded tree (`vendored_src`
-/// → `libs/box2d/src`, `generated` → `out/raylib`) — which
+/// → `libs/box2d/src`, `generated` → `out/bgfx`) — which
 /// canonicalizes to the CHILD path and would match no root under exact
 /// equality, re-admitting plugin emit sites or stale generated output.
 ///
@@ -1240,9 +1240,9 @@ test "filterConsumedEvents: a reference only inside the .labelle output dir does
     defer tmp.cleanup();
     // A stale generated main.zig names every variant — if the walk
     // descended into `.labelle`, no event could ever be elided again.
-    try tmp.dir.createDirPath(io, ".labelle/raylib");
+    try tmp.dir.createDirPath(io, ".labelle/bgfx");
     try tmp.dir.writeFile(io, .{
-        .sub_path = ".labelle/raylib/main.zig",
+        .sub_path = ".labelle/bgfx/main.zig",
         .data =
         \\pub const PluginEvents = union(enum) {
         \\    box2d__collision_begin: @import("box2d").Events.collision_begin,

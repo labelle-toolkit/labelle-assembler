@@ -23,11 +23,6 @@
             .path = "{{engine_path}}",
         },
 
-.dep_raylib_path
-        .labelle_raylib = .{
-            .path = "{{backend_path}}",
-        },
-
 .dep_sdl_path
         .labelle_sdl = .{
             .path = "{{backend_path}}",

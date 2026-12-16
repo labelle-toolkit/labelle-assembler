@@ -13,7 +13,7 @@
 //!   2. accumulates per-device button/axis state, keyed by Android device id,
 //!   3. maps the raw Android codes → the engine's canonical raylib-compatible
 //!      `GamepadButton` / `GamepadAxis` numbering (same values the iOS bridge
-//!      and the raylib/sdl backends use),
+//!      and the sdl backend use),
 //!   4. applies a small Unreal/Unity-style quirk table (sane defaults +
 //!      per-device-name axis-routing overrides) for the handful of common pads
 //!      that disagree on right-stick / trigger axis routing.

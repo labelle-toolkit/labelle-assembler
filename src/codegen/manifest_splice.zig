@@ -252,18 +252,18 @@ test "requireManifestIfExternal: a v2-only backend (no legacy sibling) is keyed 
 }
 
 /// A small v1 `backend.manifest.zon` test fixture: the shape released registry
-/// backends (labelle-raylib/-null/-sdl/-wgpu/-bgfx) still ship next to their v2
+/// backends (labelle-null/-sdl/-wgpu/-bgfx) still ship next to their v2
 /// manifest for the identity/capabilities slice. Written into a temp sibling
 /// package dir `v1backend/` (selected as `local:../v1backend`).
 const v1_fixture_manifest =
     \\.{
-    \\    .dir_name = "raylib",
-    \\    .dep_name = "labelle_raylib",
+    \\    .dir_name = "sdl",
+    \\    .dep_name = "labelle_sdl",
     \\    .loop_style = .loop,
     \\    .main_loop_template = "templates/desktop.txt",
     \\    .build_fragments = .{ .backend_dep = "build_fragments/backend_dep.txt", .link = "build_fragments/link.txt" },
     \\    .params = .{ .backend_dep = .{ "gamepad_enabled", "gamepad_hidapi" }, .link = .{} },
-    \\    .id = "labelle.raylib",
+    \\    .id = "labelle.sdl",
     \\    .capabilities = .{ .screenshots, .compressed_textures, .fonts, .gamepad_polling, .wasm, .audio_ogg },
     \\}
     \\
@@ -274,8 +274,8 @@ const V1Fixture = struct {
     project_abs: [:0]const u8,
     cfg: config.ProjectConfig = .{
         .name = "g",
-        .backend = .raylib,
-        .backend_package = .{ .name = "raylib", .repo = "local:../v1backend" },
+        .backend = .sdl,
+        .backend_package = .{ .name = "sdl", .repo = "local:../v1backend" },
     },
 
     fn init(alloc: std.mem.Allocator) !V1Fixture {
@@ -307,9 +307,9 @@ test "ProviderManifest: parses the id + capability slice, ignoring other fields"
     const alloc = std.testing.allocator;
     const src =
         \\.{
-        \\    .dir_name = "raylib",
-        \\    .dep_name = "labelle_raylib",
-        \\    .id = "labelle.raylib",
+        \\    .dir_name = "sdl",
+        \\    .dep_name = "labelle_sdl",
+        \\    .id = "labelle.sdl",
         \\    .capabilities = .{ .screenshots, .raw_gui_adapter, .audio_ogg },
         \\}
     ;
@@ -319,7 +319,7 @@ test "ProviderManifest: parses the id + capability slice, ignoring other fields"
     const pm = try zon_owned.fromSliceAlloc(ProviderManifest, alloc, src_z, null, .{ .ignore_unknown_fields = true });
     defer zon_owned.free(alloc, pm);
 
-    try std.testing.expectEqualStrings("labelle.raylib", pm.id.?);
+    try std.testing.expectEqualStrings("labelle.sdl", pm.id.?);
     try std.testing.expectEqual(@as(usize, 3), pm.capabilities.len);
     try std.testing.expectEqual(config.Capability.screenshots, pm.capabilities[0]);
 }
@@ -334,7 +334,7 @@ test "loadProviderManifest: reads a v1 backend.manifest.zon's id + capabilities"
     const pm = (try loadProviderManifest(alloc, f.cfg, f.project_abs)).?;
     defer freeProviderManifest(alloc, pm);
 
-    try std.testing.expectEqualStrings("labelle.raylib", pm.id.?);
+    try std.testing.expectEqualStrings("labelle.sdl", pm.id.?);
     try std.testing.expectEqual(@as(usize, 6), pm.capabilities.len);
     try std.testing.expectEqual(config.Capability.screenshots, pm.capabilities[0]);
 }

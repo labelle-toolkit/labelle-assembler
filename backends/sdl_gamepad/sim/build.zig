@@ -25,7 +25,7 @@ pub fn build(b: *std.Build) void {
     });
     exe.root_module.link_libc = true;
 
-    // Same SDL2 discovery mechanism as the raylib/bgfx backends on Windows:
+    // Same SDL2 discovery mechanism as the bgfx backend on Windows:
     // `LABELLE_SDL2_LIB` names a host dir, so it is used only for a Windows
     // target on a Windows host of the same CPU arch.
     const sdl2_lib = sdl2_env.libDir(b, target.result, builtin.target);

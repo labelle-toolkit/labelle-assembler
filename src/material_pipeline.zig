@@ -17,11 +17,11 @@ pub const schema = @import("material_schema.zig");
 /// materials module.
 ///
 /// LIMITATION (documented, like `effectiveGamepad`): a third-party bgfx-shaped
-/// provider selected purely via `.backend_package` with `.backend` left at its
-/// `.raylib` default is rejected; declare `.backend = .bgfx` alongside the
+/// provider selected purely via `.backend_package` with `.backend` left unset
+/// (no tag) is rejected; declare `.backend = .bgfx` alongside the
 /// package. There is no material capability in the provider manifest yet.
 pub fn requireBackend(cfg: config.ProjectConfig) error{UnsupportedMaterialBackend}!void {
-    switch (cfg.effectiveBackend()) {
+    switch (cfg.effectiveBackend() orelse return error.UnsupportedMaterialBackend) {
         .bgfx, .null => {},
         else => return error.UnsupportedMaterialBackend,
     }
@@ -320,7 +320,7 @@ test "toolchain: one material shaderc (bgfx API 161); an official labelle-bgfx b
     try std.testing.expect((try toolchainViolation(T.pinned("github.com/acme/bgfx", "0.1.0"))) == null);
     try std.testing.expect((try toolchainViolation(T.pinned("local:../labelle-bgfx", "main"))) == null);
     // Not a bgfx project: nothing to judge.
-    try std.testing.expect((try toolchainViolation(.{ .name = "g", .backend = .raylib })) == null);
+    try std.testing.expect((try toolchainViolation(.{ .name = "g", .backend = .sdl })) == null);
 }
 
 test "requireBackend: keyed off the .bgfx enum tag, not the resolved package name (#733 P2)" {
@@ -337,10 +337,10 @@ test "requireBackend: keyed off the .bgfx enum tag, not the resolved package nam
     try requireBackend(.{ .name = "g", .backend = .null });
     // A non-bgfx backend is still rejected — including one whose PACKAGE is
     // named "bgfx" (the name must not be the signal in either direction).
-    try std.testing.expectError(error.UnsupportedMaterialBackend, requireBackend(.{ .name = "g", .backend = .raylib }));
+    try std.testing.expectError(error.UnsupportedMaterialBackend, requireBackend(.{ .name = "g", .backend = .sdl }));
     try std.testing.expectError(error.UnsupportedMaterialBackend, requireBackend(.{
         .name = "g",
-        .backend = .raylib,
+        .backend = .sdl,
         .backend_package = .{ .name = "bgfx", .repo = "local:backends/bgfx_v2" },
     }));
 }
@@ -387,7 +387,7 @@ test "contractViolation: an explicit pre-contract-v2 bgfx or core pin is rejecte
     });
     // The tests target substitutes `.null`; other backends are `requireBackend`'s business.
     try requireContract(.{ .name = "g", .backend = .null, .core_version = "1.26.0" });
-    try requireContract(.{ .name = "g", .backend = .raylib, .core_version = "1.26.0" });
+    try requireContract(.{ .name = "g", .backend = .sdl, .core_version = "1.26.0" });
     // A dotted-but-unparsable pin surfaces as the named error, not a crash.
     try std.testing.expectError(error.UnparsableVersionPin, requireContract(.{ .name = "g", .backend = .bgfx, .core_version = "1.2.3.4" }));
 }

@@ -371,7 +371,7 @@ test "relativePath: canonical target dir against a cwd-relative dep (#904)" {
     const allocator = std.testing.allocator;
     const cwd = try std.Io.Dir.cwd().realPathFileAlloc(config.globalIo(), ".", allocator);
     defer allocator.free(cwd);
-    const target = try std.fs.path.join(allocator, &.{ cwd, ".labelle", "raylib_desktop" });
+    const target = try std.fs.path.join(allocator, &.{ cwd, ".labelle", "bgfx_desktop" });
     defer allocator.free(target);
     // A `.path = "gui"` GUI plugin under `--project-root .` resolves to the
     // cwd-relative "gui"; an empty cwd turned that into "../../../…/gui".

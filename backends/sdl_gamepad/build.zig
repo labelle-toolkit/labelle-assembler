@@ -8,7 +8,7 @@ pub const sdl2_env = @import("sdl2_env.zig");
 
 /// Shared windowless-SDL desktop gamepad source (core#28 relocation).
 ///
-/// Exposes ONE `sdl_gamepad` module that the desktop backends (raylib, bgfx)
+/// Exposes ONE `sdl_gamepad` module that the desktop backends (bgfx)
 /// depend on (each via `.path = "../sdl_gamepad"` in its `build.zig.zon`). The module imports labelle-core under the `"labelle_core"`
 /// key for the `GamepadEvent`/`GamepadDescription` contract; the consuming
 /// backend `overrideImport`s its OWN unified core onto this module so the

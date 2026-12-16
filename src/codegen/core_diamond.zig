@@ -462,7 +462,7 @@ test "real backend shape fully unifies to the two singletons" {
     g.link(engine, "labelle-core", g.mod("engine_stale_core"));
 
     // backend `input` reaches core transitively through sdl_gamepad
-    // (underscore key), like desktop raylib/bgfx.
+    // (underscore key), like desktop bgfx.
     const input = g.mod("input");
     const sdl_gamepad = g.mod("sdl_gamepad");
     g.link(input, "sdl_gamepad", sdl_gamepad);

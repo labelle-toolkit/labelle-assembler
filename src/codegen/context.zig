@@ -159,7 +159,7 @@ pub const Codegen = struct {
     // as `loop_style_override`. Null keeps the enum-predicate shape.
     lifecycle_override: ?manifest_v2.BackendManifestV2.PlatformEntry.Lifecycle = null,
     // Manifest-declared loop-path preview readback (assembler#943), read by
-    // `renderLifecycle` through `self`. `.none` keeps the raylib-only gate.
+    // `renderLifecycle` through `self`. `.none` emits no readback.
     preview_readback_override: manifest_v2.BackendManifestV2.PlatformEntry.PreviewReadback = .none,
 
     // ── Mixin types ──────────────────────────────────────────────────

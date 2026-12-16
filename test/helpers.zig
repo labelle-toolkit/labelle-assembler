@@ -82,19 +82,12 @@ pub const loop_lifecycle =
     \\
 ;
 
-// The old name of `loop_lifecycle`, still used by `test/preview_mode_tests.zig`
-// (the raylib preview readback tests, pending an owner decision in
-// labelle-toolkit/labelle-assembler#913). Goes away with them.
-pub const raylib_lifecycle = loop_lifecycle;
-
-// Mirror of `labelle-raylib/templates/desktop.txt` — the raylib DESKTOP
-// lifecycle template AFTER the backend was extracted out-of-tree (#386).
-// Unlike `raylib_lifecycle` above (trimmed), this keeps the preview-mode
-// holes (`{{module_vars}}`/`{{preview_setup}}`/`{{preview_readback}}`/
-// `{{preview_heartbeat}}`) the loop path fills, so a test can assert the
-// PBO async-readback IS emitted for raylib desktop even though `.backend =
-// .raylib` now resolves to an EXTERNAL package (the #386-flip regression).
-pub const raylib_desktop_preview_lifecycle =
+// A desktop LOOP lifecycle that keeps the preview-mode holes
+// (`{{module_vars}}`/`{{preview_setup}}`/`{{preview_readback}}`/
+// `{{preview_heartbeat}}`) the loop path fills, unlike the trimmed
+// `loop_lifecycle` above. Lets a test assert whether the PBO async-readback
+// is emitted for a given backend.
+pub const loop_preview_lifecycle =
     \\{{module_vars}}pub fn main() !void {
     \\    var gpa = std.heap.DebugAllocator(.{}).init;
     \\    const allocator = gpa.allocator();
@@ -342,8 +335,8 @@ pub fn testGuiRawBackend(name: []const u8) generate.ResolvedGui {
 /// A `raw_backend` GUI rendered by the backend's OWN in-backend imgui adapter
 /// — NO separate GUI-bridge plugin is resolved for the backend, so `bridge_dir`
 /// is null (e.g. bgfx). This is the shape that derives `.raw_gui_adapter` in
-/// `requiredCapabilities`; the bridge-backed shape above (raylib/rlImGui,
-/// `bridge_dir != null`) does NOT. See src/capabilities.zig.
+/// `requiredCapabilities`; the bridge-backed shape above (`bridge_dir !=
+/// null`) does NOT. See src/capabilities.zig.
 pub fn testGuiRawBackendNoBridge(name: []const u8) generate.ResolvedGui {
     return .{
         .name = name,
@@ -399,8 +392,7 @@ pub fn genWgpuV2BuildZig(
 
 // `backends/wgpu_v2syslibs`: the wgpu desktop manifest plus per-OS desktop
 // `system_libs` (Linux/Windows), so one golden covers the per-OS switch that
-// mixes macOS frameworks with Linux/Windows system libs (labelle-assembler#940;
-// the raylib fixture covered it before).
+// mixes macOS frameworks with Linux/Windows system libs (labelle-assembler#940).
 pub const wgpu_v2syslibs_fixture_package = generate.PluginDep{ .name = "wgpu_v2syslibs", .repo = "local:backends/wgpu_v2syslibs" };
 
 /// Generate a desktop build.zig against the wgpu system-libs fixture.
@@ -450,7 +442,7 @@ pub fn genWgpuV2WebBuildZig(
 pub const acme_foo_fixture_package = generate.PluginDep{ .name = "acme_foo", .repo = "local:backends/acme_foo" };
 
 /// Generate a build.zig against the third-party `acme_foo` v2 fixture. CRUCIALLY
-/// this leaves `cfg.backend` at its `.raylib` default (a name-only backend has NO
+/// this leaves `cfg.backend` unset (a name-only backend has NO
 /// enum tag): the only selector is `backend_package`, so codegen must route
 /// through the registry + v2 manifest, NOT the enum `switch (cfg.backend)`.
 pub fn genAcmeFooBuildZig(
@@ -459,7 +451,7 @@ pub fn genAcmeFooBuildZig(
     opts_in: generate.BuildZigOptions,
 ) ![]const u8 {
     var cfg = cfg_in;
-    // Deliberately NOT setting cfg.backend — it stays at the meaningless default.
+    // Deliberately NOT setting cfg.backend — a name-only backend has no tag.
     cfg.backend_package = acme_foo_fixture_package;
     var opts = opts_in;
     opts.project_dir = ".";
@@ -468,7 +460,7 @@ pub fn genAcmeFooBuildZig(
 }
 
 /// Generate a build.zig.zon against the third-party `acme_foo` v2 fixture. Like
-/// `genAcmeFooBuildZig` this leaves `cfg.backend` at its `.raylib` default and
+/// `genAcmeFooBuildZig` this leaves `cfg.backend` unset and
 /// selects the backend purely by `backend_package` + the v2 manifest, so the
 /// emitted zon must key the backend dep by the manifest's `dep_name` (`acme_foo`)
 /// — matching `b.dependency("acme_foo", ..)` in the generated build.zig. Uses the
@@ -478,7 +470,7 @@ pub fn genAcmeFooBuildZigZon(
     cfg_in: generate.ProjectConfig,
 ) ![]const u8 {
     var cfg = cfg_in;
-    // Deliberately NOT setting cfg.backend — it stays at the meaningless default.
+    // Deliberately NOT setting cfg.backend — a name-only backend has no tag.
     cfg.backend_package = acme_foo_fixture_package;
     return generate.generateBuildZigZon(allocator, cfg, null, null, ".", .{
         .backend_manifest_name = "backend.manifest.v2.zon",
@@ -603,18 +595,13 @@ pub const acme_callback_lifecycle =
     \\
 ;
 
-// ── sdl + raylib v2 GOLDEN fixtures (manifest-v2, epic #453 item 3, PR 9) ──
-// sdl and raylib are the next backends converted to v2. Each ships a
-// `backend.manifest.v2.zon` (mirroring `backends/null_v2`/`backends/wgpu_v2`);
-// raylib_v2 ALSO ships the dedicated `backend.hook.zig` (the wasm emcc residual).
-// Codegen reads them offline.
+// ── sdl v2 GOLDEN fixture (manifest-v2, epic #453 item 3, PR 9) ──
+// Ships a `backend.manifest.v2.zon` (mirroring `backends/null_v2`/
+// `backends/wgpu_v2`). Codegen reads it offline.
 //   - sdl_v2: DESKTOP-ONLY, HOOKLESS, fully declarative — no artifacts / no
 //     system_libs (SDL2 is linked inside the backend package's window module, so
 //     the v1 `link.txt` is empty); uses the generic `unifyCoreDiamond` walk.
-//   - raylib_v2: DESKTOP (declarative — the `raylib` artifact + per-OS OpenGL
-//     framework/syslib switch) + WASM (the emcc residual in the std-only hook).
 pub const sdl_v2_fixture_package = generate.PluginDep{ .name = "sdl_v2", .repo = "local:backends/sdl_v2" };
-pub const raylib_v2_fixture_package = generate.PluginDep{ .name = "raylib_v2", .repo = "local:backends/raylib_v2" };
 
 /// Generate a build.zig against the sdl v2 fixture — the hookless, fully
 /// declarative desktop path (design §7 golden cell). SDL2 is linked by the backend
@@ -627,23 +614,6 @@ pub fn genSdlV2BuildZig(
     var cfg = cfg_in;
     cfg.backend = .sdl;
     cfg.backend_package = sdl_v2_fixture_package;
-    var opts = opts_in;
-    opts.project_dir = ".";
-    opts.backend_manifest_name = "backend.manifest.v2.zon";
-    return generate.generateBuildZig(allocator, cfg, opts);
-}
-
-/// Generate a build.zig against the raylib v2 fixture — DESKTOP (declarative
-/// `raylib` artifact + per-OS OpenGL framework/syslib switch) unless the caller
-/// sets `cfg.platform = .wasm`, which drives the emcc hook path (design §7).
-pub fn genRaylibV2BuildZig(
-    allocator: std.mem.Allocator,
-    cfg_in: generate.ProjectConfig,
-    opts_in: generate.BuildZigOptions,
-) ![]const u8 {
-    var cfg = cfg_in;
-    cfg.backend = .raylib;
-    cfg.backend_package = raylib_v2_fixture_package;
     var opts = opts_in;
     opts.project_dir = ".";
     opts.backend_manifest_name = "backend.manifest.v2.zon";

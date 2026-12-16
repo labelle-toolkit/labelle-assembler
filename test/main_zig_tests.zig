@@ -586,8 +586,8 @@ pub const NULL_BACKEND = struct {
         defer std.testing.allocator.free(main_zig);
 
         // No GPU → no GL/D3D11/Metal readback helpers, no publishFrame
-        // path. The raylib desktop branch
-        // own those; null must stay clear of every one of them.
+        // path. A declared loop-path readback
+        // owns those; null must stay clear of every one of them.
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "_preview_pbos") == null);
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "_gl_read_pixels") == null);
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "publishFrame") == null);
@@ -694,9 +694,9 @@ pub const NULL_BACKEND = struct {
     test "external backend with a callback run-loop is rejected (not yet wired, #386)" {
         // `.platform = .wasm` forces `use_callback_lifecycle = true`; paired with
         // an external `backend_package` this must fail FAST rather than fall
-        // through the backend-specific checks into the raylib-wasm callback
-        // branch (cfg.backend sits at its `.raylib` default for an external
-        // backend). Callback-style external backends aren't wired through codegen
+        // through the backend-specific checks into the first-party wasm
+        // callback branch (an external backend named only by package has no
+        // enum tag). Callback-style external backends aren't wired through codegen
         // yet — only loop-style are.
         try std.testing.expectError(error.ExternalCallbackBackendUnsupported, generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
@@ -727,13 +727,13 @@ pub const NULL_BACKEND = struct {
         defer std.testing.allocator.free(main_zig);
 
         // Took the bgfx-android callback path (owns android_main), not the error
-        // and not the raylib-wasm fallback.
+        // and not the generic wasm fallback.
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "export fn android_main(") != null);
     }
 
     test "third-party callback backend with a declared lifecycle GENERATES (assembler#501)" {
         // The end goal: a STRING-NAMED callback backend (no enum tag, `cfg.backend`
-        // at its `.raylib` default) that declares its callback-lifecycle blocks in
+        // unset) that declares its callback-lifecycle blocks in
         // its v2 manifest generates a valid callback main — no
         // `error.ExternalCallbackBackendUnsupported`. The manifest declaration is
         // threaded via the `lifecycle_override` threadlocal (production resolves the
@@ -809,20 +809,22 @@ pub const NULL_BACKEND = struct {
         }, h.acme_callback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions));
     }
 
-    test "raylib desktop (external-by-default) STILL emits the PBO preview readback (#386 flip regression)" {
-        // Post-#386 flip `.backend = .raylib` resolves to labelle-raylib, so
-        // `cfg.isExternal()` is now true even for the DEFAULT raylib. The render
-        // gate must key off the RESOLVED backend NAME ("raylib"), not
+    test "an external loop backend that declares the readback emits the PBO preview readback (#386 flip regression, #943)" {
+        // Every built-in resolves to an external package since the #386 flip, so
+        // `cfg.isExternal()` is true for all of them. The render gate must key
+        // off the manifest's `.preview_readback` declaration, not
         // `!isExternal()` — otherwise the `{{preview_setup}}`/`{{preview_readback}}`
-        // holes (labelle-raylib's desktop template still carries them) fill EMPTY
-        // and the socket preview connects but publishes no frames.
+        // holes fill EMPTY and the socket preview connects but publishes no frames.
+        generate.main_template.loop_style_override = .loop;
+        generate.main_template.preview_readback_override = .window_preview_pbo;
+        defer h.clearLifecycleOverrides();
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .platform = .desktop,
             .ecs = .mock,
-        }, h.raylib_desktop_preview_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, h.loop_preview_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         // PBO readback setup (attach) + per-frame readback + the publish bridge
@@ -832,19 +834,19 @@ pub const NULL_BACKEND = struct {
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "_preview_pbo_publish_bridge") != null);
     }
 
-    test "a non-raylib external backend does NOT get raylib's PBO readback (#409 intent preserved)" {
+    test "an external backend without the declaration does NOT get the PBO readback (#409 intent preserved)" {
         // The gate must still EXCLUDE other/third-party external backends: their
-        // window module has no `preview_pbo`, so emitting raylib's readback would
-        // fail to compile. A backend whose resolved NAME is not "raylib" (here the
-        // `nullfixture` package, `cfg.backend` at its `.raylib` enum default) keeps
-        // the empty-readback path — same as null/sdl/bgfx/wgpu.
+        // window module has no `preview_pbo`, so emitting the readback would
+        // fail to compile. A backend whose manifest does not declare it (here the
+        // `nullfixture` package, no enum tag) keeps the empty-readback path —
+        // same as null/sdl/wgpu.
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
             .platform = .desktop,
             .backend_package = .{ .name = "nullfixture", .repo = "local:../nf" },
             .ecs = .mock,
-        }, h.raylib_desktop_preview_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, h.loop_preview_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "window.preview_pbo.attach(") == null);
