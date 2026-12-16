@@ -112,12 +112,22 @@ pub fn build(b: *std.Build) void {
     // core and gfx stay where they are. The builtin providers moved in the
     // same change (labelle-bgfx 0.52.0, labelle-wgpu 0.8.0, labelle-null
     // 0.5.0, labelle-sdl 0.6.0, labelle-raylib 0.4.2).
+    //
+    // core 3.1.0 / gfx 3.0.0 / engine 6.1.0 (#960, the gamepad Epic
+    // labelle-gamepad#1): core 3.1.0 adds `core.android` (needed on Android
+    // by labelle-bgfx#295 and the labelle-gamepad Android source) and engine
+    // 6.1.0 adds `SystemRegistry.frameBegin`; both are otherwise additive.
+    // engine 6.1.0 still pins gfx 3.0.0 and floors core >= 3.0.0, so gfx
+    // stays. The bgfx default pins core 3.0.0, which the build unifies onto
+    // 3.1.0 (additive). No bgfx -> core 3.1.0 floor: bgfx#295 guards its
+    // `core.android` call with `@hasDecl(core, "android")`.
+    //
     // Bump all three together when moving the engine default (their
     // build.zig.zon pins/floors must agree — read them from the tags), and
-    // keep `src/init_cmd.zig`'s "scaffold pins a MUTUALLY COMPATIBLE trio"
+    // keep `src/version_floors.zig`'s "scaffold pins a MUTUALLY COMPATIBLE trio"
     // test satisfied — it encodes the floors below as assertions.
-    const core_version: []const u8 = b.option([]const u8, "core_version", "Default core library version") orelse "3.0.0";
-    const engine_version: []const u8 = b.option([]const u8, "engine_version", "Default engine library version") orelse "6.0.0";
+    const core_version: []const u8 = b.option([]const u8, "core_version", "Default core library version") orelse "3.1.0";
+    const engine_version: []const u8 = b.option([]const u8, "engine_version", "Default engine library version") orelse "6.1.0";
     const gfx_version: []const u8 = b.option([]const u8, "gfx_version", "Default gfx library version") orelse "3.0.0";
     // Version this assembler binary stamps into a freshly scaffolded
     // project.labelle's `assembler_version` field.
