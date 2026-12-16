@@ -379,12 +379,14 @@ jobs:
           $ASM generate --project-root .
 
           cd .labelle/null_desktop
-          # Same fingerprint fixup as the other null examples above.
+          # Same fingerprint fixup as the other null examples above. The
+          # `|| true` matters under `pipefail`: with no fingerprint error
+          # the grep matches nothing and would end the step with rc=1.
           set +e
           ERR=$(zig build 2>&1)
           set -e
-          BAD=$(printf '%s\n' "$ERR" | grep -oE 'invalid fingerprint: 0x[0-9a-f]+' | head -1 | awk '{print $3}')
-          GOOD=$(printf '%s\n' "$ERR" | grep -oE 'use this value: 0x[0-9a-f]+' | head -1 | awk '{print $4}')
+          BAD=$(printf '%s\n' "$ERR" | grep -oE 'invalid fingerprint: 0x[0-9a-f]+' | head -1 | awk '{print $3}' || true)
+          GOOD=$(printf '%s\n' "$ERR" | grep -oE 'use this value: 0x[0-9a-f]+' | head -1 | awk '{print $4}' || true)
           if [ -n "$BAD" ] && [ -n "$GOOD" ]; then
             echo "labelle-cli-equivalent fixFingerprint: ${BAD} -> ${GOOD}"
             sed -i "s/${BAD}/${GOOD}/" build.zig.zon
