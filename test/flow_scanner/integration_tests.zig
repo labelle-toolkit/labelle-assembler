@@ -262,7 +262,7 @@ pub const AllScriptsIntegration = struct {
         const main_zig = try generator.generateMainZigFromTemplate(
             allocator,
             tiny_engine_template,
-            .{ .name = "test-game", .backend = .raylib, .ecs = .mock, .y_axis = .up },
+            .{ .name = "test-game", .backend = .bgfx, .ecs = .mock, .y_axis = .up },
             tiny_lifecycle,
             entries,
             empty_names, // prefab_names
@@ -317,7 +317,7 @@ pub const AllScriptsIntegration = struct {
         const main_zig = try generator.generateMainZigFromTemplate(
             allocator,
             tiny_engine_template,
-            .{ .name = "test-game", .backend = .raylib, .ecs = .mock, .y_axis = .up },
+            .{ .name = "test-game", .backend = .bgfx, .ecs = .mock, .y_axis = .up },
             tiny_lifecycle,
             entries,
             empty_names, // prefab_names

@@ -4,7 +4,7 @@ const generate = @import("generator");
 const h = @import("helpers.zig");
 
 const engine_template = h.engine_template;
-const raylib_lifecycle = h.raylib_lifecycle;
+const loop_lifecycle = h.loop_lifecycle;
 const null_lifecycle = h.null_lifecycle;
 const empty_names = h.empty_names;
 const ScriptEntry = h.ScriptEntry;
@@ -45,12 +45,12 @@ pub const BUILD_ZIG_ZON = struct {
     test "contains zig_ecs dep when selected" {
         const zon = try generate.generateBuildZigZon(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .zig_ecs,
         }, null, null, null, .{});
         defer std.testing.allocator.free(zon);
 
-        try std.testing.expect(std.mem.indexOf(u8, zon, "labelle_raylib") != null);
+        try std.testing.expect(std.mem.indexOf(u8, zon, "labelle_bgfx") != null);
         try std.testing.expect(std.mem.indexOf(u8, zon, "labelle_zig_ecs") != null);
     }
 
@@ -94,7 +94,7 @@ pub const BUILD_ZIG_ZON = struct {
     test "uses config.version instead of hardcoded version" {
         const zon = try generate.generateBuildZigZon(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
             .version = "1.2.3",
         }, null, null, null, .{});
@@ -107,7 +107,7 @@ pub const BUILD_ZIG_ZON = struct {
     test "defaults to version 0.1.0" {
         const zon = try generate.generateBuildZigZon(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
         }, null, null, null, .{});
         defer std.testing.allocator.free(zon);
@@ -118,7 +118,7 @@ pub const BUILD_ZIG_ZON = struct {
     test "uses path deps by default" {
         const zon = try generate.generateBuildZigZon(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
         }, null, null, null, .{});
         defer std.testing.allocator.free(zon);

@@ -308,7 +308,7 @@ pub const FlowDeclsDiscovery = struct {
         const cfg: generator.ProjectConfig = .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = &.{.{ .name = "fake_box2d", .repo = repo }},
         };
@@ -388,7 +388,7 @@ pub const FlowDeclsDiscovery = struct {
 
         var decls = try generator.main_zig.discoverPluginFlowDecls(
             allocator,
-            .{ .name = "test-game", .backend = .raylib, .ecs = .mock, .y_axis = .up },
+            .{ .name = "test-game", .backend = .bgfx, .ecs = .mock, .y_axis = .up },
             tmp_path,
             scripts_root,
             &entries,
@@ -459,7 +459,7 @@ pub const FlowDeclsDiscovery = struct {
         const cfg: generator.ProjectConfig = .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = &.{.{ .name = "fake_phys", .repo = repo }},
         };
@@ -507,7 +507,7 @@ pub const FlowDeclsDiscovery = struct {
         // every pre-RFC project hits unchanged.
         var decls = try generator.main_zig.discoverPluginFlowDecls(
             allocator,
-            .{ .name = "test-game", .backend = .raylib, .ecs = .mock, .y_axis = .up },
+            .{ .name = "test-game", .backend = .bgfx, .ecs = .mock, .y_axis = .up },
             "/nonexistent/project",
             "/nonexistent/scripts",
             &.{},
@@ -561,7 +561,7 @@ pub const FlowDeclsDiscovery = struct {
         const cfg: generator.ProjectConfig = .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = &.{.{ .name = "fake_box2d", .repo = repo }},
         };
@@ -703,7 +703,7 @@ pub const FlowDeclsDiscovery = struct {
 
         var decls = try generator.main_zig.discoverPluginFlowDecls(
             allocator,
-            .{ .name = "test-game", .backend = .raylib, .ecs = .mock, .y_axis = .up },
+            .{ .name = "test-game", .backend = .bgfx, .ecs = .mock, .y_axis = .up },
             tmp_path,
             scripts_root,
             &entries,

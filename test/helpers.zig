@@ -57,7 +57,10 @@ pub const engine_template =
 ;
 
 // Minimal lifecycle templates for testing (mustache format — no shared sections)
-pub const raylib_lifecycle =
+// A trimmed desktop LOOP lifecycle (`while (!window.shouldQuit())`), the shape
+// every loop backend's desktop template has (bgfx/sdl/wgpu). Not tied to any
+// backend: the loop-path codegen tests pair it with `.backend = .bgfx`.
+pub const loop_lifecycle =
     \\const screen_w: u32 = {{width}};
     \\const screen_h: u32 = {{height}};
     \\const screen_title = "{{title}}";
@@ -78,6 +81,11 @@ pub const raylib_lifecycle =
     \\}
     \\
 ;
+
+// The old name of `loop_lifecycle`, still used by `test/preview_mode_tests.zig`
+// (the raylib preview readback tests, pending an owner decision in
+// labelle-toolkit/labelle-assembler#913). Goes away with them.
+pub const raylib_lifecycle = loop_lifecycle;
 
 // Mirror of `labelle-raylib/templates/desktop.txt` — the raylib DESKTOP
 // lifecycle template AFTER the backend was extracted out-of-tree (#386).
@@ -383,6 +391,27 @@ pub fn genWgpuV2BuildZig(
     var cfg = cfg_in;
     cfg.backend = .wgpu;
     cfg.backend_package = wgpu_v2_fixture_package;
+    var opts = opts_in;
+    opts.project_dir = ".";
+    opts.backend_manifest_name = "backend.manifest.v2.zon";
+    return generate.generateBuildZig(allocator, cfg, opts);
+}
+
+// `backends/wgpu_v2syslibs`: the wgpu desktop manifest plus per-OS desktop
+// `system_libs` (Linux/Windows), so one golden covers the per-OS switch that
+// mixes macOS frameworks with Linux/Windows system libs (labelle-assembler#940;
+// the raylib fixture covered it before).
+pub const wgpu_v2syslibs_fixture_package = generate.PluginDep{ .name = "wgpu_v2syslibs", .repo = "local:backends/wgpu_v2syslibs" };
+
+/// Generate a desktop build.zig against the wgpu system-libs fixture.
+pub fn genWgpuV2SyslibsBuildZig(
+    allocator: std.mem.Allocator,
+    cfg_in: generate.ProjectConfig,
+    opts_in: generate.BuildZigOptions,
+) ![]const u8 {
+    var cfg = cfg_in;
+    cfg.backend = .wgpu;
+    cfg.backend_package = wgpu_v2syslibs_fixture_package;
     var opts = opts_in;
     opts.project_dir = ".";
     opts.backend_manifest_name = "backend.manifest.v2.zon";

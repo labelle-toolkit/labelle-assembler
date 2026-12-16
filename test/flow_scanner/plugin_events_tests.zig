@@ -245,7 +245,7 @@ pub const PluginEvents = struct {
         const cfg: generator.ProjectConfig = .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
             // No plugins, no events/ scan — the pre-RFC backward-compat
             // shape that every existing game keeps building on.
@@ -298,7 +298,7 @@ pub const PluginEvents = struct {
         const cfg: generator.ProjectConfig = .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = &.{
                 .{ .name = "box2d", .repo = "local:../labelle-box2d" },
@@ -377,7 +377,7 @@ pub const PluginEvents = struct {
         const cfg: generator.ProjectConfig = .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = &.{
                 .{ .name = "labelle-imgui", .repo = "" },
@@ -424,7 +424,7 @@ pub const PluginEvents = struct {
         const cfg: generator.ProjectConfig = .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = &.{
                 .{ .name = "box2d", .repo = "" },
@@ -484,7 +484,7 @@ pub const PluginEvents = struct {
         const cfg: generator.ProjectConfig = .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = &.{
                 .{ .name = "box2d", .repo = "" },
