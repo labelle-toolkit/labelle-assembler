@@ -358,6 +358,43 @@ jobs:
           cd labelle-assembler/backends/sdl_gamepad/sim
           zig build run
 
+      # The labelle-gamepad plugin in a generated game, at runtime
+      # (labelle-assembler#953, gamepad Epic labelle-gamepad#1 Phase C).
+      # The example declares the plugin instead of the old `.gamepad = ...`
+      # key and runs on the null backend. tools/run_with_pad.sh starts it
+      # next to one uinput virtual pad and asserts, from the game's log, that
+      # the plugin saw the pad connect, the bottom face button press and the
+      # pad go away. Runs as root, like labelle-gamepad's own uinput job:
+      # uinput and /dev/input/event* need it. The coexistence check with a
+      # backend's own gamepad path is the `gamepad-plugin-bgfx` job.
+      - name: Generate + build + run the gamepad-plugin example with a uinput pad (#953)
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y --no-install-recommends python3-evdev
+          cd labelle-assembler/examples/gamepad-plugin
+          ASM=$GITHUB_WORKSPACE/labelle-assembler/zig-out/bin/labelle-assembler
+          # `install` fetches the pinned plugin; `generate` reads its
+          # plugin.labelle (params schema) from the cache.
+          $ASM install --project-root .
+          $ASM generate --project-root .
+
+          cd .labelle/null_desktop
+          # Same fingerprint fixup as the other null examples above. The
+          # `|| true` matters under `pipefail`: with no fingerprint error
+          # the grep matches nothing and would end the step with rc=1.
+          set +e
+          ERR=$(zig build 2>&1)
+          set -e
+          BAD=$(printf '%s\n' "$ERR" | grep -oE 'invalid fingerprint: 0x[0-9a-f]+' | head -1 | awk '{print $3}' || true)
+          GOOD=$(printf '%s\n' "$ERR" | grep -oE 'use this value: 0x[0-9a-f]+' | head -1 | awk '{print $4}' || true)
+          if [ -n "$BAD" ] && [ -n "$GOOD" ]; then
+            echo "labelle-cli-equivalent fixFingerprint: ${BAD} -> ${GOOD}"
+            sed -i "s/${BAD}/${GOOD}/" build.zig.zon
+          fi
+          zig build
+
+          sudo ../../tools/run_with_pad.sh "$PWD/zig-out/bin/gamepad_plugin_demo"
+
       # Null-backend headless example (labelle-assembler#129). Smoke-tests
       # the .null path end-to-end: generate → build → RUN. The example has
       # no plugins / GUI / assets — just a single per-frame script logging
@@ -1052,6 +1089,113 @@ jobs:
           cd curated/default-check/.labelle/bgfx_desktop
           zig build
           ls -l zig-out/bin/default-check
+
+  # The labelle-gamepad plugin next to a backend's own gamepad path
+  # (labelle-assembler#953, gamepad Epic labelle-gamepad#1 Phase C). Until
+  # Phase D strips them, bgfx reads pads through GLFW and labelle-core's
+  # evdev fallback feeds the engine's hotplug events; the plugin opens the
+  # same evdev nodes. Both must keep working at once. The gamepad-plugin
+  # example is retargeted to bgfx on the curated release pins (what `init`
+  # stamps), built, and run under xvfb next to a uinput pad:
+  # tools/run_with_pad.sh --engine asserts that the plugin AND the engine
+  # saw the pad connect and the button press. wgpu (same evdev-only story)
+  # is built, not run.
+  gamepad-plugin-bgfx:
+    name: Gamepad plugin next to the backend's own gamepad path (bgfx run, wgpu build)
+    runs-on: ubuntu-latest
+    # Cold toolkit fetch + a cold bgfx C++ compile + a wgpu build, same
+    # order of cost as `curated-set-default-backend`.
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout labelle-assembler
+        uses: actions/checkout@v4
+        with:
+          path: labelle-assembler
+
+      - name: Checkout labelle-gui (flow_codegen)
+        uses: actions/checkout@v4
+        with:
+          repository: labelle-toolkit/labelle-gui
+          ref: main
+          path: labelle-gui
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+
+      # bgfx desktop libs (same list as `curated-set-default-backend`), plus
+      # xvfb + Mesa's software GL to run the bgfx window, and python3-evdev
+      # for the uinput pad.
+      - name: Install bgfx desktop system libs, xvfb and python3-evdev
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgl1-mesa-dev libx11-dev libxext-dev libxrandr-dev \
+            libxinerama-dev libxcursor-dev libxi-dev \
+            libwayland-dev libxkbcommon-dev \
+            libvulkan-dev \
+            xvfb xauth libgl1-mesa-dri mesa-vulkan-drivers \
+            python3-evdev
+
+      - name: Build labelle-assembler
+        run: cd labelle-assembler && zig build
+
+      # The example pins `local:` sibling checkouts (for the null run in
+      # `examples-integration`). Here it gets the curated release pins that
+      # a bare `init` stamps, and the assembler under test.
+      - name: Retarget the example to the curated pins
+        run: |
+          set -euo pipefail
+          ASM=$GITHUB_WORKSPACE/labelle-assembler/zig-out/bin/labelle-assembler
+          mkdir -p work && cd work
+          $ASM init pins-probe
+          for backend in bgfx wgpu; do
+            cp -R "$GITHUB_WORKSPACE/labelle-assembler/examples/gamepad-plugin" "gp-$backend"
+            sed -i "s|^    \.backend = \.null,|    .backend = .${backend},|" "gp-$backend/project.labelle"
+            for key in core_version engine_version gfx_version labelle_version; do
+              val=$(sed -n "s/^    \.${key} = \"\([^\"]*\)\",/\1/p" pins-probe/project.labelle)
+              test -n "$val" || { echo "::error::init stamped no ${key}"; exit 1; }
+              sed -i "s|^    \.${key} = \".*\",|    .${key} = \"${val}\",|" "gp-$backend/project.labelle"
+            done
+            sed -i "s|^    \.assembler_version = \".*\",|    .assembler_version = \"local:$GITHUB_WORKSPACE/labelle-assembler\",|" "gp-$backend/project.labelle"
+            echo "== gp-$backend =="
+            grep -E '\.backend|_version' "gp-$backend/project.labelle"
+            grep -q "^    \.backend = \.${backend}," "gp-$backend/project.labelle" \
+              || { echo "::error::could not retarget the example to ${backend}"; exit 1; }
+            if grep -q 'local:\.\./' "gp-$backend/project.labelle"; then
+              echo "::error::a sibling local: pin survived the retarget"; exit 1
+            fi
+          done
+
+      - name: Generate + build (bgfx desktop)
+        run: |
+          set -euo pipefail
+          ASM=$GITHUB_WORKSPACE/labelle-assembler/zig-out/bin/labelle-assembler
+          cd work/gp-bgfx
+          $ASM install --project-root .
+          $ASM generate --project-root .
+          cd .labelle/bgfx_desktop
+          zig build
+          ls -l zig-out/bin/gamepad_plugin_demo
+
+      - name: Run (bgfx under xvfb) next to a uinput pad, plugin AND engine
+        run: |
+          set -euo pipefail
+          cd work/gp-bgfx
+          sudo xvfb-run -a -s "-screen 0 640x480x24" \
+            ./tools/run_with_pad.sh "$PWD/.labelle/bgfx_desktop/zig-out/bin/gamepad_plugin_demo" --engine
+
+      - name: Generate + build (wgpu desktop)
+        run: |
+          set -euo pipefail
+          ASM=$GITHUB_WORKSPACE/labelle-assembler/zig-out/bin/labelle-assembler
+          cd work/gp-wgpu
+          $ASM install --project-root .
+          $ASM generate --project-root .
+          cd .labelle/wgpu_desktop
+          zig build
+          ls -l zig-out/bin/gamepad_plugin_demo
 
   # Windows gate for the local-slot cache machinery (#688 review).
   #

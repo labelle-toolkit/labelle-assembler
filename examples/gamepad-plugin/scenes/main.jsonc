@@ -1,0 +1,5 @@
+{
+    // No entities: the per-frame script is the whole test.
+    "name": "main",
+    "children": []
+}
