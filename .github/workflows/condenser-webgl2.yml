@@ -31,7 +31,11 @@ jobs:
     # ubuntu26.04-x64"), so the job failed before building anything.
     # Move up when Playwright supports the newer image.
     runs-on: ubuntu-24.04
-    # Cold emsdk install + shaderc + wasm build dominate (~15 min cold).
+    # Cold emsdk install + shaderc + wasm build dominate: median 16.2 min,
+    # max 24.2 min over the last ten green runs. The org cap is 15 min, but
+    # this job is one of the approved exceptions at 45 min (the same limit
+    # the org's queue sweep uses for it) until #964 splits build from
+    # verification. Drop it back to 15 once the split lands.
     timeout-minutes: 45
     env:
       LABELLE_CLI_VERSION: 3.0.0

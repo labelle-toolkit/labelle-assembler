@@ -78,7 +78,7 @@ jobs:
     # Bound the per-platform release build so a wedged runner can't stall
     # a release for hours. Cross-compiling the assembler binary is a few
     # minutes; 20 covers any platform without risking a hang.
-    timeout-minutes: 20
+    timeout-minutes: 15
 
     # build.zig.zon has a `.path = "../labelle-gui/flow-codegen"` dep, so the
     # gui sibling has to live next to the assembler checkout. actions/checkout
