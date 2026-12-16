@@ -86,7 +86,7 @@ test "discoverPluginEvents folds engine.Events under `engine` prefix" {
     const cfg: generator.ProjectConfig = .{
         .y_axis = .up,
         .name = "test-game",
-        .backend = .raylib,
+        .backend = .bgfx,
         .ecs = .mock,
         .engine_version = engine_version,
         .plugins = &.{},
@@ -183,7 +183,7 @@ test "engine + plugin events merge under their respective prefixes" {
     const cfg: generator.ProjectConfig = .{
         .y_axis = .up,
         .name = "test-game",
-        .backend = .raylib,
+        .backend = .bgfx,
         .ecs = .mock,
         .engine_version = engine_version,
         .plugins = &.{.{ .name = "fake_box2d", .repo = plugin_repo }},

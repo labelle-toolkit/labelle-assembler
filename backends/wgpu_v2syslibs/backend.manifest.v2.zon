@@ -1,0 +1,52 @@
+.{
+    // ── wgpu backend manifest WITH desktop system libs (schema v2) ──
+    //
+    // TEST FIXTURE: the `backends/wgpu_v2` desktop manifest plus a per-OS
+    // `.system_libs.desktop` list (Linux and Windows). Nothing else changes.
+    //
+    // It keeps a golden on the generic desktop path that mixes BOTH per-OS
+    // kinds in one `switch (target.result.os.tag)`: `linkFramework` on macOS
+    // (from `.frameworks`) and `linkSystemLibrary` on Linux/Windows (from
+    // `.system_libs`), on the exe AND on `test_root`. The raylib fixture
+    // (`backends/raylib_v2`, OpenGL) was the only one covering this, and it
+    // goes with the raylib removal (labelle-toolkit/labelle-assembler#941).
+    //
+    // The library names are SYNTHETIC: labelle-wgpu as released declares no
+    // system libs. They are only data for the codegen path under test.
+    //
+    // Like the other fixture dirs it ships no build.zig/package: codegen reads
+    // this manifest offline.
+    .manifest_version = 2,
+    .dir_name = "wgpu",
+    .dep_name = "labelle_wgpu",
+    .id = "labelle.wgpu",
+
+    .capabilities = .{.compressed_textures},
+
+    .modules = .{
+        .{ .name = "gfx", .source = "src/gfx.zig" },
+        .{ .name = "input", .source = "src/input.zig" },
+        .{ .name = "audio", .source = "src/audio.zig" },
+        .{ .name = "window", .source = "src/window.zig" },
+    },
+
+    .system_libs = .{
+        .desktop = .{
+            .linux = .{ "X11", "dl" },
+            .windows = .{ "d3dcompiler_47", "ws2_32" },
+        },
+    },
+    .frameworks = .{
+        .desktop = .{ .macos = .{ "Foundation", "QuartzCore", "Metal" } },
+    },
+
+    .platforms = .{
+        .desktop = .{
+            .entry = "templates/desktop.txt",
+            .loop_style = .loop,
+            .target = .native,
+            .artifacts = .{.{ .name = "glfw" }},
+            .package = .binary,
+        },
+    },
+}

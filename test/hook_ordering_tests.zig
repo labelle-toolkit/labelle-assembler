@@ -59,7 +59,7 @@ fn baseCfg() ProjectConfig {
     return .{
         .y_axis = .up,
         .name = "test-game",
-        .backend = .raylib,
+        .backend = .bgfx,
         .ecs = .mock,
         // A pack is consumed as a plugin, so the pack-hook cases need a
         // declared plugin for the pack to hang off.
