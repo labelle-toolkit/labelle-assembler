@@ -10,6 +10,7 @@
 //! command line (`generate` and `init`).
 
 const std = @import("std");
+const config = @import("config.zig");
 
 pub const Removed = struct {
     /// The former `.backend` enum tag / `--backend` value.
@@ -79,11 +80,29 @@ fn lookupPackage(zoir: *const std.zig.Zoir, val: std.zig.Zoir.Node) ?Removed {
             .string_literal => |str| str,
             else => return null,
         };
-        const trimmed = std.mem.trimEnd(u8, repo, "/");
-        const last = trimmed[(if (std.mem.lastIndexOfAny(u8, trimmed, "/:")) |j| j + 1 else 0)..];
-        const prefix = "labelle-";
-        if (!std.mem.startsWith(u8, last, prefix)) return null;
-        return lookup(last[prefix.len..]);
+        return lookupRepo(repo);
+    }
+    return null;
+}
+
+/// The removed backend a `.repo` string names: its last path segment is
+/// `labelle-<name>` for a removed `<name>`. The repo is first normalised the
+/// way `config.sameRemote` does (#949): a `git+` prefix, a scheme, a
+/// `?ref=`/`#sha` suffix, trailing slashes and a `.git` suffix are dropped, so
+/// every spelling the fetcher accepts for the removed package is caught. The
+/// segment is matched case-insensitively: GitHub resolves
+/// `Labelle-Raylib` to the same repository.
+fn lookupRepo(repo: []const u8) ?Removed {
+    var r = config.normalizeRemote(repo);
+    // `normalizeRemote` leaves a `local:` path verbatim; trim it the same way.
+    while (r.len > 0 and (r[r.len - 1] == '/' or r[r.len - 1] == '\\')) r = r[0 .. r.len - 1];
+    if (std.ascii.endsWithIgnoreCase(r, ".git")) r = r[0 .. r.len - ".git".len];
+    const last = r[(if (std.mem.lastIndexOfAny(u8, r, "/\\:")) |j| j + 1 else 0)..];
+    const prefix = "labelle-";
+    if (!std.ascii.startsWithIgnoreCase(last, prefix)) return null;
+    const name = last[prefix.len..];
+    for (removed) |row| {
+        if (std.ascii.eqlIgnoreCase(row.name, name)) return row;
     }
     return null;
 }
@@ -124,7 +143,6 @@ fn hintAlloc(gpa: std.mem.Allocator, r: Removed) error{OutOfMemory}![]u8 {
 // ============================================================================
 
 const testing = std.testing;
-const config = @import("config.zig");
 
 test "removed backends: none of them is still a config.Backend tag" {
     for (removed) |r| {
@@ -208,6 +226,57 @@ test "removed backends: a .backend_package pointing at labelle-sokol is named to
         ".{ .name = \"g\", .backend_package = .{ .name = \"sokol\", .repo = \"github.com/acme/acme-sokol\", .version = \"1.0.0\" } }",
     };
     for (ok) |src| try testing.expect((try findRemovedBackend(testing.allocator, src)) == null);
+}
+
+test "removed backends: every spelling of the removed package's repo is caught (#949)" {
+    const hits = [_]struct { repo: []const u8, name: []const u8 }{
+        .{ .repo = "https://github.com/labelle-toolkit/labelle-raylib.git", .name = "raylib" },
+        .{ .repo = "github.com/labelle-toolkit/labelle-raylib.git", .name = "raylib" },
+        .{ .repo = "git+https://github.com/labelle-toolkit/labelle-raylib?ref=main", .name = "raylib" },
+        .{ .repo = "git+https://github.com/labelle-toolkit/labelle-raylib.git?ref=v0.4.2", .name = "raylib" },
+        .{ .repo = "https://github.com/labelle-toolkit/labelle-raylib#deadbeef", .name = "raylib" },
+        .{ .repo = "git+https://github.com/labelle-toolkit/labelle-raylib/?ref=main#frag", .name = "raylib" },
+        .{ .repo = "GITHUB.COM/labelle-toolkit/Labelle-Raylib", .name = "raylib" },
+        .{ .repo = "https://github.com/labelle-toolkit/LABELLE-SOKOL.GIT", .name = "sokol" },
+        .{ .repo = "git://github.com/labelle-toolkit/labelle-sokol.git", .name = "sokol" },
+        .{ .repo = "local:../labelle-sokol.git/", .name = "sokol" },
+        .{ .repo = "local:..\\labelle-raylib\\", .name = "raylib" },
+    };
+    for (hits) |h| {
+        const r = lookupRepo(h.repo) orelse {
+            std.debug.print("not caught: {s}\n", .{h.repo});
+            return error.TestExpectedRemovedBackend;
+        };
+        try testing.expectEqualStrings(h.name, r.name);
+    }
+
+    const misses = [_][]const u8{
+        "https://github.com/labelle-toolkit/labelle-bgfx.git",
+        "git+https://github.com/labelle-toolkit/labelle-wgpu?ref=main",
+        "github.com/labelle-toolkit/labelle-raylib-extras",
+        "github.com/labelle-toolkit/labelle-raylibx.git",
+        "github.com/acme/acme-raylib.git",
+        // `?ref=labelle-raylib` is a revision, not the repository.
+        "git+https://github.com/labelle-toolkit/labelle-bgfx?ref=labelle-raylib",
+        "",
+    };
+    for (misses) |m| {
+        if (lookupRepo(m)) |r| {
+            std.debug.print("wrongly caught as {s}: {s}\n", .{ r.name, m });
+            return error.TestUnexpectedRemovedBackend;
+        }
+    }
+}
+
+test "removed backends: a .git / git+?ref= / mixed-case backend_package fails the project parse (#949)" {
+    const srcs = [_][:0]const u8{
+        ".{ .name = \"g\", .backend_package = .{ .name = \"raylib\", .repo = \"https://github.com/labelle-toolkit/labelle-raylib.git\", .version = \"0.4.2\" } }",
+        ".{ .name = \"g\", .backend_package = .{ .name = \"raylib\", .repo = \"git+https://github.com/labelle-toolkit/labelle-raylib?ref=main\" } }",
+        ".{ .name = \"g\", .backend_package = .{ .name = \"sokol\", .repo = \"GITHUB.COM/labelle-toolkit/Labelle-Sokol\", .version = \"0.6.1\" } }",
+    };
+    for (srcs) |src| {
+        try testing.expect((try findRemovedBackend(testing.allocator, src)) != null);
+    }
 }
 
 test "removed backends: a live backend, a missing key and malformed ZON pass" {
