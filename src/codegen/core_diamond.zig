@@ -21,8 +21,10 @@
 //!   * `:30`  `engine_mod`← `labelle-gfx`   (fixed diamond — the engine→gfx edge)
 //!   * `:41`  `unifyGfxSubpackageCore` — hardcoded `{camera, spatial_grid,
 //!            tilemap}` sub-packages ← `labelle-core`
-//!   * `:71`  raylib `backend_input` ← `labelle-core`   (hyphen key)
-//!   * `:85`  raylib transitive `sdl_gamepad` ← `labelle_core` (underscore, guard)
+//!   * `:71`  raylib `backend_input` ← `labelle-core`   (hyphen key; raylib
+//!            was removed since, labelle-assembler#941)
+//!   * `:85`  raylib transitive `sdl_gamepad` ← `labelle_core` (underscore,
+//!            guard; gone with raylib, #941)
 //!   * `:141` sdl `backend_input` ← `labelle_core`  (UNDERSCORE — SDL spells it
 //!            differently, #258)
 //!   * `:162` bgfx transitive `sdl_gamepad` ← `labelle_core` (underscore, guard)

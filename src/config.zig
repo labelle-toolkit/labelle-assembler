@@ -975,7 +975,7 @@ test "isSemverVersion: classifies version strings" {
 // ── GUI Plugin System ────────────────────────────────────────────────
 
 /// GUI plugin reference as declared in project.labelle.
-/// Parsed from ZON: `.gui = .{ .path = "../plugins/imgui" }` or
+/// Parsed from ZON: `.gui = .{ .path = "../my-gui-plugin" }` or
 /// `.gui = .{ .package = "labelle_imgui", .version = "0.2.0" }`.
 /// `.gui = .{ .plugin = "imgui" }` — references a declared plugin by name.
 /// When null in ProjectConfig, means no GUI (StubGui).
@@ -1008,7 +1008,7 @@ pub const ResolvedGui = struct {
     plugin_dir: []const u8,
     /// Absolute path to bridge directory (raw_backend only).
     bridge_dir: ?[]const u8 = null,
-    /// Bridge artifact name (e.g., "rlimgui_bridge").
+    /// Bridge artifact name (e.g., "bgfx_imgui").
     bridge_artifact: []const u8 = "",
 };
 
