@@ -965,6 +965,40 @@ pub const PLUGIN_CONTROLLERS = struct {
         try std.testing.expect(render_idx < rm_idx);
     }
 
+    test "plugins present emits the always-run frameBegin phase before the tick gate (engine#957)" {
+        // `PluginSystems.frameBegin` runs every frame, paused or not, so it
+        // must sit BEFORE the `scaled_dt > 0` gate around the plugin ticks,
+        // and before `g.tick(dt)`. Guarded by `@hasDecl` for older engines.
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
+            .name = "test-game",
+            .backend = .bgfx,
+            .ecs = .mock,
+            .plugins = plugins_two,
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        defer std.testing.allocator.free(main_zig);
+
+        const fb_idx = std.mem.indexOf(u8, main_zig, "if (comptime @hasDecl(PluginSystems, \"frameBegin\")) PluginSystems.frameBegin(&g, dt);") orelse return error.NotFound;
+        const gate_idx = std.mem.indexOf(u8, main_zig, "if (scaled_dt > 0) {") orelse return error.NotFound;
+        const tick_idx = std.mem.indexOf(u8, main_zig, "PluginSystems.tick(&g, scaled_dt);") orelse return error.NotFound;
+        try std.testing.expect(fb_idx < gate_idx);
+        try std.testing.expect(gate_idx < tick_idx);
+        // Exactly once per frame.
+        try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, main_zig, "PluginSystems.frameBegin(&g, dt);"));
+    }
+
+    test "no plugins emits no frameBegin call (engine#957)" {
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
+            .name = "test-game",
+            .backend = .bgfx,
+            .ecs = .mock,
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        defer std.testing.allocator.free(main_zig);
+
+        try std.testing.expect(std.mem.indexOf(u8, main_zig, "frameBegin") == null);
+    }
+
     test "plugins present wires controllers into init/cleanup (callback backend)" {
         h.setAcmeCallbackLifecycle();
         defer h.clearLifecycleOverrides();
