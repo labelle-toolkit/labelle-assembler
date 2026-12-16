@@ -14,7 +14,7 @@
     // corrupts the emscripten heap on the first shader material (bgfx#136).
     // 0.43.0 / core 3.0.0 / engine 5.0.0 / gfx 3.0.0 / web 0.6.0 are the Zig
     // 0.17 releases: the assembler emits Zig 0.17 build trees only.
-    .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.43.0" },
+    .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.54.0" },
     .y_axis = .down,
     .ecs = .zig_ecs,
     .initial_prefab = "main",
@@ -48,10 +48,10 @@
         .{ .name = "drops", .order = 3, .space = .screen },
         .{ .name = "foreground", .order = 4, .space = .screen },
     },
-    .core_version = "3.0.0",
-    .engine_version = "5.0.0",
+    .core_version = "3.1.0",
+    .engine_version = "6.2.0",
     .gfx_version = "3.0.0",
-    .labelle_version = "3.0.0",
+    .labelle_version = "5.1.0",
     .assembler_version = "local:../../",
     .plugins = .{
         .{ .name = "web", .repo = "github.com/labelle-toolkit/labelle-web", .version = "0.6.0" },
