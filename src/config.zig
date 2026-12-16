@@ -1444,17 +1444,29 @@ pub const ProjectConfig = struct {
             // HAS a Zig 0.17 release moved to it together with the scaffold
             // trio (core 3.0.0 / engine 5.0.0 / gfx 3.0.0): null 0.4.0, sdl
             // 0.5.0, raylib 0.4.0.
-            .bgfx => .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.43.0" },
+            //
+            // 0.52.0 is the post-removal release (sokol, labelle-studio and
+            // labelle-scripting removed, Epic #913; #935): its templates drop
+            // the editor-preview holes and `script_contract` blocks this
+            // assembler no longer fills. It still pins core 3.0.0 and gfx
+            // 3.0.0, the same as the scaffold trio, which moved to engine
+            // 6.0.0 (engine 6.0.0 pins gfx 3.0.0 and floors core >= 3.0.0) in
+            // the same change. The other defaults moved to their
+            // post-removal releases with it: wgpu 0.8.0, null 0.5.0, sdl
+            // 0.6.0, and raylib to its latest release, 0.4.2. Each pins core
+            // 3.0.0.
+            .bgfx => .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.52.0" },
             // 0.4.0 was the first labelle-wgpu on Zig 0.17.1 (core 3.0.0, the
             // labelle-toolkit/wgpu_native_zig fork). 0.6.0 adds screenshots,
             // miniaudio output with OGG/MP3, TTF fonts and the SDL gamepad
             // source (an unset `.gamepad` resolves to `.none` for wgpu). 0.7.0
             // adds the browser build (`.wasm`, emdawnwebgpu; needs emcc >=
-            // 4.0.10, i.e. the 4.0.23 emsdk pin).
-            .wgpu => .{ .name = "wgpu", .repo = "github.com/labelle-toolkit/labelle-wgpu", .version = "0.7.0" },
-            .null => .{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.4.0" },
-            .sdl => .{ .name = "sdl", .repo = "github.com/labelle-toolkit/labelle-sdl", .version = "0.5.0" },
-            .raylib => .{ .name = "raylib", .repo = "github.com/labelle-toolkit/labelle-raylib", .version = "0.4.0" },
+            // 4.0.10, i.e. the 4.0.23 emsdk pin). 0.8.0 drops the
+            // editor-preview holes and `script_contract` blocks (#913).
+            .wgpu => .{ .name = "wgpu", .repo = "github.com/labelle-toolkit/labelle-wgpu", .version = "0.8.0" },
+            .null => .{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.5.0" },
+            .sdl => .{ .name = "sdl", .repo = "github.com/labelle-toolkit/labelle-sdl", .version = "0.6.0" },
+            .raylib => .{ .name = "raylib", .repo = "github.com/labelle-toolkit/labelle-raylib", .version = "0.4.2" },
         };
     }
 
