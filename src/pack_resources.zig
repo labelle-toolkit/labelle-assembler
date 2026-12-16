@@ -436,6 +436,13 @@ fn copyOwnFilesOutsideAssets(
                         defer allocator.free(sib);
                         try copyOwnFileOutsideAssets(allocator, pack_src_dir, dst_base, sib, .optional);
                     }
+                    // `<stem>.<block>.astc` for every block size (#984): the
+                    // ASTC swap may pick any of them.
+                    for (std.enums.values(astc_block.Block)) |block| {
+                        const sib = try astc_block.perBlockPath(allocator, stem, block);
+                        defer allocator.free(sib);
+                        try copyOwnFileOutsideAssets(allocator, pack_src_dir, dst_base, sib, .optional);
+                    }
                 }
             },
             .image => try copyOwnFileOutsideAssets(allocator, pack_src_dir, dst_base, res.image, .required),
@@ -1310,6 +1317,53 @@ test "preferCompressedPackTextures: probes the pack SOURCE dir, astc wins, png f
     defer merged2.deinit();
     try preferCompressedPackTextures(allocator, tio, &merged2, game.len, &.{entry}, "/nonexistent-game-dir", null, false);
     try testing.expectEqualStrings("packs/terrain/assets/tiles.png", merged2.resources[1].texture);
+}
+
+test "preferCompressedPackTextures: per-block sibling first, by the pack atlas's own name (#984)" {
+    const allocator = testing.allocator;
+    const tio = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    try writeTestFile(tmp.dir, "elsewhere/terrain/assets/tiles.png", "PNGDATA");
+    try writeTestFile(tmp.dir, "elsewhere/terrain/assets/tiles.astc", "ASTC");
+    try writeTestFile(tmp.dir, "elsewhere/terrain/assets/tiles.8x8.astc", "ASTC8");
+    try writeTestFile(tmp.dir, "elsewhere/terrain/assets/tiles.4x4.astc", "ASTC4");
+    try writeTestFile(tmp.dir, "elsewhere/terrain/assets/props.png", "PNGDATA");
+    try writeTestFile(tmp.dir, "elsewhere/terrain/assets/props.astc", "ASTC");
+
+    const src_path = try tmp.dir.realPathFileAlloc(tio, "elsewhere/terrain", allocator);
+    defer allocator.free(src_path);
+
+    const manifest = plugin_manifest.PackManifest{
+        .name = "terrain",
+        .manifest_version = 1,
+        .convention_dirs = .copy_and_scan,
+        .resources = &.{
+            .{ .name = "tiles", .json = "assets/tiles.json", .texture = "assets/tiles.png" },
+            .{ .name = "props", .json = "assets/props.json", .texture = "assets/props.png" },
+        },
+        .allocator = allocator,
+    };
+    var entry = PackEntry{ .plugin = .{ .name = "terrain" }, .manifest = manifest };
+    entry.src_dir = src_path;
+    const picker: astc_block.Picker = .{ .caps = .{ .blocks = .initMany(&.{ .@"4x4", .@"8x8" }), .default_block = .@"8x8" } };
+
+    var merged = try mergePackResources(allocator, &.{}, &.{entry});
+    defer merged.deinit();
+    try preferCompressedPackTextures(allocator, tio, &merged, 0, &.{entry}, "/nonexistent-game-dir", picker, false);
+    try testing.expectEqualStrings("packs/terrain/assets/tiles.8x8.astc", merged.resources[0].texture);
+    // No per-block file: the legacy sibling.
+    try testing.expectEqualStrings("packs/terrain/assets/props.astc", merged.resources[1].texture);
+
+    // An override names the atlas as the pack manifest does.
+    const overrides = [_]astc_block.Override{.{ .atlas = "tiles", .block = .@"4x4" }};
+    var with = picker;
+    with.overrides = &overrides;
+    var merged2 = try mergePackResources(allocator, &.{}, &.{entry});
+    defer merged2.deinit();
+    try preferCompressedPackTextures(allocator, tio, &merged2, 0, &.{entry}, "/nonexistent-game-dir", with, false);
+    try testing.expectEqualStrings("packs/terrain/assets/tiles.4x4.astc", merged2.resources[0].texture);
 }
 
 test "preferCompressedPackTextures: wasm keeps the pack PNG as texture_fallback (labelle-bgfx#134)" {
@@ -2273,6 +2327,7 @@ test "pack .resources: every declared file outside assets/ is copied to its repa
     );
     try writeTestFile(tmp.dir, "src/terrain/extra/fb.png", "PNG");
     try writeTestFile(tmp.dir, "src/terrain/extra/fb.astc", "ASTC");
+    try writeTestFile(tmp.dir, "src/terrain/extra/fb.8x8.astc", "ASTC8");
     try writeTestFile(tmp.dir, "src/terrain/ui/cursor.png", "CURSOR");
     try writeTestFile(tmp.dir, "src/terrain/sfx/step.wav", "WAV");
     try writeTestFile(tmp.dir, "src/terrain/fonts/body.ttf", "TTF");
@@ -2326,6 +2381,11 @@ test "pack .resources: every declared file outside assets/ is copied to its repa
     const astc = try tmp.dir.readFileAlloc(tio, "target/packs/terrain/extra/fb.astc", allocator, .limited(1 << 20));
     defer allocator.free(astc);
     try testing.expectEqualStrings("ASTC", astc);
+    // So does a per-block sibling (#984), and only the ones that exist.
+    const astc8 = try tmp.dir.readFileAlloc(tio, "target/packs/terrain/extra/fb.8x8.astc", allocator, .limited(1 << 20));
+    defer allocator.free(astc8);
+    try testing.expectEqualStrings("ASTC8", astc8);
+    try testing.expectError(error.FileNotFound, tmp.dir.statFile(tio, "target/packs/terrain/extra/fb.4x4.astc", .{}));
     // No `.rgba` sibling at the source: none is invented.
     try testing.expectError(error.FileNotFound, tmp.dir.statFile(tio, "target/packs/terrain/extra/fb.rgba", .{}));
 
