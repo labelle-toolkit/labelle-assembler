@@ -15,7 +15,6 @@
 //! ```jsonc
 //! {
 //!   "schema": "labelle.manifest/v1",
-//!   "generated_at": "2026-...Z",
 //!   "index": {                       // always loaded — the realm map
 //!     "contracts": { "events": [...], "enums": [...], "registries": [] },
 //!     "realms": [

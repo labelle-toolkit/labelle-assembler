@@ -11,10 +11,9 @@ const config = @import("../config.zig");
 const script_scanner = @import("../script_scanner.zig");
 const scan = @import("../codegen/scan.zig");
 const plugin_manifest = @import("../plugin_manifest.zig");
-const scripting_declare = @import("../scripting_declare.zig");
-const idents = @import("../codegen/idents.zig");
 const parse = @import("parse.zig");
 const json = @import("json.zig");
+const write_if_changed = @import("../write_if_changed.zig");
 
 const ProjectConfig = config.ProjectConfig;
 const ScriptEntry = script_scanner.ScriptScanner.ScriptEntry;
@@ -51,8 +50,6 @@ pub fn emitManifestSidecar(
     labelle_dir: []const u8,
     target_dir: []const u8,
     component_names: []const []const u8,
-    declared_components: []const scripting_declare.DeclaredComponent,
-    declared_events: []const scripting_declare.DeclaredEvent,
     prefab_names: []const []const u8,
     enum_names: []const []const u8,
     event_names: []const []const u8,
@@ -67,71 +64,8 @@ pub fn emitManifestSidecar(
     const aa = arena.allocator();
 
     // ── Game-realm detail (AST-parsed from the realm we author) ──────
-    var components = try parse.parseStructDir(aa, game_dir, "components", component_names);
-    var game_events = try parse.parseStructDir(aa, game_dir, "events", event_names);
-
-    // ── Script-declared events (labelle-engine#772) ──────────────────
-    // One GameEvents union variant each, exactly like `events/*.zig`, so
-    // the game realm lists them too. Converted straight from the typed
-    // schema (the same no-drift rationale as declared components below):
-    // struct name = the Pascal transform codegen emits
-    // (`idents.pathToPascal`), fields through `zigFieldTypeName`, no save
-    // policy (events are never saved — the same null an AST-parsed
-    // events/*.zig yields). Appended AFTER the events/ entries, mirroring
-    // the union block's emission order.
-    if (declared_events.len > 0) {
-        var list: std.ArrayList(parse.StructDecl) = .empty;
-        try list.ensureTotalCapacity(aa, game_events.len + declared_events.len);
-        list.appendSliceAssumeCapacity(game_events);
-        var pascal_buf: [128]u8 = undefined;
-        for (declared_events) |de| {
-            const fields = try aa.alloc(parse.Field, de.fields.len);
-            for (de.fields, fields) |df, *out| out.* = .{
-                .name = df.name,
-                .zig_type = scripting_declare.zigFieldTypeName(df.default),
-            };
-            list.appendAssumeCapacity(.{
-                .name = try aa.dupe(u8, idents.pathToPascal(de.name, &pascal_buf)),
-                .save = null,
-                .visibility = null,
-                .fields = fields,
-            });
-        }
-        game_events = try list.toOwnedSlice(aa);
-    }
-
-    // ── Script-declared components (labelle-assembler#585) ───────────
-    // The declare phase registers these into the SAME game-root registry
-    // namespace as `components/*.zig` (un-namespaced, via the generated
-    // `scripting_components.zig`), so the game realm must list them too —
-    // same name/save/visibility/fields shape as the AST-parsed entries.
-    // Converted straight from the typed schema rather than re-parsing the
-    // generated file: `savePolicyName`/`zigFieldTypeName` are the exact
-    // mappings `renderComponentsFile` writes, so the sidecar can't drift
-    // from codegen. Appended AFTER the components/ entries, mirroring the
-    // registry block's emission order.
-    if (declared_components.len > 0) {
-        var list: std.ArrayList(parse.StructDecl) = .empty;
-        try list.ensureTotalCapacity(aa, components.len + declared_components.len);
-        list.appendSliceAssumeCapacity(components);
-        for (declared_components) |dc| {
-            const fields = try aa.alloc(parse.Field, dc.fields.len);
-            for (dc.fields, fields) |df, *out| out.* = .{
-                .name = df.name,
-                .zig_type = scripting_declare.zigFieldTypeName(df.default),
-            };
-            list.appendAssumeCapacity(.{
-                .name = dc.name,
-                .save = scripting_declare.savePolicyName(dc.persist),
-                // No visibility decl is rendered — the writer resolves null
-                // to the engine default, exactly like a plain components/
-                // file that declares none.
-                .visibility = null,
-                .fields = fields,
-            });
-        }
-        components = try list.toOwnedSlice(aa);
-    }
+    const components = try parse.parseStructDir(aa, game_dir, "components", component_names);
+    const game_events = try parse.parseStructDir(aa, game_dir, "events", event_names);
 
     // Game scripts only — plugin-shipped scripts belong to their plugin.
     var game_scripts: std.ArrayList(ScriptEntry) = .empty;
@@ -199,15 +133,15 @@ pub fn emitManifestSidecar(
     try writeSidecar(labelle_dir, json_bytes);
 }
 
+/// Leaves a manifest that already holds these bytes alone (#801), so its
+/// mtime changes only when the content does.
 fn writeSidecar(labelle_dir: []const u8, bytes: []const u8) !void {
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
     try cwd.createDirPath(io, labelle_dir);
     var dir = try cwd.openDir(io, labelle_dir, .{});
     defer dir.close(io);
-    const file = try dir.createFile(io, MANIFEST_FILENAME, .{});
-    defer file.close(io);
-    try file.writeStreamingAll(io, bytes);
+    _ = try write_if_changed.writeIfChanged(io, dir, MANIFEST_FILENAME, bytes);
 }
 
 // ─── Tests ──────────────────────────────────────────────────────────────
@@ -221,7 +155,7 @@ test "emitManifestSidecar: writes a parseable sidecar for an empty project" {
     defer aa.free(dir);
 
     const cfg = ProjectConfig{ .name = "tmp" };
-    try emitManifestSidecar(aa, cfg, dir, dir, dir, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{});
+    try emitManifestSidecar(aa, cfg, dir, dir, dir, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{});
 
     const path = try std.fs.path.join(aa, &.{ dir, MANIFEST_FILENAME });
     defer aa.free(path);
@@ -233,7 +167,32 @@ test "emitManifestSidecar: writes a parseable sidecar for an empty project" {
     const root = parsed.value.object;
     try std.testing.expect(root.contains("index"));
     try std.testing.expect(root.contains("realms"));
+    try std.testing.expect(!root.contains("generated_at")); // #859
     try std.testing.expectEqual(@as(usize, 1), root.get("realms").?.array.items.len); // game only
+}
+
+test "emitManifestSidecar: re-emitting unchanged content leaves the file alone (#801, #859)" {
+    const aa = std.testing.allocator;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = config.globalIo();
+    const dir = try tmp.dir.realPathFileAlloc(io, ".", aa);
+    defer aa.free(dir);
+
+    const cfg = ProjectConfig{ .name = "tmp" };
+    try emitManifestSidecar(aa, cfg, dir, dir, dir, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{});
+    const first = try tmp.dir.readFileAlloc(io, MANIFEST_FILENAME, aa, .limited(1 << 20));
+    defer aa.free(first);
+    const before = try tmp.dir.statFile(io, MANIFEST_FILENAME, .{});
+
+    try emitManifestSidecar(aa, cfg, dir, dir, dir, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{});
+
+    const after = try tmp.dir.statFile(io, MANIFEST_FILENAME, .{});
+    try std.testing.expectEqual(before.inode, after.inode);
+    try std.testing.expectEqual(before.mtime.nanoseconds, after.mtime.nanoseconds);
+    const second = try tmp.dir.readFileAlloc(io, MANIFEST_FILENAME, aa, .limited(1 << 20));
+    defer aa.free(second);
+    try std.testing.expectEqualStrings(first, second);
 }
 
 test "emitManifestSidecar: AST-parses a staged pack's components" {
@@ -276,7 +235,7 @@ test "emitManifestSidecar: AST-parses a staged pack's components" {
     const cfg = ProjectConfig{ .name = "tmp", .plugins = &.{.{ .name = "citizens" }} };
     // game_dir and target_dir both point at the tmp dir; the pack files live
     // under `<target>/packs/citizens/`.
-    try emitManifestSidecar(aa, cfg, dir, dir, dir, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &packs);
+    try emitManifestSidecar(aa, cfg, dir, dir, dir, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &packs);
 
     const path = try std.fs.path.join(aa, &.{ dir, MANIFEST_FILENAME });
     defer aa.free(path);
@@ -293,73 +252,4 @@ test "emitManifestSidecar: AST-parses a staged pack's components" {
     try std.testing.expectEqualStrings("citizens__Worker", comp0.get("emitted_name").?.string);
     try std.testing.expectEqualStrings("pack", comp0.get("visibility").?.string);
     try std.testing.expectEqualStrings("?u64", comp0.get("fields").?.object.get("home").?.string);
-}
-
-test "emitManifestSidecar: lists script-declared components in the game realm (#585)" {
-    const aa = std.testing.allocator;
-    var tmp = std.testing.tmpDir(.{});
-    defer tmp.cleanup();
-    const io = config.globalIo();
-
-    // One hand-written game component beside the declaration, proving the
-    // declared entry is APPENDED to (not replacing) the components/ scan.
-    try tmp.dir.createDirPath(io, "components");
-    {
-        var cdir = try tmp.dir.openDir(io, "components", .{});
-        defer cdir.close(io);
-        var f = try cdir.createFile(io, "bed.zig", .{});
-        defer f.close(io);
-        try f.writeStreamingAll(io,
-            \\pub const Bed = struct { sleeper: ?u64 = null };
-            \\
-        );
-    }
-
-    const dir = try tmp.dir.realPathFileAlloc(io, ".", aa);
-    defer aa.free(dir);
-
-    // The schema the declare phase extracted — every mapping-relevant field
-    // type (persist policy, entity→u64, str→[]const u8).
-    const declared_fields = [_]scripting_declare.DeclaredField{
-        .{ .name = "level", .default = .{ .f32 = 1.0 } },
-        .{ .name = "owner", .default = .{ .entity = 0 } },
-        .{ .name = "label", .default = .{ .str = "x" } },
-    };
-    const declared = [_]scripting_declare.DeclaredComponent{
-        .{ .name = "Hunger", .persist = .transient, .fields = &declared_fields },
-    };
-
-    const cfg = ProjectConfig{ .name = "tmp" };
-    try emitManifestSidecar(aa, cfg, dir, dir, dir, &.{"bed"}, &declared, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{});
-
-    const path = try std.fs.path.join(aa, &.{ dir, MANIFEST_FILENAME });
-    defer aa.free(path);
-    const bytes = try std.Io.Dir.cwd().readFileAlloc(io, path, aa, .limited(1 << 20));
-    defer aa.free(bytes);
-
-    var parsed = try std.json.parseFromSlice(std.json.Value, aa, bytes, .{});
-    defer parsed.deinit();
-    const root = parsed.value.object;
-
-    // Detail realm: components/ entry first, declared entry appended with
-    // the codegen-exact save policy + field types.
-    const realms = root.get("realms").?.array;
-    const game = json.findRealm(realms, "game").?;
-    const comps = game.get("components").?.array;
-    try std.testing.expectEqual(@as(usize, 2), comps.items.len);
-    try std.testing.expectEqualStrings("Bed", comps.items[0].object.get("name").?.string);
-    const hunger = comps.items[1].object;
-    try std.testing.expectEqualStrings("Hunger", hunger.get("name").?.string);
-    try std.testing.expectEqualStrings("transient", hunger.get("save").?.string);
-    const fields = hunger.get("fields").?.object;
-    try std.testing.expectEqualStrings("f32", fields.get("level").?.string);
-    try std.testing.expectEqualStrings("u64", fields.get("owner").?.string);
-    try std.testing.expectEqualStrings("[]const u8", fields.get("label").?.string);
-
-    // Index realm: `owns.components` carries the declared name too.
-    const realms_idx = root.get("index").?.object.get("realms").?.array;
-    const game_idx = json.findRealm(realms_idx, "game").?;
-    const owned = game_idx.get("owns").?.object.get("components").?.array;
-    try std.testing.expectEqual(@as(usize, 2), owned.items.len);
-    try std.testing.expectEqualStrings("Hunger", owned.items[1].string);
 }

@@ -36,15 +36,16 @@
 //!     v2.15.0. Engines older than v1.36.0 have no `FontLoader.setBackend`
 //!     at all, so v1.36.0 is the hard floor for a `.font` resource and
 //!     there is exactly ONE signature to satisfy above it.
-//!   * `backend.zig` mirrors `backends/sokol/src/gfx/font.zig` — an `extern
-//!     struct` `CodepointRange` and a `decodeFont` taking
+//!   * `backend.zig` mirrors the font-capable backend shape (first
+//!     transcribed from the since-removed in-tree sokol backend's
+//!     `gfx/font.zig`) — an `extern struct` `CodepointRange` and a `decodeFont` taking
 //!     `*const FontBakeParams`.
 //!
 //! ## The two backends
 //!
-//! Both shapes that ship today are covered:
+//! Both backend shapes are covered:
 //!
-//!   * a FONT-CAPABLE backend (sokol): the adapter must typecheck AND the
+//!   * a FONT-CAPABLE backend: the adapter must typecheck AND the
 //!     marshal must actually carry the values across — the stub echoes the
 //!     params it received back through `DecodedFont` so the test asserts on
 //!     the bridged `pixel_height` / `ranges` / atlas dims rather than on the
@@ -166,8 +167,8 @@ const engine_stub =
     \\};
 ;
 
-/// Transcription of `backends/sokol/src/gfx/font.zig` — the font-capable
-/// backend shape, MINUS `unloadFontAtlas` — the plain and registry-aware
+/// The font-capable backend shape (first transcribed from the since-removed
+/// in-tree sokol backend's `gfx/font.zig`), MINUS `unloadFontAtlas` — the plain and registry-aware
 /// variants below append their own so the registry one can timestamp the
 /// atlas destruction. `decodeFont` ECHOES the marshalled params back through
 /// `DecodedFont` so the test can prove the bridge carried real values.
@@ -255,8 +256,7 @@ const backend_font_core =
     \\}
 ;
 
-/// A font-capable backend that has NOT opted into the registry seam — the
-/// sokol/bgfx shape today. Every `registerCatalogFont` reference the adapter
+/// A font-capable backend that has NOT opted into the registry seam. Every `registerCatalogFont` reference the adapter
 /// emits must stay comptime-dead here.
 const backend_with_fonts = backend_font_core ++
     \\

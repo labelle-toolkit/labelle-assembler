@@ -6,6 +6,7 @@
 /// hardlinks fail (e.g. cross-device).
 const std = @import("std");
 const config = @import("config.zig");
+const relpath = @import("rel_path.zig");
 const cache = @import("cache.zig");
 const backend_registry = @import("backend_registry.zig");
 const deps_sync = @import("deps_sync.zig");
@@ -20,7 +21,7 @@ pub const DepEntry = struct {
 };
 
 /// Whether the shared SDL desktop-gamepad sub-package (`backends/sdl_gamepad`)
-/// is staged for `cfg`. Built-in-specific: raylib/sokol/bgfx whose EFFECTIVE
+/// is staged for `cfg`. Built-in-specific: bgfx whose EFFECTIVE
 /// gamepad source resolves to `.auto` (via `cfg.effectiveGamepad()` — so bgfx
 /// with an absent `.gamepad` resolves to `.none` and stages nothing, per
 /// assembler#533). An EXTERNAL backend is self-contained — it stages none of these
@@ -31,35 +32,35 @@ pub const DepEntry = struct {
 ///
 /// DEFENSIVE DEAD CODE (post-#386 Phase 6c): every `Backend` tag now resolves to
 /// an external provider via `builtinProvider`, so `isExternal()` is true for
-/// EVERY config and the `.raylib, .sokol, .bgfx` arm below is unreachable —
+/// EVERY config and the `.bgfx` arm below is unreachable —
 /// pinned by the "stagesSdlGamepad: every built-in is now external" test. Kept
 /// (not deleted) for a future bundled backend; do NOT add new tags here
 /// (assembler#501 forbids enum growth).
 pub fn stagesSdlGamepad(cfg: ProjectConfig) bool {
     if (cfg.isExternal()) return false;
-    return switch (cfg.effectiveBackend()) {
+    return switch (cfg.effectiveBackend() orelse return false) {
         // Route through the resolver (never read `cfg.gamepad` directly): a bgfx
         // project with an ABSENT `.gamepad` resolves to `.none` (assembler#533),
-        // so it stages no SDL, while raylib/sokol keep the `.auto` default.
-        .raylib, .sokol, .bgfx => cfg.effectiveGamepad() == .auto,
+        // so it stages no SDL.
+        .bgfx => cfg.effectiveGamepad() == .auto,
         else => false,
     };
 }
 
 /// Whether the shared Android gamepad sub-package (`backends/android_gamepad`)
-/// is staged for `cfg`. Built-in-specific: sokol/bgfx. OFF for an external
+/// is staged for `cfg`. Built-in-specific: bgfx. OFF for an external
 /// backend (self-contained). Mirrors the gated `switch (cfg.effectiveBackend())` site below.
 ///
 /// DEFENSIVE DEAD CODE (post-#386 Phase 6c): every `Backend` tag now resolves to
 /// an external provider via `builtinProvider`, so `isExternal()` is true for
-/// EVERY config and the `.sokol, .bgfx` arm below is unreachable — pinned by the
+/// EVERY config and the `.bgfx` arm below is unreachable — pinned by the
 /// "stagesAndroidGamepad: every built-in is now external" test. Kept (not
 /// deleted) for a future bundled backend; do NOT add new tags here
 /// (assembler#501 forbids enum growth).
 pub fn stagesAndroidGamepad(cfg: ProjectConfig) bool {
     if (cfg.isExternal()) return false;
-    return switch (cfg.effectiveBackend()) {
-        .sokol, .bgfx => true,
+    return switch (cfg.effectiveBackend() orelse return false) {
+        .bgfx => true,
         else => false,
     };
 }
@@ -170,21 +171,21 @@ pub fn createDepsLinks(
         }
 
         // Backend-owned transitive sub-package: the shared windowless-SDL
-        // desktop gamepad source (`backends/sdl_gamepad/`, core#28). Both the
-        // raylib and sokol desktop backends declare it as a relative-path dep
-        // (`.labelle_sdl_gamepad = .{ .path = "../sdl_gamepad" }`) in their own
+        // desktop gamepad source (`backends/sdl_gamepad/`, core#28). A
+        // desktop backend declares it as a relative-path dep
+        // (`.labelle_sdl_gamepad = .{ .path = "../sdl_gamepad" }`) in its own
         // build.zig.zon. The backend zon is staged verbatim into
         // .labelle/deps/labelle-<backend>/ (its `.path` is NOT rewritten — only
         // local plugins/gui are), so `../sdl_gamepad` resolves to
         // .labelle/deps/sdl_gamepad. Stage the sub-package there under exactly
         // that link name so the path resolves. Other backends don't depend on
-        // it, so only register it for raylib/sokol/bgfx. Gated on
+        // it, so only register it for bgfx. Gated on
         // `cfg.effectiveGamepad() == .auto`: the opt-out (`.none`, core#28 slice
         // 5 — and the assembler#533 bgfx default when `.gamepad` is absent) does
         // NOT stage the sub-package at all, so no SDL ends up in the build. (bgfx
         // desktop reads gamepads through GLFW by default (#315) but GLFW can't
         // decode Switch-mode Nintendo pads; routing the desktop getters through
-        // the SDL HIDAPI source fixes that, mirroring raylib/sokol.)
+        // the SDL HIDAPI source fixes that.)
         // Built-in-specific sub-package: skipped entirely for an EXTERNAL
         // backend, which is self-contained — its staged `build.zig.zon`
         // declares whatever gamepad source it needs. (`switch (cfg.effectiveBackend())` is
@@ -200,16 +201,16 @@ pub fn createDepsLinks(
 
         // Backend-owned transitive sub-package: the shared Android gamepad
         // source (`backends/android_gamepad/`, #310 Stage 4 — the #250 state
-        // machine + #248 InputManager JNI glue). Both the sokol and bgfx
-        // backends declare it as a relative-path dep
+        // machine + #248 InputManager JNI glue). The bgfx
+        // backend declares it as a relative-path dep
         // (`.labelle_android_gamepad = .{ .path = "../android_gamepad" }`) in
-        // their own build.zig.zon. The backend zon is staged verbatim into
+        // its own build.zig.zon. The backend zon is staged verbatim into
         // .labelle/deps/labelle-<backend>/ (its `.path` is NOT rewritten), so
         // `../android_gamepad` resolves to .labelle/deps/android_gamepad —
-        // stage the sub-package there under exactly that link name. Both
-        // backends import the `android_gamepad` MODULE on every target (its
+        // stage the sub-package there under exactly that link name. The
+        // backend imports the `android_gamepad` MODULE on every target (its
         // Android-only symbols are internally gated), so this is staged
-        // unconditionally for them — NOT gated on `cfg.gamepad` (unlike SDL,
+        // unconditionally for it — NOT gated on `cfg.gamepad` (unlike SDL,
         // it pulls no system library and is a no-op off Android).
         // Built-in-specific sub-package: skipped for an external backend (self-
         // contained; its staged zon declares its own Android gamepad source).
@@ -572,8 +573,9 @@ fn rewriteZonPaths(allocator: std.mem.Allocator, pkg_dir: []const u8, src_dir: [
             else => return err,
         };
 
-        // Write via temp file + rename for atomicity.
-        const tmp_path = try std.fs.path.join(allocator, &.{ dest_dir, "build.zig.zon.tmp" });
+        // Write via temp file + rename for atomicity. The temp file lives
+        // OUTSIDE the staged package (#862): see `zonTempPath`.
+        const tmp_path = try zonTempPath(allocator, dest_dir);
         defer allocator.free(tmp_path);
 
         cwd.deleteFile(io, tmp_path) catch |err| switch (err) {
@@ -581,12 +583,35 @@ fn rewriteZonPaths(allocator: std.mem.Allocator, pkg_dir: []const u8, src_dir: [
             else => return err,
         };
 
-        const file = try cwd.createFile(io, tmp_path, .{});
-        defer file.close(io);
-        try file.writeStreamingAll(io, result.items);
+        {
+            // Declared first so it runs after the close (Windows cannot
+            // delete an open file).
+            errdefer cwd.deleteFile(io, tmp_path) catch {};
+            const file = try cwd.createFile(io, tmp_path, .{});
+            defer file.close(io);
+            try file.writeStreamingAll(io, result.items);
+        }
 
-        try cwd.rename(tmp_path, cwd, zon_path, io);
+        cwd.rename(tmp_path, cwd, zon_path, io) catch |err| {
+            cwd.deleteFile(io, tmp_path) catch {};
+            return err;
+        };
     }
+}
+
+/// The scratch file `rewriteZonPaths` writes before renaming it over the
+/// staged `build.zig.zon` (#862): a sibling of the stage root, OUTSIDE the
+/// mirrored package namespace, as `deps_sync` does for its hardlink temp
+/// (#809). `<dest_dir>/build.zig.zon.tmp` could be a real file the package
+/// ships, and the rewrite would delete it. Same directory as the stage, so
+/// the rename stays on one filesystem. Hidden and named after the stage, so
+/// no package link name collides with it; a leftover from an interrupted run
+/// is not a staged name, so `pruneStaleDeps` sweeps it.
+fn zonTempPath(allocator: std.mem.Allocator, dest_dir: []const u8) ![]u8 {
+    const parent = std.fs.path.dirname(dest_dir) orelse ".";
+    const name = try allocator.print(".{s}.zon.tmp", .{std.fs.path.basename(dest_dir)});
+    defer allocator.free(name);
+    return std.fs.path.join(allocator, &.{ parent, name });
 }
 
 /// Compute a relative path from `from_dir` to `to_path`.
@@ -631,7 +656,11 @@ fn computeRelativePath(allocator: std.mem.Allocator, from_dir: []const u8, to_pa
     const resolved_to = try std.fs.path.resolveAlloc(allocator, &.{to_path});
     defer allocator.free(resolved_to);
 
-    const rel = try std.fs.path.relativeAlloc(allocator, "", null, from_dir, resolved_to);
+    // Resolved against the REAL cwd (#904). Every caller passes realPath'd
+    // dirs today, so this is the both-absolute fast path; it keeps the math
+    // right if a relative path ever reaches here (an empty cwd mishandles
+    // "." paths on Zig 0.17.1, #895).
+    const rel = try relpath.relativeFromCwd(allocator, config.globalIo(), from_dir, resolved_to);
 
     // ZON files should always use forward slashes.
     if (comptime @import("builtin").target.os.tag == .windows) {
@@ -656,6 +685,24 @@ test "computeRelativePath: same parent" {
     const result = try computeRelativePath(alloc, "/a/b/deps/pkg1", "/a/b/deps/pkg2");
     defer alloc.free(result);
     try std.testing.expectEqualStrings("../pkg2", result);
+}
+
+test "computeRelativePath: `--project-root .`-style relative inputs (#904)" {
+    if (@import("builtin").target.os.tag == .windows) return error.SkipZigTest;
+    const alloc = std.testing.allocator;
+    // "." -> "./…": the shape that panicked Zig 0.17.1's `relative` with an
+    // empty cwd (#895).
+    const a = try computeRelativePath(alloc, ".", "./.labelle/deps/labelle-fsm");
+    defer alloc.free(a);
+    try std.testing.expectEqualStrings(".labelle/deps/labelle-fsm", a);
+    // Absolute dest dir against a cwd-relative target.
+    const cwd = try std.Io.Dir.cwd().realPathFileAlloc(config.globalIo(), ".", alloc);
+    defer alloc.free(cwd);
+    const dest = try std.fs.path.join(alloc, &.{ cwd, ".labelle", "deps", "pkg" });
+    defer alloc.free(dest);
+    const b = try computeRelativePath(alloc, dest, "./libs/fsm");
+    defer alloc.free(b);
+    try std.testing.expectEqualStrings("../../../libs/fsm", b);
 }
 
 test "computeRelativePath: child directory" {
@@ -776,17 +823,60 @@ test "rewriteZonPaths: skips files without .path deps" {
     try std.testing.expectEqual(before.mtime.nanoseconds, after.mtime.nanoseconds);
 }
 
+test "rewriteZonPaths: a package file named 'build.zig.zon.tmp' survives the rewrite (#862)" {
+    const alloc = std.testing.allocator;
+
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    try tmp.dir.createDirPath(std.testing.io, "project/libs/pkg");
+    try tmp.dir.createDirPath(std.testing.io, "project/.labelle/deps/labelle-pkg");
+    try tmp.dir.createDirPath(std.testing.io, "labelle-fsm");
+
+    const zon_content =
+        \\.{
+        \\    .name = .test_pkg,
+        \\    .dependencies = .{
+        \\        .@"labelle-fsm" = .{ .path = "../../../labelle-fsm" },
+        \\    },
+        \\}
+    ;
+    const sibling = "a real package file, not scratch";
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "project/libs/pkg/build.zig.zon", .data = zon_content });
+    // What syncTree stages: the package's zon AND its `build.zig.zon.tmp`.
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "project/.labelle/deps/labelle-pkg/build.zig.zon", .data = zon_content });
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "project/.labelle/deps/labelle-pkg/build.zig.zon.tmp", .data = sibling });
+
+    const src_abs = try tmp.dir.realPathFileAlloc(std.testing.io, "project/libs/pkg", alloc);
+    defer alloc.free(src_abs);
+    const dest_abs = try tmp.dir.realPathFileAlloc(std.testing.io, "project/.labelle/deps/labelle-pkg", alloc);
+    defer alloc.free(dest_abs);
+
+    try rewriteZonPaths(alloc, src_abs, src_abs, dest_abs);
+
+    // The zon was rewritten...
+    const zon = try tmp.dir.readFileAlloc(std.testing.io, "project/.labelle/deps/labelle-pkg/build.zig.zon", alloc, .limited(64 * 1024));
+    defer alloc.free(zon);
+    try std.testing.expect(std.mem.indexOf(u8, zon, "../../../../labelle-fsm") != null);
+    // ...and the package's own `build.zig.zon.tmp` is untouched.
+    const kept = try tmp.dir.readFileAlloc(std.testing.io, "project/.labelle/deps/labelle-pkg/build.zig.zon.tmp", alloc, .limited(64 * 1024));
+    defer alloc.free(kept);
+    try std.testing.expectEqualStrings(sibling, kept);
+    // No scratch file is left next to the stage.
+    try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(std.testing.io, "project/.labelle/deps/.labelle-pkg.zon.tmp", .{}));
+}
+
 // syncTree (the staging primitive) is tested in deps_sync.zig.
 
 // ── External-backend gating (open-config, epic #386 Phase 5) ─────────
 
 test "stagesSdlGamepad: every built-in is now external → stages NOTHING" {
-    // As of #386 Phase 6c ALL six built-ins (incl. sokol, the last extraction)
+    // As of #386 Phase 6c ALL built-ins
     // resolve to external provider packages, so `isExternal()` is true for every
     // bare `.backend = .<tag>` config and the behavioral switch is gated OFF: an
     // external backend is self-contained and carries its own gamepad source, so
     // the assembler never stages the sibling sub-package — even with
-    // `.gamepad = .auto`. (The `.raylib, .sokol, .bgfx` switch arm is now
+    // `.gamepad = .auto`. (The `.bgfx` switch arm is now
     // defensive dead code, reachable only if a future backend ships bundled.)
     inline for (@typeInfo(config.Backend).@"enum".field_names) |f_name| {
         const tag = @field(config.Backend, f_name);
@@ -812,8 +902,8 @@ test "stagesSdlGamepad/AndroidGamepad: an external backend stages NEITHER" {
 test "stagesAndroidGamepad: every built-in is now external → stages NOTHING" {
     // Same as the SDL case: post-#386 every built-in resolves to an external
     // provider, so the android-gamepad staging switch is gated OFF for them all
-    // (sokol included). Each external backend carries its own android gamepad
-    // source; the `.sokol, .bgfx` switch arm is now defensive dead code.
+    // Each external backend carries its own android gamepad
+    // source; the `.bgfx` switch arm is now defensive dead code.
     inline for (@typeInfo(config.Backend).@"enum".field_names) |f_name| {
         const tag = @field(config.Backend, f_name);
         try std.testing.expect(!stagesAndroidGamepad(.{ .name = "g", .backend = tag }));

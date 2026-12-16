@@ -17,7 +17,7 @@ pub fn create(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lan
             std.debug.panic("{s}", .{msg});
         }
     }
-    // Always a HOST executable, even for Android, Emscripten and iOS.
+    // Always a HOST executable, even for Android and Emscripten.
     const tool = b.dependency("material_shaderc", .{ .target = b.graph.host, .with_shaderc = true });
     // Zig 0.17 caches the configure phase, keyed on the `-D` options and the
     // inputs declared below. The environment is not part of that key, so a

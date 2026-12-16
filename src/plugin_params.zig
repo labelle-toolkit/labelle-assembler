@@ -36,8 +36,8 @@
 //!      consumes the schema).
 //!
 //!   3. **Validation + comptime delivery** (`validateAndResolve`,
-//!      `renderParamsModule`, `stage`). At generate time — beside the
-//!      language-policy gate, BEFORE any target write — each declared bag is
+//!      `renderParamsModule`, `stage`). At generate time — BEFORE any
+//!      target write — each declared bag is
 //!      checked against the attached plugin's schema: unknown param, wrong
 //!      type, out-of-vocabulary enum, missing required → actionable errors
 //!      naming plugin + param + expectation. Resolution = project value,
@@ -51,21 +51,12 @@
 //!      plugin source reads `@import("plugin_params")` without knowing its
 //!      own project-declared name. Zero runtime cost.
 //!
-//! **Migration / supersede semantics (#589 → #591).** The natively
-//! recognized `language` param stays: a SCHEMA-LESS plugin whose bag is
-//! exactly `.{ .language = "…" }` passes validation untouched (the language
-//! policy owns its rules), so every published scripting pin — whose
-//! `plugin.labelle` predates the schema mechanism — keeps working, and the
-//! #589 policy tests stay green unchanged. The moment a plugin declares a
-//! `.params_schema`, the schema SUPERSEDES: it becomes the sole authority
-//! on accepted keys and types (`language` included — a schema that wants it
-//! must declare it), and the params module is delivered. The language
-//! POLICY (supported vocabulary, one scripting plugin, dir scan) applies in
-//! both worlds — `language_policy` reads the declaration through
-//! `PluginDep.declaredLanguage`, which consults the typed fast-path field
-//! and the generic bag. A schema-less plugin with any NON-`language` param
-//! is an error (nothing may silently drop — the same strictness #589
-//! guaranteed by construction).
+//! **Schema-less plugins.** A plugin without a `.params_schema` accepts no
+//! params: any key is an error (nothing may silently drop). That includes
+//! `language`, the one key that used to pass untouched for the removed
+//! labelle-scripting plugin (#589); a project that still attaches that
+//! plugin is rejected earlier with a pointed "scripting was removed" error
+//! (`removed_scripting.zig`, labelle-assembler#915).
 //!
 //! Params-less plugins (no schema anywhere, no bag) are byte-identical
 //! everywhere: no staged module, no build.zig wiring, no output drift.
@@ -76,7 +67,10 @@ const write_if_changed = @import("write_if_changed.zig");
 const config = @import("config.zig");
 const provider_settings = @import("provider_settings.zig");
 const android_moved_keys = @import("android_moved_keys.zig");
-const ios_moved_keys = @import("ios_moved_keys.zig");
+const removed_targets = @import("removed_targets.zig");
+const removed_backends = @import("removed_backends.zig");
+const removed_scripting = @import("removed_scripting.zig");
+const removed_studio = @import("removed_studio.zig");
 const target_keys = @import("target_keys.zig");
 
 // ============================================================================
@@ -376,7 +370,7 @@ fn extractParamsBags(gpa: std.mem.Allocator, source: [:0]const u8) !?ExtractedBa
             },
             else => {
                 std.debug.print(
-                    "labelle-assembler: plugin '{s}': `.params` must be a struct literal, e.g. `.params = .{{ .language = \"lua\" }}`.\n",
+                    "labelle-assembler: plugin '{s}': `.params` must be a struct literal, e.g. `.params = .{{ .grid_size = 32 }}`.\n",
                     .{entry_label},
                 );
                 return error.InvalidPluginParams;
@@ -491,9 +485,20 @@ fn parseTypedDiag(
     // (labelle-cli#405): name the key and its new home instead of the typed
     // parse's bare "unexpected field". Malformed ZON is left to the typed parse.
     try android_moved_keys.check(gpa, source);
-    // Likewise the whole `.ios` block moved to providers/ios.json
-    // (labelle-ios provider, labelle-cli#471 I4).
-    try ios_moved_keys.check(gpa, source);
+    // A removed target (`.platform = .ios` or an `.ios` block,
+    // labelle-assembler#951): say it was removed instead of the typed
+    // parse's bare unknown-enum-tag / "unexpected field".
+    try removed_targets.check(gpa, source);
+    // A removed backend (`.backend = .sokol`, labelle-assembler#914, or
+    // `.backend = .raylib`, labelle-assembler#941): say it
+    // was removed instead of the typed parse's bare unknown-enum-tag error.
+    try removed_backends.check(gpa, source);
+    // labelle-scripting still attached (labelle-assembler#915): say the
+    // support was removed instead of generating without it.
+    try removed_scripting.check(gpa, source);
+    // `.editor_preview` (labelle-studio Play mode, labelle-assembler#916):
+    // say the studio support was removed instead of "unexpected field".
+    try removed_studio.check(gpa, source);
     const cfg = try zon_owned.fromSliceAlloc(config.ProjectConfig, gpa, source, diag, .{});
     // Defensive: the pre-pass only ever drops a ParseZon the typed parse
     // reproduces, so a source that reaches here has already passed the
@@ -979,10 +984,9 @@ pub fn freeResolvedList(gpa: std.mem.Allocator, list: *std.ArrayList(ResolvedPlu
 /// resolve the final param set (project values + schema defaults, in SCHEMA
 /// order — deterministic output owned by the plugin author).
 ///
-/// Returns null — no params module — for the two schema-less OK shapes:
-/// no/empty bag, and the native `language`-only fast path (see the module
-/// doc's supersede semantics). A schema-less plugin with any other param is
-/// `error.UnknownPluginParam`. With a schema, the errors are:
+/// Returns null — no params module — for a schema-less plugin with no/empty
+/// bag. A schema-less plugin with a param is `error.UnknownPluginParam`.
+/// With a schema, the errors are:
 ///
 ///   - `error.UnknownPluginParam`         — bag key not in the schema
 ///   - `error.PluginParamTypeMismatch`    — value shape ≠ declared type
@@ -1000,25 +1004,10 @@ pub fn validateAndResolve(
 ) !?[]ResolvedParam {
     if (schema.len == 0) {
         if (bag.len == 0) return null;
-        // Native fast path (#589 compat): a schema-less plugin whose bag is
-        // exactly the singular string `language` — the shape every published
-        // scripting pin uses — is the language policy's business, not ours.
-        // Deliberately STRING-only: the enum-literal spelling
-        // (`.language = .lua`) belongs to the schema world, so against a
-        // schema-less plugin it takes the LOUD error below (which names the
-        // fix) rather than widening the legacy surface. The policy accessor
-        // (`PluginDep.declaredLanguage`) recognizes both spellings, so the
-        // one-language checks still ran before this error fires.
-        if (bag.len == 1 and std.mem.eql(u8, bag[0].name, "language") and bag[0].value == .str) {
-            return null;
-        }
-        const offender = for (bag) |p| {
-            if (!std.mem.eql(u8, p.name, "language") or p.value != .str) break p;
-        } else bag[0];
         std.debug.print(
             "labelle-assembler: plugin '{s}' accepts no params — its plugin.labelle declares no `.{s}` — but the project sets param '{s}'.\n" ++
-                "  schema-less plugins accept only the native `.language` string; remove the param or upgrade the plugin.\n",
-            .{ plugin_name, SCHEMA_KEY, offender.name },
+                "  remove the param or upgrade the plugin.\n",
+            .{ plugin_name, SCHEMA_KEY, bag[0].name },
         );
         return error.UnknownPluginParam;
     }
@@ -1381,7 +1370,6 @@ test "parseProjectConfig: heterogeneous bag parses; bag attached; other fields i
     try testing.expect(cfg.plugins[1].params_bag == null);
     // The blanked `.{}` parses to a present-but-empty typed Params.
     try testing.expect(cfg.plugins[0].params != null);
-    try testing.expect(cfg.plugins[0].params.?.language == null);
 }
 
 test "parseProjectConfig: `.wasm_threads` in project.labelle is rejected (labelle-web#24)" {
@@ -1419,25 +1407,27 @@ test "parseProjectConfig: `.plugin_events = .all` parses; omitted defaults to .c
     try testing.expectEqual(config.PluginEventsMode.consumed, cfg_default.plugin_events);
 }
 
-test "parseProjectConfig: the legacy `.language` bag keeps its typed spelling AND rides the bag (#589 compat)" {
+test "parseProjectConfig: a project that still attaches labelle-scripting fails with ScriptingRemoved (#915)" {
     const src: [:0]const u8 =
         \\.{
         \\    .name = "lua-game",
         \\    .plugins = .{
-        \\        .{ .name = "labelle-scripting", .version = "0.1.0", .params = .{ .language = "lua" } },
+        \\        .{ .name = "scripting", .repo = "github.com/labelle-toolkit/labelle-scripting", .version = "0.2.1", .params = .{ .language = "lua" } },
         \\    },
         \\}
     ;
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
-    const cfg = try parseProjectConfig(arena.allocator(), src);
+    try testing.expectError(error.ScriptingRemoved, parseProjectConfig(arena.allocator(), src));
+}
 
-    const bag = cfg.plugins[0].params_bag.?;
-    try testing.expectEqual(@as(usize, 1), bag.len);
-    try testing.expectEqualStrings("language", bag[0].name);
-    try testing.expectEqualStrings("lua", bag[0].value.str);
-    // The language policy reads the declaration through declaredLanguage.
-    try testing.expectEqualStrings("lua", cfg.plugins[0].declaredLanguage().?);
+test "parseProjectConfig: a project that still sets `.editor_preview` fails with StudioRemoved (#916)" {
+    const src: [:0]const u8 =
+        \\.{ .name = "studio-game", .editor_preview = true }
+    ;
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    try testing.expectError(error.StudioRemoved, parseProjectConfig(arena.allocator(), src));
 }
 
 test "parseProjectConfig: no `.params` in the source is the plain typed parse (byte-identical path)" {
@@ -1522,6 +1512,42 @@ test "parseProjectConfig: `.prebuild` is strict inside — an unknown step key s
         \\    .name = "typo-step",
         \\    .prebuild = .{ .{ .run = .{ "make" }, .outpus = .{ "a.png" } } },
         \\}
+    ;
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    try testing.expectError(error.ParseZon, parseProjectConfig(arena.allocator(), src));
+}
+
+test "parseProjectConfig: a manifest carrying `.build_number` parses; the assembler never reads it (#686)" {
+    // SCHEMA ONLY on this side, like `.prebuild`: `labelle bundle` reads it
+    // (labelle-cli#363) as an optional string overriding the derived
+    // `CFBundleVersion`. Before #686 this manifest failed `generate` with
+    // `unexpected field 'build_number'`.
+    const src: [:0]const u8 =
+        \\.{ .name = "bundle-game", .version = "1.0.0", .build_number = "42" }
+    ;
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const cfg = try parseProjectConfig(arena.allocator(), src);
+    try testing.expectEqualStrings("bundle-game", cfg.name);
+    try testing.expectEqualStrings("42", cfg.build_number.?);
+}
+
+test "parseProjectConfig: a manifest WITHOUT `.build_number` is unchanged — the field defaults null (#686)" {
+    const src: [:0]const u8 =
+        \\.{ .name = "no-build-number-game" }
+    ;
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const cfg = try parseProjectConfig(arena.allocator(), src);
+    try testing.expect(cfg.build_number == null);
+}
+
+test "parseProjectConfig: `.build_number` must be a string — a bare integer still hard-fails (#686)" {
+    // The CLI field is `?[]const u8` (dotted `a.b.c` is allowed), so the two
+    // schemas must agree on the type, not just the name.
+    const src: [:0]const u8 =
+        \\.{ .name = "int-build-number", .build_number = 42 }
     ;
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
@@ -1738,9 +1764,15 @@ test "validateAndResolve: schema-less + empty bag → null (no module, byte iden
     try testing.expect((try validateAndResolve(testing.allocator, "plain", &.{}, &.{})) == null);
 }
 
-test "validateAndResolve: schema-less + the singular string `language` → null (native fast path, #589 pins)" {
+test "validateAndResolve: schema-less + `language` is an ordinary unknown param (#915)" {
+    // No scripting special case any more: the removal hint belongs to the
+    // labelle-scripting entry itself (removed_scripting.zig), not to every
+    // plugin that happens to receive a `language` key.
     const bag = [_]Param{.{ .name = "language", .value = .{ .str = "lua" } }};
-    try testing.expect((try validateAndResolve(testing.allocator, "labelle-scripting", &bag, &.{})) == null);
+    try testing.expectError(
+        error.UnknownPluginParam,
+        validateAndResolve(testing.allocator, "plain", &bag, &.{}),
+    );
 }
 
 test "validateAndResolve: schema-less + any other param is an unknown-param error" {
@@ -1748,15 +1780,6 @@ test "validateAndResolve: schema-less + any other param is an unknown-param erro
     try testing.expectError(
         error.UnknownPluginParam,
         validateAndResolve(testing.allocator, "plain", &bag, &.{}),
-    );
-    // Even beside a legal language entry.
-    const mixed = [_]Param{
-        .{ .name = "language", .value = .{ .str = "lua" } },
-        .{ .name = "grid_size", .value = .{ .int = 32 } },
-    };
-    try testing.expectError(
-        error.UnknownPluginParam,
-        validateAndResolve(testing.allocator, "plain", &mixed, &.{}),
     );
 }
 
@@ -1957,34 +1980,20 @@ test "parseProjectConfig: a moved `.android` packaging key fails with the provid
     }
 }
 
-test "parseProjectConfig: a moved `.ios` key fails with the provider hint (labelle-cli#471 I4)" {
-    // As for `.android`: a distinct error proves the hinting path ran, not
-    // just the typed parse's bare ParseZon.
-    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+test "parseProjectConfig: an `.ios` block, empty or not, fails with TargetRemoved (#951)" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
-    const removed = [_][:0]const u8{
+    const srcs = [_][:0]const u8{
+        ".{ .name = \"g\", .ios = .{} }",
         ".{ .name = \"g\", .ios = .{ .app_name = \"G\" } }",
-        ".{ .name = \"g\", .ios = .{ .bundle_id = \"com.labelle.g\" } }",
-        ".{ .name = \"g\", .ios = .{ .team_id = \"ABCDE12345\" } }",
-        ".{ .name = \"g\", .ios = .{ .minimum_ios = \"15.0\" } }",
-        ".{ .name = \"g\", .ios = .{ .orientation = .landscape } }",
-        ".{ .name = \"g\", .ios = .{ .device_family = \"1,2\" } }",
-        ".{ .name = \"g\", .ios = .{ .simulator = .{ .device = null } } }",
-        ".{ .name = \"g\", .ios = .{ .destination = \"simulator\" } }",
-        // Also through the `.params` extraction path.
+        ".{ .name = \"g\", .ios = .{ .bundle_idd = \"x\" } }",
+        ".{ .name = \"g\", .platform = .ios }",
+        // Alongside a `.plugins` entry whose `.params` the tolerant pass blanks.
         ".{ .name = \"g\", .plugins = .{ .{ .name = \"p\", .version = \"1.0.0\", .params = .{ .x = 1 } } }, .ios = .{ .bundle_id = \"com.labelle.g\" } }",
     };
-    for (removed) |src| {
-        try testing.expectError(error.IosKeyMovedToProvider, parseProjectConfig(arena.allocator(), src));
+    for (srcs) |src| {
+        try testing.expectError(error.TargetRemoved, parseProjectConfig(arena.allocator(), src));
     }
-}
-
-test "parseProjectConfig: an empty `.ios` block parses; a typo in it is a strict parse error (labelle-cli#471 I4)" {
-    var arena = std.heap.ArenaAllocator.init(testing.allocator);
-    defer arena.deinit();
-    const cfg = try parseProjectConfig(arena.allocator(), ".{ .name = \"g\", .ios = .{} }");
-    try testing.expect(cfg.ios != null);
-    try testing.expectError(error.ParseZon, parseProjectConfig(arena.allocator(), ".{ .name = \"g\", .ios = .{ .bundle_idd = \"x\" } }"));
 }
 
 test "parseProjectConfig: the three kept `.android` codegen keys still parse (labelle-cli#405)" {

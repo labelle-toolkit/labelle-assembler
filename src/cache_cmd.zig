@@ -200,7 +200,7 @@ pub fn cmdInstall(allocator: std.mem.Allocator, io: std.Io, args: *std.process.A
             // local override made the resolver answer yes for every
             // version, so nothing was fetched.
             if (!try cache.isFrameworkVersionCached(allocator, pkg, version)) {
-                fetchFrameworkWithFallback(allocator, pkg, version) catch |err| {
+                fetchFrameworkWithFallback(allocator, pkg, version, .keep_complete) catch |err| {
                     std.log.err("labelle-assembler install: failed to fetch {s} {s}: {s}", .{ pkg, version, @errorName(err) });
                     std.process.exit(1);
                 };
@@ -252,7 +252,9 @@ pub fn cmdInstall(allocator: std.mem.Allocator, io: std.Io, args: *std.process.A
         std.log.err("labelle-assembler install: could not repair the cache slot for {s} {s}: {s}", .{ pkg_name, version, @errorName(err) });
         std.process.exit(1);
     };
-    fetchFrameworkWithFallback(allocator, pkg_name, version) catch |err| {
+    // Explicit request for this version: refresh the slot even when it is
+    // already complete (a moving ref such as `main`, or a damaged tree).
+    fetchFrameworkWithFallback(allocator, pkg_name, version, .replace) catch |err| {
         std.log.err("labelle-assembler install: failed to fetch {s}: {s}", .{ pkg_name, @errorName(err) });
         std.process.exit(1);
     };
@@ -852,7 +854,7 @@ pub fn ensureCache(allocator: std.mem.Allocator, cfg: config.ProjectConfig) !voi
         // that goes stale, so it is refreshed rather than probed (#704).
         if (try refreshExplicitLocalSlot(allocator, pkg.name)) continue;
         if (!try cache.isFrameworkCached(allocator, pkg.name, pkg.version)) {
-            try fetchFrameworkWithFallback(allocator, pkg.name, pkg.version);
+            try fetchFrameworkWithFallback(allocator, pkg.name, pkg.version, .keep_complete);
         }
     }
 
@@ -878,7 +880,7 @@ pub fn ensureCache(allocator: std.mem.Allocator, cfg: config.ProjectConfig) !voi
     // needs no native libs/toolchain, on any host). Once null is an EXTRACTED
     // external backend (the flip, #386 Phase 6c), it must be in the cache for that
     // tests-target generate even when the PROJECT's own backend is something else
-    // (raylib/sokol/…). Fetch it here so every project's `install` covers its tests
+    // (bgfx/wgpu/…). Fetch it here so every project's `install` covers its tests
     // target. null is now an EXTRACTED external backend (#386 Phase 6c) —
     // `builtinProvider(.null)` returns the labelle-null package and no
     // `builtinProvider` arm returns null anymore, so `effectiveBackendPackage()`
@@ -905,7 +907,7 @@ pub fn ensureCache(allocator: std.mem.Allocator, cfg: config.ProjectConfig) !voi
 
 /// Fetch a framework package: symlink from the monorepo checkout when the
 /// assembler is running inside it, else shallow-clone from the repo.
-fn fetchFrameworkWithFallback(allocator: std.mem.Allocator, name: []const u8, version: []const u8) !void {
+fn fetchFrameworkWithFallback(allocator: std.mem.Allocator, name: []const u8, version: []const u8, policy: cache.SlotPolicy) !void {
     // An explicit `local:` pin is a source path, never a git ref. Falling
     // through to the fetcher with one built a release URL out of it and
     // 404ed (#704 repro B); falling through to auto-discovery first would
@@ -942,7 +944,7 @@ fn fetchFrameworkWithFallback(allocator: std.mem.Allocator, name: []const u8, ve
         }
     }
     std.log.info("  fetching {s} {s} (remote)", .{ name, version });
-    try cache.fetchFrameworkPackage(allocator, name, version);
+    try cache.fetchFrameworkPackage(allocator, name, version, policy);
 }
 
 /// Fetch assembler-bundled packages (backends, ecs, gui): symlink from the
@@ -1073,6 +1075,8 @@ fn purgeLegacyFrameworkSlot(allocator: std.mem.Allocator, package: []const u8, v
     // and `isFrameworkCached` would then accept it as the pinned release
     // (#688 review round 5). Abort the install instead.
     _ = try cache.purgeLegacyLocalSlot(allocator, slot, version);
+    // #792: a suffixed pin's slot an older assembler filled from a branch.
+    _ = try cache.purgePreTagBranchSlot(allocator, slot, version);
 }
 
 /// Walk up from the assembler executable's directory looking for the
@@ -1177,7 +1181,7 @@ test "replaceVersionField inserted field round-trips through the ZON parser" {
         \\.{
         \\    .name = "g",
         \\    .title = "g",
-        \\    .backend = .raylib,
+        \\    .backend = .sdl,
         \\    .ecs = .zig_ecs,
         \\}
         \\

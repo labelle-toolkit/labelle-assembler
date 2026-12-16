@@ -23,8 +23,8 @@ const ProjectConfig = config.ProjectConfig;
 ///
 /// LIVE AUTO-DETECTION (the #472 P2 cutover shipped): whether this fires on a
 /// real `generate` depends ONLY on the resolved backend package shipping the
-/// file — no caller opt-in. The in-tree sokol package (`local:backends/sokol`)
-/// and the v2 fixtures ship one; a fetched provider repo opts in per-repo by
+/// file — no caller opt-in. The in-tree v2 fixtures
+/// (`local:backends/bgfx_v2`, …) ship one; a fetched provider repo opts in per-repo by
 /// adding the file. When it fires, the detected name is threaded through every
 /// downstream site (template selection, loop-style, build.zig/zon, hook staging)
 /// — see test/build_zig_tests.zig `MANIFEST_V2_GENERATE_CUTOVER`. For a
@@ -86,4 +86,21 @@ pub fn resolveLifecycleOverride(
     defer zon_owned.free(allocator, m);
     const entry = manifest_v2_splice.platformEntry(m, cfg.platform) orelse return null;
     return entry.lifecycle;
+}
+
+/// Resolve the loop-path preview readback (assembler#943) from the v2 backend
+/// manifest's `.platforms[<platform>].preview_readback`. `.none` when no v2
+/// manifest is detected, the platform has no entry, or the load fails (same
+/// swallow-and-fall-back probing discipline as the resolvers above).
+pub fn resolvePreviewReadbackOverride(
+    allocator: std.mem.Allocator,
+    cfg: ProjectConfig,
+    game_dir: []const u8,
+    backend_manifest_name: ?[]const u8,
+) manifest_v2.BackendManifestV2.PlatformEntry.PreviewReadback {
+    const name = backend_manifest_name orelse return .none;
+    const m = manifest_v2.loadNamedManifest(allocator, cfg, game_dir, name) catch return .none;
+    defer zon_owned.free(allocator, m);
+    const entry = manifest_v2_splice.platformEntry(m, cfg.platform) orelse return .none;
+    return entry.preview_readback;
 }

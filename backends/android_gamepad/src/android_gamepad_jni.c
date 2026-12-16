@@ -1,6 +1,6 @@
 // Android gamepad DETECTION glue (labelle-assembler#248).
 //
-// Bridges sokol's running ANativeActivity to Android's InputManager via JNI so
+// Bridges the backend's running ANativeActivity to Android's InputManager via JNI so
 // labelle-core's `gamepad_source/android.zig` can emit hotplug/identity events.
 // DETECTION / REMOVAL / IDENTITY only — button/axis state is #250.
 //
@@ -301,10 +301,10 @@ void labelle_android_gamepad_init(const void *activity_ptr) {
     g_vm = activity->vm;
 
     // `activity->env` is the JNIEnv of the thread that CREATED the activity
-    // (the Android main thread). sokol runs init_cb and the frame loop on its
-    // own render thread, where that env is INVALID — using it makes every JNI
-    // call below silently fail, so the InputManager enumeration found nothing
-    // and the HUD stayed empty (labelle-engine#261). Attach the current thread
+    // (the Android main thread). A backend that runs init and the frame loop
+    // on its own render thread sees that env as INVALID there — using it
+    // makes every JNI call below silently fail, so the InputManager
+    // enumeration found nothing and the HUD stayed empty (labelle-engine#261). Attach the current thread
     // to the VM to obtain a JNIEnv valid HERE; fall back to the stored env only
     // if attach somehow fails (harmless on a single-threaded config).
     JNIEnv *env = NULL;

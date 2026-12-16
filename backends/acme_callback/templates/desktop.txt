@@ -3,8 +3,8 @@
 // the exported init/frame/cleanup callbacks; the generated game splits init from
 // the per-frame tick, so `runner` lives at module scope (declared through the
 // module_vars hole) and the teardown runs in the exported `cleanup` callback
-// (the cleanup_code hole). Restricted to the fixed, declared hole set — no sokol
-// readback / imgui-bridge / bgfx-shell holes (those are backend-private and stay
+// (the cleanup_code hole). Restricted to the fixed, declared hole set — no
+// imgui-bridge / bgfx-shell holes (those are backend-private and stay
 // keyed to the built-in branches).
 var g: AssembledGame = undefined;
 {{hooks_init_block}}

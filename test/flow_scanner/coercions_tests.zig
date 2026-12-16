@@ -318,7 +318,7 @@ pub const PluginCoercionsDiscovery = struct {
         const cfg: generator.ProjectConfig = .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = &.{.{ .name = "fake_box2d", .repo = repo }},
         };

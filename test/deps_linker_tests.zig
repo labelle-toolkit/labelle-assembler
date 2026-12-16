@@ -23,9 +23,9 @@ pub const FreeDepEntries = struct {
             .abs_path = try alloc.dupe(u8, "/tmp/core"),
         });
         try deps_list.append(alloc, .{
-            .zon_name = try alloc.dupe(u8, "labelle_sokol"),
-            .link_name = try alloc.dupe(u8, "labelle-sokol"),
-            .abs_path = try alloc.dupe(u8, "/tmp/sokol"),
+            .zon_name = try alloc.dupe(u8, "labelle_bgfx"),
+            .link_name = try alloc.dupe(u8, "labelle-bgfx"),
+            .abs_path = try alloc.dupe(u8, "/tmp/bgfx"),
         });
         try deps_list.append(alloc, .{
             .zon_name = try alloc.dupe(u8, "labelle_gui"),

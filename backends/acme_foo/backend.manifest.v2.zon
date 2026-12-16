@@ -5,8 +5,8 @@
     // "acme_foo", .. }`) with NO matching `Backend` enum tag, and it declares a
     // NON-`labelle.` canonical id (`acme.foo`). It must resolve + generate a valid
     // build.zig entirely through `backend_registry` + THIS v2 manifest — never
-    // touching the closed `Backend` enum (whose `cfg.backend` sits at its
-    // meaningless `.raylib` default for a name-only backend).
+    // touching the closed `Backend` enum (a name-only backend has no tag:
+    // `effectiveBackend()` is null).
     //
     // Modeled on `backends/null_v2`: the SIMPLEST v2 shape — fully declarative,
     // HOOKLESS, headless desktop-only, pure-Zig with zero native deps. This is a

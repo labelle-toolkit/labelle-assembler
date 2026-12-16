@@ -13,7 +13,7 @@
 //! Today "unify every `labelle-core` onto the app's single `core_mod`" is
 //! enforced by scattered `overrideImport` calls, each with a subtly different key
 //! spelling and target module, each an `if`-guarded landmine (§5 table). The
-//! concrete sites in `build_zig.txt` (repeated per-platform in `.deps`/`.ios_deps`/
+//! concrete sites in `build_zig.txt` (repeated per-platform in `.deps`/
 //! `.android_deps` footers), that this ONE walk generalizes:
 //!
 //!   * `:28`  `gfx_mod`   ← `labelle-core`  (fixed diamond)
@@ -23,8 +23,6 @@
 //!            tilemap}` sub-packages ← `labelle-core`
 //!   * `:71`  raylib `backend_input` ← `labelle-core`   (hyphen key)
 //!   * `:85`  raylib transitive `sdl_gamepad` ← `labelle_core` (underscore, guard)
-//!   * `:108` sokol transitive `sdl_gamepad` ← `labelle_core` (underscore, guard)
-//!   * `:118` sokol Linux `backend_input` ← `labelle-core`   (hyphen, guard)
 //!   * `:141` sdl `backend_input` ← `labelle_core`  (UNDERSCORE — SDL spells it
 //!            differently, #258)
 //!   * `:162` bgfx transitive `sdl_gamepad` ← `labelle_core` (underscore, guard)
@@ -464,7 +462,7 @@ test "real backend shape fully unifies to the two singletons" {
     g.link(engine, "labelle-core", g.mod("engine_stale_core"));
 
     // backend `input` reaches core transitively through sdl_gamepad
-    // (underscore key), like desktop raylib/sokol/bgfx.
+    // (underscore key), like desktop bgfx.
     const input = g.mod("input");
     const sdl_gamepad = g.mod("sdl_gamepad");
     g.link(input, "sdl_gamepad", sdl_gamepad);

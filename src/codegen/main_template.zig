@@ -27,14 +27,12 @@ const config = @import("../config.zig");
 const script_scanner = @import("../script_scanner.zig");
 const scene_manifest = @import("../scene_manifest.zig");
 const tilemap_scan = @import("../tilemap_scan.zig");
-const scripting = @import("../scripting_splice.zig");
 const scan = @import("scan.zig");
 const validate = @import("validate.zig");
 const context = @import("context.zig");
 const hooks_block = @import("blocks/hooks.zig");
 const resource_loader = @import("blocks/resource_loader.zig");
 const manifest_v2 = @import("manifest_v2.zig");
-const ios_selfinfo = @import("ios_selfinfo.zig");
 
 /// Manifest-driven run-loop splice (pluggable-backends RFC, assembler#378).
 /// When non-null, the run-loop style was resolved from the backend manifest's
@@ -56,6 +54,14 @@ pub threadlocal var loop_style_override: ?manifest_v2.BackendManifestV2.Platform
 /// AND drives the render shape for a declared third-party callback backend.
 /// Null keeps the enum-predicate shape verbatim for every built-in.
 pub threadlocal var lifecycle_override: ?manifest_v2.BackendManifestV2.PlatformEntry.Lifecycle = null;
+
+/// Manifest-declared loop-path preview readback (assembler#943). Set by
+/// `root.zig` from the v2 manifest's `.platforms.<platform>.preview_readback`
+/// right before the `generateMainZigFromTemplate` call and cleared after —
+/// the same scoped-threadlocal pattern as `lifecycle_override`. `.none`
+/// emits no readback (control plane only); it is the only signal
+/// `lifecycle/render.zig` reads (#941).
+pub threadlocal var preview_readback_override: manifest_v2.BackendManifestV2.PlatformEntry.PreviewReadback = .none;
 
 /// Pack dir-scan results (Packs RFC §4, labelle-assembler#439). Each entry
 /// carries one pack's scanned component/event/prefab stems + its
@@ -106,17 +112,6 @@ pub threadlocal var tilemap_registrations: []const tilemap_scan.Registration = &
 /// `tilemap_registrations`; false (the default) → locale-less project,
 /// byte-identical main.zig.
 pub threadlocal var i18n_enabled: bool = false;
-
-/// Scripting splice (labelle-assembler#593). Non-null when THE scripting
-/// plugin is attached with `.params.language` (see
-/// `scripting_splice.detect`): drives the `registerScript` registrations,
-/// the module-scope `scripting` alias + `scripting_enabled` flag, and the
-/// per-frame `script_contract.drainEvents` tap. `root.zig` sets this
-/// immediately before the `generateMainZigFromTemplate` call and clears it
-/// after — the same scoped-threadlocal pattern as `pack_scans`, kept off the
-/// ~19-arg generator signature. Null (the default) → script-less project,
-/// byte-identical emission.
-pub threadlocal var scripting_splice: ?scripting.ScriptingSplice = null;
 
 const ProjectConfig = config.ProjectConfig;
 const LayerDef = config.LayerDef;
@@ -311,13 +306,6 @@ pub fn generateMainZigWithAnimations(
         // set by root.zig. False for every existing call site (tests,
         // preview, locale-less projects), so those emit byte-identical output.
         .i18n = i18n_enabled,
-        // Scripting splice (labelle-assembler#593) — read from the
-        // module-level var set by root.zig. Null for every existing call
-        // site (tests, preview, script-less projects), so those emit
-        // byte-identical output.
-        .scripting = scripting_splice,
-        // ios-only (#774): skip the assembler's SelfInfo override when a
-        // template already declares a root `debug`.
     };
 
     var data = tpl.TemplateData{
@@ -548,8 +536,8 @@ pub fn generateMainZigWithAnimations(
 
     // ── Lifecycle section (rendered from backend template, same as procedural path) ──
     // Extracted to codegen/lifecycle/render.zig — the stateful per-backend
-    // dispatch (sokol / raylib-wasm / bgfx-android callback paths + the loop
-    // path for raylib-desktop / sdl / bgfx-desktop / wgpu). `hooks_init` is
+    // dispatch (wasm / bgfx-android callback paths + the loop path for
+    // sdl / bgfx-desktop / wgpu). `hooks_init` is
     // the already-rendered `hooks_init_block` scalar the lifecycle templates
     // re-embed; the manifest-driven `loop_style_override` is read here and
     // passed by value so the render module stays free of the threadlocal.
@@ -558,6 +546,7 @@ pub fn generateMainZigWithAnimations(
         ctx.hooks_init = data.scalars.get("hooks_init_block") orelse "    var hooks = GameHooks{};\n";
         ctx.loop_style_override = loop_style_override;
         ctx.lifecycle_override = lifecycle_override;
+        ctx.preview_readback_override = preview_readback_override;
         const b = try block(allocator, &allocs, struct {
             fn emit(c: *Codegen, w: anytype, _: *[256]u8) !void {
                 try c.renderLifecycle(w, c.lifecycle_tmpl, c.hooks_init, c.loop_style_override, c.lifecycle_override);
@@ -591,12 +580,7 @@ pub fn generateMainZigWithAnimations(
         defer allocator.free(with_axis);
         return @import("preview/wasm_workaround.zig").finalize(allocator, with_axis);
     }
-    if (cfg.platform != .ios) return with_axis;
-    // iOS (#774): the SelfInfo override's owner is decided on the FINAL
-    // rendered text — `ios_selfinfo.finalize` resolves the slot the hook
-    // imports block wrote (override, nothing, or a clear error).
-    defer allocator.free(with_axis);
-    return ios_selfinfo.finalize(allocator, with_axis);
+    return with_axis;
 }
 
 /// Override the value of the engine template's single source-of-truth

@@ -112,22 +112,6 @@ fn overrideImport(m: *std.Build.Module, name: []const u8, module: *std.Build.Mod
     gop.value_ptr.* = module;
 }
 
-/// Unify `labelle-core` onto gfx's sub-packages (`camera`, `spatial_grid`,
-/// `tilemap`) so a `core.YAxis` (and any other core type) produced inside the
-/// `labelle-gfx` module unifies with the type the sub-package expects. gfx#276
-/// crosses this boundary by passing the project `y_axis` into
-/// `camera.CameraWith(...)`. Only override sub-packages that actually import
-/// core (a no-op otherwise — keeps this resilient if gfx restructures).
-fn unifyGfxSubpackageCore(gfx_mod: *std.Build.Module, core_mod: *std.Build.Module) void {
-    const sub_names = [_][]const u8{ "camera", "spatial_grid", "tilemap" };
-    for (sub_names) |sub_name| {
-        const sub = gfx_mod.import_table.get(sub_name) orelse continue;
-        if (sub.import_table.get("labelle-core") != null) {
-            overrideImport(sub, "labelle-core", core_mod);
-        }
-    }
-}
-
 
 /// Generic core+gfx-diamond unification (labelle-assembler#453, design §5).
 /// Replaces the hand-written per-backend `overrideImport` sites AND the fixed

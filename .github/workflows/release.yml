@@ -20,7 +20,41 @@ permissions:
   contents: write
 
 jobs:
+  # The CLI version `init` stamps into `.labelle_version` is the latest
+  # PUBLISHED labelle-cli release (#770). Resolve it ONCE, here, so every
+  # matrix leg below stamps the same value: a CLI release landing mid-run,
+  # or a later "Re-run failed jobs" (which reuses this job's output), can't
+  # give one tag's binaries different defaults.
+  cli-version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+    steps:
+      - name: Resolve latest labelle-cli release
+        id: resolve
+        run: |
+          # Read the pointer the CLI's own release workflow writes LAST, after
+          # every binary has uploaded, so it never names a tag whose release
+          # failed. A bare labelle-cli git tag gives no such guarantee.
+          #
+          # Never fall back to build.zig's default on a fetch error: that is
+          # the stale pin this step exists to replace, so fail the release
+          # instead. (A workflow_dispatch rebuild of an OLD tag stamps the CLI
+          # that is latest NOW, not the one that was latest at tag time.)
+          CLI_LATEST="$(curl -fsSL --connect-timeout 10 --max-time 30 \
+            --retry 3 --retry-all-errors \
+            https://releases.labelle.games/cli/latest.txt | tr -d '[:space:]')"
+          CLI_VERSION="${CLI_LATEST#v}"
+          if ! printf '%s\n' "$CLI_VERSION" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::cli/latest.txt is not a vX.Y.Z release: '$CLI_LATEST'"
+            exit 1
+          fi
+          echo "Stamping labelle-cli $CLI_VERSION as the scaffold's labelle_version"
+          echo "version=$CLI_VERSION" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: cli-version
     strategy:
       matrix:
         include:
@@ -80,16 +114,19 @@ jobs:
           # On `push: tags:` GITHUB_REF_NAME is the tag; on workflow_dispatch
           # it's the workflow's branch, so fall back to the dispatch input.
           RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+          CLI_VERSION: ${{ needs.cli-version.outputs.version }}
         run: |
           VERSION="${RELEASE_TAG#v}"
-          # Stamp ONLY the assembler's own version (the tag). The cli/core/
-          # engine/gfx scaffold defaults come from build.zig's curated set —
-          # stamping the assembler tag into them scaffolded projects pinned to
-          # nonsense versions like `core_version = "0.91.0"` (labelle-cli#322).
+          # Stamp the assembler's own version (the tag) and the CLI version
+          # resolved once by the `cli-version` job. The core/engine/gfx
+          # scaffold defaults come from build.zig's curated set — stamping the
+          # assembler tag into them scaffolded projects pinned to nonsense
+          # versions like `core_version = "0.91.0"` (labelle-cli#322).
           zig build \
             -Dtarget=${{ matrix.target }} \
             -Doptimize=ReleaseSafe \
-            -Dassembler_version="$VERSION"
+            -Dassembler_version="$VERSION" \
+            -Dcli_version="$CLI_VERSION"
 
       - name: Rename binary
         # Windows targets produce `labelle-assembler.exe`; every other target
@@ -188,136 +225,3 @@ jobs:
           # On `push: tags:` this is implicit; on workflow_dispatch we must
           # pass the tag so assets land on the correct release.
           tag_name: ${{ github.event.inputs.tag || github.ref_name }}
-
-  # Publish the same binaries to the shared R2 bucket, mirroring labelle-cli's
-  # `upload-r2` job (objects at assembler/<tag>/<asset>, latest tag in
-  # assembler/latest.txt). labelle-studio's fetch-sidecars sources the
-  # assembler from here; the GitHub release above stays as its fallback.
-  # Runs alongside `release` (both only need `build`), so a broken R2 upload
-  # never blocks the GitHub release, and vice versa.
-  upload-r2:
-    needs: build
-    runs-on: ubuntu-latest
-    name: Upload to R2
-    # Just downloads the built artifacts and copies them to R2 — seconds of
-    # work; 10 is plenty and bounds a stuck runner.
-    timeout-minutes: 10
-
-    env:
-      # R2_ACCOUNT_ID + R2_BUCKET are already provisioned as repo secrets; the
-      # endpoint is the account's S3 API host (same shape labelle-cli uses).
-      R2_BUCKET: ${{ secrets.R2_BUCKET }}
-      R2_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
-
-    steps:
-      - name: Download all artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: artifacts
-
-      - name: Upload to R2
-        env:
-          # The R2 API token doubles as the AWS creds the CLI reads; also
-          # expose the raw R2_* names so the gate below can probe them
-          # (secrets are not readable in job/step `if:` expressions).
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          # R2's S3 API needs a region; "auto" is Cloudflare's documented value.
-          # The preinstalled aws CLI v2 (>=2.23) also sends integrity checksums
-          # R2 rejects, so downgrade calculation/validation to when_required
-          # (same compat settings labelle-studio's R2 upload uses).
-          AWS_DEFAULT_REGION: auto
-          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
-          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
-          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
-          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          # On `push: tags:` github.ref_name is the tag; on workflow_dispatch
-          # it's the workflow branch, so fall back to the dispatch input. Kept
-          # with the leading `v` so the R2 tag path + latest.txt match what
-          # studio's fetch-sidecars reads back (it uses the value verbatim).
-          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
-        run: |
-          # Gate the whole upload on the credential secrets being present so a
-          # release run stays green before the R2 API token is added. The
-          # endpoint is built from R2_ACCOUNT_ID (job env), so it's gated too:
-          # if it were unset the endpoint would be a malformed
-          # `https://.r2.cloudflarestorage.com` and the job would FAIL instead
-          # of taking the intended green-skip. Once the R2 API token lands and
-          # the next tag is cut, this lights up and studio starts sourcing the
-          # assembler from R2 (its GitHub-release fallback goes dormant).
-          if [ -n "$R2_ACCOUNT_ID" ] && [ -n "$R2_ACCESS_KEY_ID" ] && \
-             [ -n "$R2_SECRET_ACCESS_KEY" ] && [ -n "$R2_BUCKET" ]; then
-            VERSION="$RELEASE_TAG"
-
-            # download-artifact (no merge-multiple) lays each matrix artifact
-            # out as artifacts/<name>/<name>; the R2 key is the DIR name, so
-            # that the object is labelle-assembler-<os>-<arch> — byte-for-byte
-            # what studio's fetch-sidecars requests
-            # (assembler/<tag>/labelle-assembler-<os>-<arch>).
-            #
-            # Flatten to those names FIRST, then checksum and upload from the
-            # same flattened dir. That ordering is the point: the manifest
-            # then describes exactly the bytes that get published, under
-            # exactly the keys they are published as.
-            mkdir -p flat
-            for dir in artifacts/*/; do
-              name=$(basename "$dir")
-              for file in "$dir"*; do
-                cp "$file" "flat/$name"
-              done
-            done
-
-            # R2 is a SEPARATE distribution channel from the GitHub release —
-            # studio's fetch-sidecars sources the assembler here and only
-            # falls back to the release — so it needs its own manifest, or
-            # everything fetched from R2 stays unverifiable (#616).
-            #
-            # Identical algorithm, format and filenames to the `release` job's
-            # step, over the same five artifacts, so the two manifests are
-            # byte-identical and a consumer can cross-check one channel
-            # against the other. Same three guards, same reasons: exactly five
-            # lines, plain two-space text form, and a `shasum -c` self-check.
-            ( cd flat && shasum -a 256 labelle-assembler-* > SHA256SUMS )
-            cat flat/SHA256SUMS
-            test "$(wc -l < flat/SHA256SUMS)" -eq 5
-            if grep -qvE '^[0-9a-f]{64}  labelle-assembler-[a-z0-9_]+-[a-z0-9_]+$' flat/SHA256SUMS; then
-              echo "::error::R2 SHA256SUMS is not in plain two-space text format"
-              exit 1
-            fi
-            ( cd flat && shasum -a 256 -c SHA256SUMS )
-            ( cd flat && sha256sum -c SHA256SUMS )
-
-            # aws is preinstalled on ubuntu-latest; no `pip install awscli`
-            # (that breaks under Ubuntu 24.04's PEP 668 externally-managed env).
-            #
-            # Upload the BINARIES first and the manifest LAST. Unlike the
-            # GitHub release, R2 objects appear one at a time under a
-            # well-known prefix a consumer can fetch directly, so the order is
-            # observable. A plain `flat/*` glob would publish the manifest
-            # FIRST — C-locale ordering puts uppercase `SHA256SUMS` ahead of
-            # the lowercase `labelle-assembler-*` names — leaving a window
-            # where the manifest describes binaries that are not there yet,
-            # which an interrupted run would leave in place indefinitely.
-            # Publishing it last makes its presence mean "all five landed".
-            for file in flat/labelle-assembler-*; do
-              aws s3 cp "$file" "s3://$R2_BUCKET/assembler/$VERSION/$(basename "$file")" \
-                --endpoint-url "$R2_ENDPOINT"
-            done
-            aws s3 cp flat/SHA256SUMS "s3://$R2_BUCKET/assembler/$VERSION/SHA256SUMS" \
-              --endpoint-url "$R2_ENDPOINT"
-
-            # Only advance the latest.txt pointer on a real tag push. A
-            # workflow_dispatch run can rebuild an OLDER tag; overwriting
-            # latest.txt there would downgrade studio consumers that follow it.
-            # Re-uploading a prior version's per-tag objects (above) is harmless.
-            if [ "$GITHUB_EVENT_NAME" = "push" ]; then
-              echo "$VERSION" | aws s3 cp - "s3://$R2_BUCKET/assembler/latest.txt" \
-                --endpoint-url "$R2_ENDPOINT"
-              echo "Released $VERSION to R2 (advanced assembler/latest.txt)"
-            else
-              echo "::notice::Backfilled $VERSION artifacts to R2 via $GITHUB_EVENT_NAME; left assembler/latest.txt unchanged so consumers aren't downgraded."
-            fi
-          else
-            echo "::notice::R2 creds absent — skipping upload (add R2_ACCESS_KEY_ID + R2_SECRET_ACCESS_KEY; R2_ACCOUNT_ID + R2_BUCKET are already set)"
-          fi

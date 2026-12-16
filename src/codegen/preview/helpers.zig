@@ -1,5 +1,5 @@
-//! Module-scope preview helper snippets (clock/getenv wrapper + raylib
-//! desktop PBO readback bridges). Extracted from `preview.zig`.
+//! Module-scope preview helper snippets (clock/getenv wrapper + the
+//! loop-path PBO readback bridges). Extracted from `preview.zig`.
 
 /// Module-scope helpers the preview blocks rely on. `getenv` and
 /// `clock_gettime` are at module scope because `extern "c" fn`
@@ -26,22 +26,19 @@ pub const PREVIEW_HELPERS =
     \\
 ;
 
-/// Raw GL externs + constants needed for the raylib desktop PBO-based
-/// async readback path. Raylib links the platform's OpenGL loader on
-/// desktop (CGL / GLX / WGL), so PBO entry points are present as
-/// regular `extern "c"` symbols — `@extern` here resolves them at link
-/// time without any extra dependency.
+/// Module-scope bridge fns for the loop-path PBO readback: they wrap
+/// `engine.Preview` methods behind the `*anyopaque` vtable the backend's
+/// `window.preview_pbo` takes.
 ///
-/// Concatenated into `module_vars` for raylib-desktop only. Other
-/// loop backends (sdl/bgfx/wgpu) don't use these and don't ship them
-/// (their readback story is a separate ticket). The constants are GL
-/// 2.1 / 3.3 core values — stable across drivers and platforms.
+/// Concatenated into `module_vars` for a loop backend whose manifest
+/// declares `.preview_readback = .window_preview_pbo` (bgfx desktop,
+/// assembler#943). Other loop backends (sdl/wgpu/null) don't get them.
 pub const PREVIEW_READBACK_HELPERS =
     \\
     \\// ── Preview readback bridges (labelle-assembler#140) ──
     \\// All GL state + PBO ring + per-frame readback machinery now
-    \\// lives in the external labelle-raylib package
-    \\// (`src/window.zig:preview_pbo`). The
+    \\// lives in the backend package's window module
+    \\// (`window.preview_pbo`). The
     \\// codegen owns only these tiny bridge fns that wrap
     \\// `engine.Preview` methods behind an `*anyopaque` boundary so
     \\// the backend module doesn't need an engine type-import.

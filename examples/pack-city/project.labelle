@@ -48,8 +48,7 @@
 // checkouts): install → generate → full `zig build`, exit 0. The ASSEMBLER
 // is `local:../../` (in-tree source, the examples convention). On the
 // fully-RELEASED `labelle` path this game builds on assembler 0.94.0 —
-// bgfx takes the generic desktop `unifyCoreDiamond` codegen, unaffected by
-// the sokol-desktop byte-anchor gap #611 fixes.
+// bgfx takes the generic desktop `unifyCoreDiamond` codegen.
 .{
     .name = "pack_city",
     .title = "LaBelle — Pack City Showcase",

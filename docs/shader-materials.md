@@ -50,7 +50,8 @@ resources (project `.resources` plus namespaced `<pack>__<name>` pack entries)
 and fails with the file, line, authoring site and closest registered key
 (`error.UnregisteredCatalogKey`, #738). It checks:
 
-- every `.catalog = "<key>"` string literal in `scripts/` and `components/`;
+- every `.catalog = "<key>"` string literal in `scripts/` and `components/`,
+  the game's and every declared pack's (#803);
 - every prefab/scene value, and the string default, of a component field listed in that component's
   `catalog_keys` declaration:
 
@@ -62,12 +63,17 @@ pub const WaterShader = struct {
 };
 ```
 
-A key the game registers from code (the leading string literal of an
-`assets.register("<key>", ...)` or `register...FromMemory("<key>", ...)` call
-in `scripts/` or `components/`) counts as registered. A `catalog_keys` entry
+A key the game or a pack registers from code (the leading string literal of
+an `assets.register("<key>", ...)` or `register...FromMemory("<key>", ...)`
+call in its `scripts/` or `components/`) counts as registered. A `catalog_keys` entry
 that names no field of the component fails `generate` too. A key computed at
-runtime (`.catalog = w.mask`) is not checked here; it still reports
-`AssetNotRegistered` at runtime. Pack sources are not scanned yet (#803).
+runtime (`.catalog = w.mask`, `"fog" ++ suffix`) is not checked here; it still
+reports `AssetNotRegistered` at runtime. String escapes are decoded, and a
+chain of literals (`"fog" ++ "_mask"`) is checked as its concatenation.
+
+A pack component's `catalog_keys` fields are checked wherever the component is
+used: in the game's prefabs and scenes under its namespaced key
+(`<pack>__WaterShader`), and in the pack's own `prefabs/` under its bare name.
 
 A binding that is registered but not yet resident returns `error.TextureNotReady`
 (streaming) or `error.AssetLoadFailed`; retry, do not treat either as fatal.
@@ -84,7 +90,7 @@ The module imports the same `labelle-core` instance as the game. It is wired int
 | mtl | osx | metal |
 | dx11 | windows | s_5_0 |
 
-Every requested variant is compiled with `--type fragment -O 3`. Desktop Windows/Linux require `spv` for the initial Vulkan path; Apple targets require `mtl`; web requires `essl`; Android requires both `essl` and `spv`, because an Android build can run on GLES or Vulkan (the Vulkan default, `auto`, a runtime override, or a GLES fallback). A missing variant fails the build with an error naming the material and every missing target. `labelle generate` already reports it for Android, web and iOS; desktop's `mtl`/`spv` choice depends on `-Dtarget`, so it's reported when the Zig build graph is configured. Absent variants remain empty; no silent fallback or old binary reuse occurs on compilation failure. DX11 is schema/build supported but requires the pinned compiler's DirectX runtime support; it is not part of the four-variant acceptance fixture.
+Every requested variant is compiled with `--type fragment -O 3`. Desktop Windows/Linux require `spv` for the initial Vulkan path; Apple targets require `mtl`; web requires `essl`; Android requires both `essl` and `spv`, because an Android build can run on GLES or Vulkan (the Vulkan default, `auto`, a runtime override, or a GLES fallback). A missing variant fails the build with an error naming the material and every missing target. `labelle generate` already reports it for Android and web; desktop's `mtl`/`spv` choice depends on `-Dtarget`, so it's reported when the Zig build graph is configured. Absent variants remain empty; no silent fallback or old binary reuse occurs on compilation failure. DX11 is schema/build supported but requires the pinned compiler's DirectX runtime support; it is not part of the four-variant acceptance fixture.
 
 Generated `build.zig.zon` adds a separate hash-pinned `material_shaderc` host dependency; framework release pins are unchanged. The host compiler is built automatically by Zig. Set `LABELLE_SHADERC` or `-Dshaderc=<absolute executable>` to reuse a compatible host compiler. The pinned package's `shaders/` includes are always used, even with an executable override. Cross-target games still execute the host tool.
 

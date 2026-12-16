@@ -2,8 +2,8 @@
 //! `.build` block of `plugin.labelle`.
 //!
 //! A plugin that must run an EXTERNAL build producing a linkable artifact
-//! (the native language family: `cargo build` for a Rust scripts module,
-//! `crystal build` + `ld -r`, `go build -buildmode=c-archive`, …) declares
+//! (`cargo build` for a Rust module, `go build -buildmode=c-archive`, …)
+//! declares
 //! the commands and the produced artifact in its manifest:
 //!
 //! ```zon
@@ -29,22 +29,15 @@
 //!      and the next `zig build` re-runs the (internally incremental)
 //!      tool; a generate-time exec would go stale until the next generate;
 //!   2. the concrete cross-compilation triple only EXISTS at build time on
-//!      android/ios (the v2 backend `resolve_target` hooks run inside
+//!      android (the v2 backend `resolve_target` hook runs inside
 //!      build.zig), so a `{target}`-parameterised command cannot be
 //!      resolved at generate time;
 //!   3. `labelle generate && zig build` (the acceptance shape) behaves
 //!      identically either way for the first build.
 //!
-//! The OTHER hook flavor — a generate-time HOST-tool exec — already exists
-//! as the declare-mode runner (`scripting_declare.zig`, #585): it runs
-//! `zig build labelle-declare` inside the staged package while the
-//! assembler itself is running, because its OUTPUT feeds codegen. When a
-//! plugin needs a generic "run this at generate time and feed the
-//! assembler" step, the fold-in path is a `.stage = .generate` variant of
-//! this schema executing declare-style (cache/prefix outside the wiped
-//! deps tree, capability-probed, path-absolutized); until a second
-//! consumer exists the declare mechanics deliberately stay hardcoded
-//! there (see the #586 cross-reference in its module doc).
+//! There is no generate-time HOST-tool flavor: nothing a step produces
+//! feeds codegen. A plugin that needs one would add a `.stage = .generate`
+//! variant of this schema.
 //!
 //! ── Placeholders (the WHOLE templating language) ────────────────────────
 //! Exactly four placeholder forms may appear inside `command` args and
@@ -83,14 +76,12 @@
 //!
 //! ── Per-OS system libraries (`.system_libs`) ────────────────────────────
 //! A linked artifact may need SYSTEM libraries resolved at the game's
-//! final link — the canonical case is a rust `panic = "unwind"` staticlib
-//! (the containment posture the scripting plugin's glue REQUIRES), whose
-//! Linux link set is `gcc_s util rt pthread m dl` (`--print
+//! final link — the canonical case is a rust `panic = "unwind"` staticlib,
+//! whose Linux link set is `gcc_s util rt pthread m dl` (`--print
 //! native-static-libs`), while macOS needs none of them (libSystem) and
 //! linking `gcc_s` there would fail. The need is per target OS, so the
 //! schema is per-OS lists (the `manifest_v2.OsLibs` vocabulary: `.linux`,
-//! `.macos`, `.windows` — desktop v1, matching the platform reach of
-//! native-language steps today):
+//! `.macos`, `.windows` — desktop v1):
 //!
 //! ```zon
 //! .system_libs = .{ .linux = .{ "gcc_s", "util", "rt", "pthread", "m", "dl" } },
@@ -102,36 +93,6 @@
 //! ONE generated build.zig carries every OS's arm and the resolved target
 //! picks. Requires `.link != .none` — system libs accompany a consumed
 //! artifact, they are not a standalone mechanism.
-//!
-//! ── Per-language steps (`.language_builds`) ─────────────────────────────
-//! The manifest-LEVEL `.language_builds` key (labelle-engine#741, the
-//! native-compiled language family) carries per-language step lists in
-//! this same Step schema:
-//!
-//! ```zon
-//! .language_builds = .{
-//!     .{ .language = "rust", .steps = .{ <Step…> } },
-//! },
-//! ```
-//!
-//! Unlike `.build` (which runs for EVERY consumer of the plugin), an entry
-//! applies ONLY when the project's declared `.params.language` matches its
-//! `.language` — a lua game attaching the scripting plugin must not need
-//! cargo. Strictness is scoped to the SELECTED entry: non-selected entries
-//! are probed for `.language` (the schema-stable selection key) and
-//! duplicate-checked, but their step interiors are NOT validated — unknown
-//! keys there WARN instead of failing (see `loadLanguageBuildsFromSource`;
-//! v0.84.0 validated every entry strictly, and the crystal entry's new
-//! `.os`/`.library_paths` keys would have hard-failed every consumer of
-//! the plugin, rust and lua games included — future language entries must
-//! never re-break released assemblers). An entry vocabulary wider than
-//! this assembler's language tables is equally legal. Deliberately a
-//! manifest-level key, NOT a `.build` sub-key: `.build`'s strict subtree
-//! parse would hard-fail assemblers that predate the key, while a
-//! manifest-level key rides the documented `ignore_unknown_fields`
-//! forward-compat. When a plugin declares BOTH, root.zig wires the matched
-//! language steps AFTER the `.build` steps (one chained sequence per
-//! plugin — declared order within each list).
 //!
 //! ── Determinism & safety posture ────────────────────────────────────────
 //! Commands are DECLARED argv arrays in a manifest you can read: no shell
@@ -162,8 +123,8 @@
 //! OLD assemblers ignore a `.build` block entirely (the plugin then fails
 //! at the game's link step with missing symbols — plugin authors that hard
 //! -require build steps should document the minimum assembler). Like every
-//! additive optional key before it (`.resources`, `.packs`,
-//! `requires_language`), `.build` does NOT bump `manifest_version`.
+//! additive optional key before it (`.resources`, `.packs`), `.build` does
+//! NOT bump `manifest_version`.
 //! WITHIN the `.build` subtree, though, unknown keys hard-fail: this
 //! module re-parses just the `.build` node strictly
 //! (`ignore_unknown_fields = false` via `fromZoirNodeAlloc`), because a
@@ -173,21 +134,21 @@
 const std = @import("std");
 const zon_owned = @import("zon_owned.zig");
 const config = @import("config.zig");
+const removed_targets = @import("removed_targets.zig");
 const cache = @import("cache.zig");
 
 /// Directory (under the generated build root) that holds every plugin's
 /// persistent `{cache}` work dir: `<build-root>/plugin-build/<plugin>/`.
 /// Deliberately OUTSIDE `deps/` (wiped and re-hardlinked each generate) so
-/// tool caches survive, mirroring `scripting_declare`'s `declare-tool/`.
+/// tool caches survive.
 pub const CACHE_DIR_NAME = "plugin-build";
 
 pub const PLACEHOLDER_CACHE = "{cache}";
 pub const PLACEHOLDER_PACKAGE = "{package}";
 pub const PLACEHOLDER_TARGET = "{target}";
 /// The crystal `--target` triple for the resolved zig target
-/// (labelle-engine#741 crystal row): `<arch>-apple-darwin` /
-/// `<arch>-linux-gnu`, arch ∈ {aarch64, x86_64} — the exact
-/// `crystalTriple` mapping labelle-scripting's build.zig established.
+/// (labelle-engine#741): `<arch>-apple-darwin` / `<arch>-linux-gnu`,
+/// arch ∈ {aarch64, x86_64}.
 /// Substituted at build time (a shared const in the generated build.zig
 /// that @panics with a pointed message on an unsupported cross-configure;
 /// the generate-time `.os` + platform gates keep supported projects from
@@ -199,8 +160,7 @@ pub const PLACEHOLDER_STATICLIB_PREFIX = "{staticlib:";
 /// Prefix of the parameterized `{crystal_env:VAR}` form — legal ONLY as a
 /// whole `.library_paths` entry (never in argv/artifact/cwd): resolved AT
 /// GENERATE by running `crystal env VAR` and splitting the output on `:`
-/// (labelle-scripting `tools/crystal_lib_paths.zig` is the reference
-/// split — one path per entry, empties skipped, whitespace trimmed.
+/// (one path per entry, empties skipped, whitespace trimmed.
 /// `CRYSTAL_LIBRARY_PATH` is a colon-separated LIST; a whole-value
 /// addLibraryPath would turn any multi-entry environment into one bogus
 /// literal path and lose gc/pcre2 at the final link).
@@ -260,9 +220,7 @@ pub const Step = struct {
     /// pass differs per OS: `ld -r` on macOS, `objcopy` on linux — one
     /// step each, exactly one selected). Orthogonal to `.platforms`
     /// (labelle platform: desktop/android/…): `.os` narrows WITHIN
-    /// desktop. A language entry whose steps leave the target OS without
-    /// any linked artifact fails generate pointedly (root.zig — a Windows
-    /// crystal generate must die up front, not at link time).
+    /// desktop.
     os: []const []const u8 = &.{},
     /// Platform allowlist (labelle platform names). Empty = all.
     platforms: []const []const u8 = &.{},
@@ -285,33 +243,9 @@ const ZonBuildBlock = struct {
     steps: []const Step = &.{},
 };
 
-/// One `.language_builds` entry (module doc): the #586 Step schema,
-/// applied only when the project's declared language matches.
-pub const LanguageBuildEntry = struct {
-    language: []const u8,
-    steps: []const Step = &.{},
-};
-
-/// Parsed `.language_builds` selection for one plugin: the SELECTED
-/// language's entry (parser-owned — the only entry parsed strictly; see
-/// the forward-compat rules on `loadLanguageBuildsFromSource`) and its
-/// steps view, guaranteed non-empty (selection misses load as null).
-pub const LanguageBuilds = struct {
-    entry: LanguageBuildEntry,
-    steps: []const Step,
-    allocator: std.mem.Allocator,
-
-    pub fn deinit(self: *LanguageBuilds) void {
-        zon_owned.free(self.allocator, self.entry);
-        self.entry = .{ .language = "" };
-        self.steps = &.{};
-    }
-};
-
 // ── Errors ─────────────────────────────────────────────────────────────
 //
-//   error.PluginBuildParseError          — `.build`/`.language_builds`
-//                                          subtree rejected (unknown key,
+//   error.PluginBuildParseError          — `.build` subtree rejected (unknown key,
 //                                          wrong shape, bad enum, …)
 //   error.PluginBuildBadStepName         — step name empty/oversized/unsafe
 //   error.PluginBuildEmptyCommand        — a step declared no argv
@@ -337,10 +271,6 @@ pub const LanguageBuilds = struct {
 //                                          `{crystal_env:VAR}` token
 //   error.PluginBuildLibraryPathsWithoutLink — `.library_paths` on a step
 //                                          with link == .none
-//   error.PluginBuildBadLanguageName     — a `.language_builds` entry with
-//                                          an empty/unsafe `.language`
-//   error.PluginBuildDuplicateLanguage   — two `.language_builds` entries
-//                                          naming the same language
 //
 // Raised by root.zig's generate-time wiring (not this loader):
 //
@@ -348,14 +278,6 @@ pub const LanguageBuilds = struct {
 //                                          allowlist (`stepAllowsPlatform`)
 //   error.PluginBuildMissingCwd          — a declared cwd does not exist in
 //                                          the staged package
-//   error.PluginBuildNoStepsForOs        — the selected language entry has
-//                                          no step for the target OS
-//   error.PluginBuildNoArtifactForOs     — the selected language entry's
-//                                          target-OS steps produce no
-//                                          linked artifact (a Windows
-//                                          crystal generate must fail up
-//                                          front, not select an
-//                                          artifact-less chain)
 //   error.CrystalEnvUnavailable          — a `{crystal_env:VAR}` entry
 //                                          needs `crystal env`, which is
 //                                          not runnable on this host
@@ -442,9 +364,7 @@ pub fn crystalEnvVar(entry: []const u8) []const u8 {
 
 /// Append the entries of a colon-separated crystal path value to `out`
 /// (owned dupes): one path per entry, empties skipped, whitespace (the
-/// trailing newline of `crystal env` output) trimmed — the EXACT split of
-/// labelle-scripting's `tools/crystal_lib_paths.zig` reference (its module
-/// doc is the contract this must match).
+/// trailing newline of `crystal env` output) trimmed.
 pub fn appendCrystalPathEntries(
     allocator: std.mem.Allocator,
     value: []const u8,
@@ -488,7 +408,7 @@ pub fn resolveCrystalEnv(
         diag(
             "plugin '{s}' step '{s}' needs `crystal env {s}` ({{crystal_env:{s}}} in .library_paths), " ++
                 "but `crystal` could not be run: {s}\n" ++
-                "  install the crystal toolchain (https://crystal-lang.org/install/) or switch script language",
+                "  install the crystal toolchain (https://crystal-lang.org/install/) or drop the step",
             .{ plugin_name, step_name, var_name, var_name, @errorName(err) },
         );
         return error.CrystalEnvUnavailable;
@@ -741,7 +661,7 @@ fn rootStructField(zoir: std.zig.Zoir, name: []const u8) ?std.zig.Zoir.Node.Inde
     };
 }
 
-/// Strict subtree parse shared by `.build` and `.language_builds`: unknown
+/// Strict subtree parse of the `.build` block: unknown
 /// keys ANYWHERE under the node hard-fail. A Diagnostics is REQUIRED for
 /// leak-freedom, not just messaging: the parser allocates the type-check
 /// failure message unconditionally, and only a Diagnostics ever owns it.
@@ -780,10 +700,8 @@ fn parseStrictSubtree(
     // On success `pdiag` owns nothing — no deinit.
 }
 
-/// Per-step validation shared by `.build` and `.language_builds` (module
-/// doc: one manifest, one validity standard — a non-selected language's
-/// broken step still fails the load). `block_label` names the owning block
-/// in diagnostics.
+/// Per-step validation of a `.build` block. `block_label` names the owning
+/// block in diagnostics.
 fn validateSteps(plugin_name: []const u8, block_label: []const u8, steps: []const Step) !void {
     for (steps, 0..) |step, i| {
         if (!isSafeStepName(step.name)) {
@@ -929,6 +847,20 @@ fn validateSteps(plugin_name: []const u8, block_label: []const u8, steps: []cons
             }
         }
         for (step.platforms) |p| {
+            // A removed target (`ios`, #951) is accepted so a released
+            // plugin keeps loading, but the entry can never match a
+            // platform: `.platforms` is still the step's REQUIRED list, so
+            // `generate` fails (`PluginBuildUnsupportedPlatform`) on any
+            // platform the step does not list. A step that lists only
+            // removed targets therefore fails every generate.
+            if (removed_targets.lookup(p)) |r| {
+                if (!removed_targets.firstTime(&.{ "build_step", plugin_name, block_label, step.name, p })) continue;
+                var buf: [512]u8 = undefined;
+                var w: std.Io.Writer = .fixed(&buf);
+                writeRemovedPlatformWarning(&w, plugin_name, block_label, step.name, r) catch {};
+                std.log.warn("labelle: {s}", .{w.buffered()});
+                continue;
+            }
             const known = blk: {
                 inline for (@typeInfo(config.Platform).@"enum".field_names) |f_name| {
                     if (std.mem.eql(u8, p, f_name)) break :blk true;
@@ -937,13 +869,30 @@ fn validateSteps(plugin_name: []const u8, block_label: []const u8, steps: []cons
             };
             if (!known) {
                 diag(
-                    "plugin '{s}' {s} step '{s}' names unknown platform \"{s}\" (known: desktop, ios, android, wasm)",
+                    "plugin '{s}' {s} step '{s}' names unknown platform \"{s}\" (known: desktop, android, wasm)",
                     .{ plugin_name, block_label, step.name, p },
                 );
                 return error.PluginBuildUnknownPlatform;
             }
         }
     }
+}
+
+/// The warning for a step whose `.platforms` lists a removed target (#951).
+pub fn writeRemovedPlatformWarning(
+    w: *std.Io.Writer,
+    plugin_name: []const u8,
+    block_label: []const u8,
+    step_name: []const u8,
+    r: removed_targets.Removed,
+) std.Io.Writer.Error!void {
+    try w.print("plugin '{s}' {s} step '{s}' lists platform \"{s}\", which can no longer match: ", .{ plugin_name, block_label, step_name, r.name });
+    try removed_targets.writeReason(w, r);
+    try w.print(
+        " The step still requires one of the other platforms it lists, so generating for any platform it does not list fails. " ++
+            "Remove \"{s}\" from the step's `.platforms`.",
+        .{r.name},
+    );
 }
 
 /// `loadFromDir` over an in-memory manifest source (the file-less seam the
@@ -984,266 +933,6 @@ pub fn loadFromSource(
     }
 
     return BuildSteps{ .steps = parsed.steps, .allocator = allocator };
-}
-
-/// Lenient single-node parse: no diagnostics printed, parser-allocated
-/// failure state released via the detach dance (`parseStrictSubtree`'s
-/// leak note). The forward-compat probe path — callers decide what a
-/// failure means.
-fn parseNodeLenient(
-    comptime T: type,
-    allocator: std.mem.Allocator,
-    parsed_zon: ParsedZon,
-    node: std.zig.Zoir.Node.Index,
-) error{ OutOfMemory, ParseZon }!T {
-    return zon_owned.fromZoirNodeAlloc(
-        T,
-        allocator,
-        parsed_zon.ast,
-        parsed_zon.zoir,
-        node,
-        null,
-        .{ .ignore_unknown_fields = true },
-    );
-}
-
-/// Best-effort unknown-key scan of a NON-selected `.language_builds`
-/// entry, for the forward-compat warning: entry-level keys outside
-/// {language, steps} and step-level keys outside the `Step` vocabulary
-/// are collected (deduped) and warned ONCE — never failed. This is the
-/// v0.84.0 lesson: that release strict-validated every entry, so the
-/// crystal entry's (then-unknown) `.os` key hard-failed generate for
-/// every consumer of the plugin, rust and lua games included.
-fn warnUnknownEntryKeys(
-    allocator: std.mem.Allocator,
-    parsed_zon: ParsedZon,
-    node: std.zig.Zoir.Node.Index,
-    plugin_name: []const u8,
-    entry_language: []const u8,
-) void {
-    var unknown: std.ArrayList([]const u8) = .empty;
-    defer unknown.deinit(allocator);
-
-    const record = struct {
-        fn add(a: std.mem.Allocator, list: *std.ArrayList([]const u8), name: []const u8) void {
-            for (list.items) |seen| {
-                if (std.mem.eql(u8, seen, name)) return;
-            }
-            list.append(a, name) catch {};
-        }
-    }.add;
-
-    switch (node.get(&parsed_zon.zoir)) {
-        .struct_literal => |sl| {
-            var steps_node: ?std.zig.Zoir.Node.Index = null;
-            for (sl.names, 0..) |n, i| {
-                const key = n.get(&parsed_zon.zoir);
-                if (std.mem.eql(u8, key, "steps")) {
-                    steps_node = sl.vals.at(@intCast(i));
-                } else if (!std.mem.eql(u8, key, "language")) {
-                    record(allocator, &unknown, key);
-                }
-            }
-            if (steps_node) |sn| {
-                switch (sn.get(&parsed_zon.zoir)) {
-                    .array_literal => |steps| {
-                        var si: u32 = 0;
-                        while (si < steps.len) : (si += 1) {
-                            switch (steps.at(si).get(&parsed_zon.zoir)) {
-                                .struct_literal => |step_sl| {
-                                    for (step_sl.names) |stn| {
-                                        const key = stn.get(&parsed_zon.zoir);
-                                        const known = blk: {
-                                            inline for (@typeInfo(Step).@"struct".field_names) |f_name| {
-                                                if (std.mem.eql(u8, key, f_name)) break :blk true;
-                                            }
-                                            break :blk false;
-                                        };
-                                        if (!known) record(allocator, &unknown, key);
-                                    }
-                                },
-                                else => {},
-                            }
-                        }
-                    },
-                    else => {},
-                }
-            }
-        },
-        else => {},
-    }
-
-    if (unknown.items.len == 0) return;
-    const joined = std.mem.join(allocator, ", ", unknown.items) catch return;
-    defer allocator.free(joined);
-    std.log.warn(
-        "labelle: plugin '{s}' .language_builds entry \"{s}\" uses step keys this assembler doesn't know ({s}); " ++
-            "the entry is not this project's language, so it is ignored — building a {s} project may need a newer labelle-assembler",
-        .{ plugin_name, entry_language, joined, entry_language },
-    );
-}
-
-/// `loadLanguageBuildsFromDir` over an in-memory manifest source (the
-/// file-less seam the unit tests drive). `manifest_path` is
-/// diagnostics-only. Returns the steps of the entry matching `language`,
-/// or null for every step-less shape: no manifest `.language_builds` key,
-/// an empty entry list, no entry for `language` (wrong-language entries
-/// are IGNORED — a lua project loads nothing from a rust-only list), or a
-/// matching entry with empty steps (a declared no-op).
-///
-/// ── Forward-compat: strict for the SELECTED entry only ────────────────
-/// Only the entry matching `language` is strictly parsed + validated
-/// (typos there must hard-fail — the #586 posture). NON-selected entries
-/// are probed for their `.language` (the selection key — schema-stable)
-/// and duplicate-checked, but their steps are NOT validated and unknown
-/// keys merely WARN (`warnUnknownEntryKeys`). This is load-bearing
-/// compatibility, not leniency for its own sake: v0.84.0 strict-validated
-/// every entry, so shipping the crystal entry (whose steps carry the
-/// then-unknown `.os`/`.library_paths` keys) would have hard-failed
-/// generate for EVERY consumer of the plugin — a lua game suddenly
-/// couldn't build because a language it never selected gained features.
-/// Future language entries must never re-break released assemblers.
-pub fn loadLanguageBuildsFromSource(
-    allocator: std.mem.Allocator,
-    source: [:0]const u8,
-    plugin_name: []const u8,
-    manifest_path: []const u8,
-    language: []const u8,
-) !?LanguageBuilds {
-    var parsed_zon = try parseManifestZon(allocator, source, plugin_name, manifest_path);
-    defer parsed_zon.deinit(allocator);
-
-    const lb_node = rootStructField(parsed_zon.zoir, "language_builds") orelse return null;
-
-    // The CONTAINER shape stays strict (a list of entries — this is the
-    // schema-stable spine selection depends on); only entry INTERIORS get
-    // the forward-compat treatment.
-    const elems = switch (lb_node.get(&parsed_zon.zoir)) {
-        .empty_literal => return null,
-        .array_literal => |arr| arr,
-        else => {
-            diag(
-                "plugin '{s}' has an invalid .language_builds block at {s}\n" ++
-                    "  allowed: .language_builds = .{{ .{{ .language = \"…\", .steps = .{{ <#586 steps> }} }}, … }}",
-                .{ plugin_name, manifest_path },
-            );
-            return error.PluginBuildParseError;
-        },
-    };
-
-    // Probed language names, kept for duplicate detection (owned dupes —
-    // the probe parses are freed per iteration).
-    var seen_languages: std.ArrayList([]const u8) = .empty;
-    defer {
-        for (seen_languages.items) |s| allocator.free(s);
-        seen_languages.deinit(allocator);
-    }
-
-    var result: ?LanguageBuilds = null;
-    errdefer if (result) |*r| r.deinit();
-
-    const LanguageProbe = struct { language: []const u8 = "" };
-
-    var i: u32 = 0;
-    while (i < elems.len) : (i += 1) {
-        const elem = elems.at(i);
-
-        const probe = parseNodeLenient(LanguageProbe, allocator, parsed_zon, elem) catch |err| switch (err) {
-            error.OutOfMemory => return error.OutOfMemory,
-            // An entry whose SELECTION KEY can't be read can never be
-            // selected — warn (it may be a future spelling) and skip
-            // rather than break every consumer of the plugin.
-            error.ParseZon => {
-                std.log.warn(
-                    "labelle: plugin '{s}' .language_builds entry #{d} could not be read (future format?); ignoring it",
-                    .{ plugin_name, i },
-                );
-                continue;
-            },
-        };
-        defer zon_owned.free(allocator, probe);
-
-        // The selection key itself is schema-stable: empty/unsafe names
-        // are authoring errors for EVERY assembler version, not schema
-        // evolution — hard-fail like #608 did.
-        if (!isSafeStepName(probe.language)) {
-            diag(
-                "plugin '{s}' .language_builds entry #{d} has an invalid .language '{s}' ([A-Za-z0-9_-], 1..64 chars)",
-                .{ plugin_name, i, probe.language },
-            );
-            return error.PluginBuildBadLanguageName;
-        }
-        for (seen_languages.items) |prior| {
-            if (std.mem.eql(u8, prior, probe.language)) {
-                diag(
-                    "plugin '{s}' .language_builds declares \"{s}\" twice — one entry per language",
-                    .{ plugin_name, probe.language },
-                );
-                return error.PluginBuildDuplicateLanguage;
-            }
-        }
-        {
-            const owned = try allocator.dupe(u8, probe.language);
-            errdefer allocator.free(owned);
-            try seen_languages.append(allocator, owned);
-        }
-
-        if (std.mem.eql(u8, probe.language, language)) {
-            // THE selected entry: full #586 strictness — unknown keys,
-            // placeholder discipline, link/artifact rules all hard-fail.
-            const entry = try parseStrictSubtree(
-                LanguageBuildEntry,
-                allocator,
-                parsed_zon,
-                elem,
-                plugin_name,
-                manifest_path,
-                ".language_builds",
-                ".language_builds = .{{ .{{ .language = \"…\", .steps = .{{ <#586 steps> }} }}, … }}",
-            );
-            errdefer zon_owned.free(allocator, entry);
-            try validateSteps(plugin_name, ".language_builds", entry.steps);
-            result = LanguageBuilds{ .entry = entry, .steps = entry.steps, .allocator = allocator };
-        } else {
-            warnUnknownEntryKeys(allocator, parsed_zon, elem, plugin_name, probe.language);
-        }
-    }
-
-    if (result) |*r| {
-        if (r.steps.len == 0) {
-            // A matching entry with empty steps: a declared no-op.
-            r.deinit();
-            return null;
-        }
-    }
-    return result;
-}
-
-/// Read and strictly parse the `.language_builds` block of
-/// `<plugin_dir>/plugin.labelle`, selecting the entry for `language` —
-/// the `.build` loader's per-language sibling (same independent-read
-/// posture, same null-for-absent contract; see `loadLanguageBuildsFromSource`
-/// for the selection rules).
-pub fn loadLanguageBuildsFromDir(
-    allocator: std.mem.Allocator,
-    plugin_dir: []const u8,
-    plugin_name: []const u8,
-    language: []const u8,
-) !?LanguageBuilds {
-    const manifest_path = try std.fs.path.join(allocator, &.{ plugin_dir, "plugin.labelle" });
-    defer allocator.free(manifest_path);
-
-    const cwd = std.Io.Dir.cwd();
-    const raw_bytes = cwd.readFileAlloc(config.globalIo(), manifest_path, allocator, .limited(64 * 1024)) catch |err| {
-        if (err == error.FileNotFound) return null;
-        return err;
-    };
-    defer allocator.free(raw_bytes);
-
-    const raw_z = try allocator.dupeSentinel(u8, raw_bytes, 0);
-    defer allocator.free(raw_z);
-
-    return loadLanguageBuildsFromSource(allocator, raw_z, plugin_name, manifest_path, language);
 }
 
 /// `loadFromDir` via the plugin-cache resolution path (the shape root.zig
@@ -1483,6 +1172,45 @@ test "loadFromSource: bad step name and unknown platform rejected" {
     ));
 }
 
+test "loadFromSource: a step listing the removed ios platform loads; its other platforms still gate generate (#951)" {
+    const loaded = (try loadSrc(
+        \\.{
+        \\    .name = "fixture",
+        \\    .manifest_version = 1,
+        \\    .build = .{ .steps = .{ .{ .name = "s", .command = .{ "true" }, .platforms = .{ "ios", "android" } } } },
+        \\}
+    )) orelse return error.TestExpectedBuild;
+    var steps = loaded;
+    defer steps.deinit();
+    const s = steps.steps[0];
+    // `.platforms` stays the REQUIRED list: android passes, the rest are
+    // refused (root.zig turns false into PluginBuildUnsupportedPlatform).
+    try testing.expect(stepAllowsPlatform(s, .android));
+    try testing.expect(!stepAllowsPlatform(s, .desktop));
+    try testing.expect(!stepAllowsPlatform(s, .wasm));
+
+    // A step that lists ONLY ios loads, but no platform satisfies it.
+    var ios_only = (try loadSrc(
+        \\.{
+        \\    .name = "fixture",
+        \\    .manifest_version = 1,
+        \\    .build = .{ .steps = .{ .{ .name = "s", .command = .{ "true" }, .platforms = .{ "ios" } } } },
+        \\}
+    )) orelse return error.TestExpectedBuild;
+    defer ios_only.deinit();
+    inline for (@typeInfo(config.Platform).@"enum".field_names) |name| {
+        try testing.expect(!stepAllowsPlatform(ios_only.steps[0], @field(config.Platform, name)));
+    }
+
+    var buf: [512]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buf);
+    try writeRemovedPlatformWarning(&w, "box", ".build", "s", removed_targets.lookup("ios").?);
+    try testing.expectEqualStrings(
+        "plugin 'box' .build step 's' lists platform \"ios\", which can no longer match: the 'ios' target was removed from labelle (labelle-ios is archived; labelle-assembler#951). Build for desktop, android or wasm. The step still requires one of the other platforms it lists, so generating for any platform it does not list fails. Remove \"ios\" from the step's `.platforms`.",
+        w.buffered(),
+    );
+}
+
 test "stepAllowsPlatform: empty allowlist = all; named list gates" {
     const open = Step{ .name = "s", .command = &.{"true"} };
     try testing.expect(stepAllowsPlatform(open, .desktop));
@@ -1562,8 +1290,8 @@ test "isSafeArtifactTail: staticlib tokens are filename content; every other bra
 }
 
 test "loadFromSource: the rust cargo shape — {staticlib:NAME} artifact + per-OS system_libs" {
-    // The labelle-scripting PR #17 manifest shape, post-#741: platform
-    // gate, staticlib-token artifact, Linux final-link libs.
+    // A cargo staticlib: platform gate, staticlib-token artifact, Linux
+    // final-link libs.
     var steps = (try loadSrc(
         \\.{
         \\    .name = "fixture",
@@ -1617,154 +1345,15 @@ test "loadFromSource: system_libs on a link-less step / bad lib names / unknown 
     ));
 }
 
-// ── .language_builds (labelle-engine#741) ─────────────────────────────
-
-fn loadLangSrc(src: [:0]const u8, language: []const u8) !?LanguageBuilds {
-    return loadLanguageBuildsFromSource(testing.allocator, src, "fixture", "<test>/plugin.labelle", language);
-}
-
-/// The labelle-scripting PR #17 manifest, verbatim shape: a manifest-level
-/// `.language_builds` list of `.{ .language, .steps }` entries.
-const rust_language_builds_manifest =
-    \\.{
-    \\    .name = "scripting",
-    \\    .manifest_version = 1,
-    \\    .params_schema = .{
-    \\        .{ .name = "language", .type = .@"enum", .values = .{ "lua", "ruby", "typescript", "rust" }, .required = true },
-    \\    },
-    \\    .language_builds = .{
-    \\        .{
-    \\            .language = "rust",
-    \\            .steps = .{
-    \\                .{ .name = "cargo-scripts",
-    \\                   .command = .{ "cargo", "build", "--release", "--quiet", "--locked", "--manifest-path", "{package}/native/Cargo.toml", "--target-dir", "{cache}" },
-    \\                   .artifact = "{cache}/release/{staticlib:labelle_rust_scripts}",
-    \\                   .link = .static_lib,
-    \\                   .system_libs = .{ .linux = .{ "gcc_s", "util", "rt", "pthread", "m", "dl" } },
-    \\                   .platforms = .{"desktop"} },
-    \\            },
-    \\        },
-    \\    },
-    \\}
-;
-
-test "loadLanguageBuildsFromSource: selects the declared language's steps (the PR #17 rust shape)" {
-    var lb = (try loadLangSrc(rust_language_builds_manifest, "rust")).?;
-    defer lb.deinit();
-
-    try testing.expectEqual(@as(usize, 1), lb.steps.len);
-    const s = lb.steps[0];
-    try testing.expectEqualStrings("cargo-scripts", s.name);
-    try testing.expectEqualStrings("cargo", s.command[0]);
-    try testing.expectEqualStrings("{cache}/release/{staticlib:labelle_rust_scripts}", s.artifact.?);
-    try testing.expectEqual(LinkMode.static_lib, s.link);
-    try testing.expectEqual(@as(usize, 6), s.system_libs.linux.len);
-    try testing.expectEqual(@as(usize, 1), s.platforms.len);
-    try testing.expectEqualStrings("desktop", s.platforms[0]);
-}
-
-test "loadLanguageBuildsFromSource: wrong language ignored, missing key/entry = no steps" {
-    // A lua project over a rust-only list: entries validated, none
-    // selected → null (the lua game never needs cargo).
-    try testing.expect((try loadLangSrc(rust_language_builds_manifest, "lua")) == null);
-
-    // No .language_builds key at all (every pre-#741 manifest).
-    try testing.expect((try loadLangSrc(
-        \\.{ .name = "scripting", .manifest_version = 1 }
-    , "rust")) == null);
-
-    // Empty list / matching entry with empty steps: declared no-ops.
-    try testing.expect((try loadLangSrc(
-        \\.{ .name = "scripting", .manifest_version = 1, .language_builds = .{} }
-    , "rust")) == null);
-    try testing.expect((try loadLangSrc(
-        \\.{ .name = "scripting", .manifest_version = 1, .language_builds = .{ .{ .language = "rust", .steps = .{} } } }
-    , "rust")) == null);
-}
-
-test "loadLanguageBuildsFromSource: strict subtree — a typo'd entry key hard-fails" {
-    try testing.expectError(error.PluginBuildParseError, loadLangSrc(
-        \\.{
-        \\    .name = "scripting",
-        \\    .manifest_version = 1,
-        \\    .language_builds = .{ .{ .language = "rust", .stepz = .{} } },
-        \\}
-    , "rust"));
-    // …and inside a step, exactly like `.build` (shared validation).
-    try testing.expectError(error.PluginBuildParseError, loadLangSrc(
-        \\.{
-        \\    .name = "scripting",
-        \\    .manifest_version = 1,
-        \\    .language_builds = .{ .{ .language = "rust", .steps = .{ .{ .name = "s", .command = .{ "true" }, .artifcat = "{cache}/x.a" } } } },
-        \\}
-    , "rust"));
-}
-
-test "loadLanguageBuildsFromSource: forward-compat — non-selected entries tolerate unknown keys (the v0.84.0 re-break scenario)" {
-    // THE EXACT v0.84.0-vs-crystal-entry scenario: an entry carrying step
-    // keys this schema version knows (`.os`, `.library_paths` — but posed
-    // here as genuinely-unknown `.futurekey`) plus a DIFFERENT selected
-    // language. v0.84.0 strict-validated every entry, so the crystal
-    // entry hard-failed generate for every rust/lua consumer of the
-    // plugin ("unexpected field 'os'"). Now: the rust selection loads
-    // clean; the foreign entry warns (std.log.warn — test-runner
-    // tolerated) and is ignored.
-    var lb = (try loadLangSrc(
-        \\.{
-        \\    .name = "scripting",
-        \\    .manifest_version = 1,
-        \\    .language_builds = .{
-        \\        .{ .language = "rust", .steps = .{ .{ .name = "ok", .command = .{ "cargo", "build" } } } },
-        \\        .{ .language = "zig2", .steps = .{ .{ .name = "future", .command = .{ "zig2" }, .futurekey = .{ "x" } } } },
-        \\    },
-        \\}
-    , "rust")).?;
-    defer lb.deinit();
-    try testing.expectEqualStrings("ok", lb.steps[0].name);
-
-    // Even a BROKEN non-selected step (a {typo} placeholder — a value
-    // error, not just an unknown key) must not fail a rust project: its
-    // validation is the crystal consumer's business, on an assembler
-    // that selects it.
-    var lb2 = (try loadLangSrc(
-        \\.{
-        \\    .name = "scripting",
-        \\    .manifest_version = 1,
-        \\    .language_builds = .{
-        \\        .{ .language = "rust", .steps = .{ .{ .name = "ok", .command = .{ "cargo", "build" } } } },
-        \\        .{ .language = "go", .steps = .{ .{ .name = "bad", .command = .{ "go", "{typo}" } } } },
-        \\    },
-        \\}
-    , "rust")).?;
-    defer lb2.deinit();
-    try testing.expectEqualStrings("ok", lb2.steps[0].name);
-
-    // The SELECTED entry keeps full #586 strictness — the same unknown
-    // key that only warned above hard-fails when the entry is the one
-    // this project builds with.
-    try testing.expectError(error.PluginBuildParseError, loadLangSrc(
-        \\.{
-        \\    .name = "scripting",
-        \\    .manifest_version = 1,
-        \\    .language_builds = .{
-        \\        .{ .language = "zig2", .steps = .{ .{ .name = "future", .command = .{ "zig2" }, .futurekey = .{ "x" } } } },
-        \\    },
-        \\}
-    , "zig2"));
-}
-
-test "loadLanguageBuildsFromSource: the crystal entry shape — .os, artifact-less intermediate, {crystal_target}, .library_paths" {
-    // The PR #19 canonical entry (zig-command spellings aside): a
-    // desktop-gated artifact-less crystal-build step plus per-OS
+test "loadFromSource: the crystal shape — .os, artifact-less intermediate, {crystal_target}, .library_paths" {
+    // A desktop-gated artifact-less crystal-build step plus per-OS
     // localization steps carrying the object artifact, the crystal env
     // library paths, and the per-OS system libs.
-    var lb = (try loadLangSrc(
+    var lb = (try loadSrc(
         \\.{
-        \\    .name = "scripting",
+        \\    .name = "fixture",
         \\    .manifest_version = 1,
-        \\    .language_builds = .{
-        \\        .{
-        \\            .language = "crystal",
+        \\    .build = .{
         \\            .steps = .{
         \\                .{ .name = "crystal-build",
         \\                   .command = .{ "crystal", "build", "--release", "--cross-compile", "--target", "{crystal_target}", "{package}/native-crystal/src/main.cr", "-o", "{cache}/labelle_crystal_scripts" },
@@ -1787,10 +1376,9 @@ test "loadLanguageBuildsFromSource: the crystal entry shape — .os, artifact-le
         \\                   .library_paths = .{"{crystal_env:CRYSTAL_LIBRARY_PATH}"},
         \\                   .platforms = .{"desktop"} },
         \\            },
-        \\        },
         \\    },
         \\}
-    , "crystal")).?;
+    )).?;
     defer lb.deinit();
 
     try testing.expectEqual(@as(usize, 3), lb.steps.len);
@@ -1815,7 +1403,7 @@ test "loadLanguageBuildsFromSource: the crystal entry shape — .os, artifact-le
     try testing.expect(stepAllowsOs(lb.steps[2], .linux));
 }
 
-test "loadFromSource: unknown .os values and misused .library_paths rejected (selected-entry strictness)" {
+test "loadFromSource: unknown .os values and misused .library_paths rejected" {
     try testing.expectError(error.PluginBuildUnknownOs, loadSrc(
         \\.{
         \\    .name = "fixture",
@@ -1886,55 +1474,6 @@ test "placeholderAt/validatePlaceholders: {crystal_target} is an exact argv toke
     try validatePlaceholders("{crystal_target}");
     // Artifact tails allow only {staticlib:NAME} content.
     try testing.expect(!isSafeArtifactTail("release/{crystal_target}.o"));
-}
-
-test "loadLanguageBuildsFromSource: duplicate language entries and unsafe language names rejected" {
-    try testing.expectError(error.PluginBuildDuplicateLanguage, loadLangSrc(
-        \\.{
-        \\    .name = "scripting",
-        \\    .manifest_version = 1,
-        \\    .language_builds = .{
-        \\        .{ .language = "rust", .steps = .{ .{ .name = "a", .command = .{ "true" } } } },
-        \\        .{ .language = "rust", .steps = .{ .{ .name = "b", .command = .{ "true" } } } },
-        \\    },
-        \\}
-    , "rust"));
-    try testing.expectError(error.PluginBuildBadLanguageName, loadLangSrc(
-        \\.{
-        \\    .name = "scripting",
-        \\    .manifest_version = 1,
-        \\    .language_builds = .{ .{ .language = "", .steps = .{} } },
-        \\}
-    , "rust"));
-    // An entry for a language THIS assembler predates is forward-compat,
-    // not an error — validated structurally, never against the tables.
-    try testing.expect((try loadLangSrc(
-        \\.{
-        \\    .name = "scripting",
-        \\    .manifest_version = 1,
-        \\    .language_builds = .{ .{ .language = "zig2", .steps = .{ .{ .name = "z", .command = .{ "true" } } } } },
-        \\}
-    , "rust")) == null);
-}
-
-test "loadLanguageBuildsFromDir: reads plugin.labelle from a real dir; missing file → null" {
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-    const io = testing.io;
-
-    const tmp_path = try tmp.dir.realPathFileAlloc(io, ".", testing.allocator);
-    defer testing.allocator.free(tmp_path);
-
-    try testing.expect((try loadLanguageBuildsFromDir(testing.allocator, tmp_path, "fixture", "rust")) == null);
-
-    {
-        var f = try tmp.dir.createFile(io, "plugin.labelle", .{});
-        defer f.close(io);
-        try f.writeStreamingAll(io, rust_language_builds_manifest);
-    }
-    var lb = (try loadLanguageBuildsFromDir(testing.allocator, tmp_path, "fixture", "rust")).?;
-    defer lb.deinit();
-    try testing.expectEqualStrings("cargo-scripts", lb.steps[0].name);
 }
 
 test "loadFromDir: reads plugin.labelle from a real dir; missing file → null" {

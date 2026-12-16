@@ -1,5 +1,5 @@
 # 99-labelle-gamepads.rules — grant the logged-in user access to gamepad /
-# joystick input device nodes so labelle's Linux (sokol) gamepad-detection
+# joystick input device nodes so labelle's Linux gamepad-detection
 # source can open /dev/input/event* without root or `input`-group membership.
 #
 # See docs/gamepad-linux.md (labelle-assembler#249).

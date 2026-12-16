@@ -104,7 +104,7 @@ def run(project_dir: Path, timeout: int, verbose: bool):
     server.listen(1)
     port = server.getsockname()[1]
     # Generous accept timeout — a cold `zig build` of the game can take
-    # 30-60s on a sokol+imgui project before the binary even spawns. The
+    # 30-60s on an imgui project before the binary even spawns. The
     # gui itself uses 60s for the same reason (see labelle-gui#136).
     server.settimeout(120)
 

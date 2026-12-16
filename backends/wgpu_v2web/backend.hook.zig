@@ -3,7 +3,7 @@
 //! The generated wasm build.zig `@import`s this file (staged beside it as
 //! `backend_build_hook.zig`) and calls `post_wire`, which owns the emcc link
 //! and the web install/run wiring, the same contract as labelle-bgfx and the
-//! raylib fixture hook. Desktop is fully declarative and never calls the hook.
+//! `backends/bgfx_v2` fixture hook. Desktop is fully declarative and never calls the hook.
 //! Like every backend hook it imports only `std`: the provider package is not
 //! visible from the generated root package.
 //!
@@ -32,7 +32,6 @@ pub const HookContext = struct {
     platform: Platform,
     ios_sdk_path: ?[]const u8,
     android_target_sdk: ?u32,
-    editor_preview: bool = false,
     wasm_threads: bool = false,
 };
 
@@ -57,19 +56,33 @@ pub fn emccOptArg(optimize: std.lang.Optimize) []const u8 {
 /// The emcc under an external `EMSDK` (the web provider's managed or
 /// inherited toolchain, the one the generated `ensureEmsdkActivated`
 /// preflight accepts), or null to fall back to the emsdk build dependency.
-/// `exists` is injected so the decision is testable without a filesystem.
+/// Same rule as labelle-wgpu's `emToolPath` and labelle-bgfx's
+/// `emsdk_source.resolve` (labelle-assembler#787): `EMSDK` must be installed
+/// (`upstream/emscripten/<emcc_name>`, `emcc.bat` on a Windows host) AND
+/// activated (`.emscripten`; the real hooks pin EM_CONFIG to it and ignore
+/// an EM_CONFIG from the environment). `exists` is injected so the decision
+/// is testable without a filesystem.
 pub fn externalEmcc(
     a: std.mem.Allocator,
     emsdk_env: ?[]const u8,
+    emcc_name: []const u8,
     context: anytype,
     exists: *const fn (@TypeOf(context), []const u8) bool,
 ) !?[]const u8 {
     const root = emsdk_env orelse return null;
     if (root.len == 0) return null;
-    const path = try std.fs.path.join(a, &.{ root, "upstream", "emscripten", "emcc" });
+    const em_config = try std.fs.path.join(a, &.{ root, ".emscripten" });
+    defer a.free(em_config);
+    if (!exists(context, em_config)) return null;
+    const path = try std.fs.path.join(a, &.{ root, "upstream", "emscripten", emcc_name });
     if (exists(context, path)) return path;
     a.free(path);
     return null;
+}
+
+/// The host's emcc wrapper: `emcc.bat` on Windows, else `emcc`.
+fn emccName() []const u8 {
+    return if (@import("builtin").os.tag == .windows) "emcc.bat" else "emcc";
 }
 
 fn fileExists(io: std.Io, path: []const u8) bool {
@@ -84,14 +97,14 @@ pub const EmLinkOptions = struct {
     threads: bool = false,
 };
 
-/// emcc: `<EMSDK>/upstream/emscripten/emcc` when that exists, else the one
+/// emcc: a valid `EMSDK`'s (see `externalEmcc`), else the one
 /// in the emsdk build dependency (a LAZY root build dep in the manifest:
 /// null until Zig has fetched it, after which the build is re-run).
 fn emccPath(b: *std.Build) ?std.Build.LazyPath {
     // The environment is not part of Zig 0.17's configure cache key.
     b.graph.poisonCache();
     const env = b.graph.environ_map.get("EMSDK");
-    if (externalEmcc(b.allocator, env, b.graph.io, fileExists) catch @panic("OOM")) |path|
+    if (externalEmcc(b.allocator, env, emccName(), b.graph.io, fileExists) catch @panic("OOM")) |path|
         return .{ .cwd_relative = path };
     const emsdk = b.lazyDependency("emsdk", .{}) orelse return null;
     return emsdk.path("upstream/emscripten/emcc");
@@ -146,24 +159,36 @@ test "HOOK_ABI_VERSION matches manifest_v2" {
     try testing.expectEqual(@as(u8, 2), HOOK_ABI_VERSION);
 }
 
-test "an external EMSDK wins only when its emcc exists" {
+test "an external EMSDK wins only when installed and activated (#787)" {
     const Fake = struct {
-        fn yes(_: void, _: []const u8) bool {
-            return true;
-        }
-        fn no(_: void, _: []const u8) bool {
+        present: []const []const u8,
+        fn exists(self: @This(), path: []const u8) bool {
+            for (self.present) |p| if (std.mem.eql(u8, p, path)) return true;
             return false;
         }
     };
     const a = testing.allocator;
-    try testing.expectEqual(@as(?[]const u8, null), try externalEmcc(a, null, {}, Fake.yes));
-    try testing.expectEqual(@as(?[]const u8, null), try externalEmcc(a, "", {}, Fake.yes));
-    try testing.expectEqual(@as(?[]const u8, null), try externalEmcc(a, "/e", {}, Fake.no));
-    const got = (try externalEmcc(a, "/e", {}, Fake.yes)).?;
+    const emcc = try std.fs.path.join(a, &.{ "/e", "upstream", "emscripten", "emcc" });
+    defer a.free(emcc);
+    const emcc_bat = try std.fs.path.join(a, &.{ "/e", "upstream", "emscripten", "emcc.bat" });
+    defer a.free(emcc_bat);
+    const em_config = try std.fs.path.join(a, &.{ "/e", ".emscripten" });
+    defer a.free(em_config);
+    const valid: Fake = .{ .present = &.{ emcc, em_config } };
+    try testing.expectEqual(@as(?[]const u8, null), try externalEmcc(a, null, "emcc", valid, Fake.exists));
+    try testing.expectEqual(@as(?[]const u8, null), try externalEmcc(a, "", "emcc", valid, Fake.exists));
+    // Installed but not activated, or activated but not installed: dependency.
+    try testing.expectEqual(@as(?[]const u8, null), try externalEmcc(a, "/e", "emcc", Fake{ .present = &.{emcc} }, Fake.exists));
+    try testing.expectEqual(@as(?[]const u8, null), try externalEmcc(a, "/e", "emcc", Fake{ .present = &.{em_config} }, Fake.exists));
+    const got = (try externalEmcc(a, "/e", "emcc", valid, Fake.exists)).?;
     defer a.free(got);
-    const want = try std.fs.path.join(a, &.{ "/e", "upstream", "emscripten", "emcc" });
-    defer a.free(want);
-    try testing.expectEqualStrings(want, got);
+    try testing.expectEqualStrings(emcc, got);
+    // The host wrapper is probed: emcc.bat on Windows.
+    const win: Fake = .{ .present = &.{ emcc_bat, em_config } };
+    const got_bat = (try externalEmcc(a, "/e", "emcc.bat", win, Fake.exists)).?;
+    defer a.free(got_bat);
+    try testing.expectEqualStrings(emcc_bat, got_bat);
+    try testing.expectEqual(@as(?[]const u8, null), try externalEmcc(a, "/e", "emcc", win, Fake.exists));
 }
 
 test "emcc links WebGPU, not WebGL" {

@@ -8,6 +8,7 @@ const std = @import("std");
 const zon_owned = @import("../zon_owned.zig");
 const tpl = @import("../template.zig");
 const config = @import("../config.zig");
+const relpath = @import("../rel_path.zig");
 const cache = @import("../cache.zig");
 const backend_registry = @import("../backend_registry.zig");
 const manifest_splice = @import("../codegen/manifest_splice.zig");
@@ -63,7 +64,7 @@ pub const BuildZigZonOptions = struct {
 /// package name is not `labelle_*` (acme_foo → dep key `labelle_acme_foo` in the
 /// zon vs `b.dependency("acme_foo")` in build.zig), so Zig can't resolve the
 /// backend dependency. For a BUILT-IN v2 backend `m.dep_name` already equals the
-/// `labelle_<name>` derivation (sokol → `labelle_sokol`), so the emitted key is
+/// `labelle_<name>` derivation (bgfx → `labelle_bgfx`), so the emitted key is
 /// byte-unchanged.
 ///
 /// Returns null — meaning "keep the `labelle_<name>` derivation" — for the
@@ -336,7 +337,8 @@ fn generateZonPathsFallback(allocator: std.mem.Allocator, cfg: ProjectConfig, ta
 /// Compute a relative path from `from_dir` to `to_path`, ready to embed in a
 /// ZON string literal.
 /// If from_dir is null, uses `to_path` as-is (absolute).
-/// Both must be absolute paths when from_dir is provided. Returns an allocator-owned string.
+/// When from_dir is provided, both are resolved against the real cwd, so either may
+/// be cwd-relative (#904). Returns an allocator-owned string.
 ///
 /// `zonPath` does two things on the way out, both of which only matter on
 /// Windows (#708) — which is why CI on Linux and macOS could never have
@@ -353,8 +355,31 @@ fn relativePath(allocator: std.mem.Allocator, from_dir: ?[]const u8, to_path: []
     const raw = if (from_dir == null)
         try allocator.dupe(u8, to_path)
     else
-        try std.fs.path.relativeAlloc(allocator, "", null, from_dir.?, to_path);
+        // Resolved against the REAL cwd (#904): `from_dir` is canonical, but
+        // a `.path` GUI plugin or a `local:` package resolved from
+        // `--project-root .` is cwd-relative ("gui"), and an absolute/relative
+        // mix with an empty cwd yields a wrong path.
+        try relpath.relativeFromCwd(allocator, config.globalIo(), from_dir.?, to_path);
     defer allocator.free(raw);
 
     return zonPath(allocator, raw);
+}
+
+test "relativePath: canonical target dir against a cwd-relative dep (#904)" {
+    // POSIX literals.
+    if (@import("builtin").target.os.tag == .windows) return error.SkipZigTest;
+    const allocator = std.testing.allocator;
+    const cwd = try std.Io.Dir.cwd().realPathFileAlloc(config.globalIo(), ".", allocator);
+    defer allocator.free(cwd);
+    const target = try std.fs.path.join(allocator, &.{ cwd, ".labelle", "bgfx_desktop" });
+    defer allocator.free(target);
+    // A `.path = "gui"` GUI plugin under `--project-root .` resolves to the
+    // cwd-relative "gui"; an empty cwd turned that into "../../../…/gui".
+    const gp = try relativePath(allocator, target, "gui");
+    defer allocator.free(gp);
+    try std.testing.expectEqualStrings("../../gui", gp);
+    // The "./"-prefixed form of the same thing.
+    const dp = try relativePath(allocator, target, "./.labelle/deps/labelle-gui");
+    defer allocator.free(dp);
+    try std.testing.expectEqualStrings("../deps/labelle-gui", dp);
 }
