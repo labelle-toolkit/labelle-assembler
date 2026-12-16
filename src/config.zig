@@ -1455,7 +1455,11 @@ pub const ProjectConfig = struct {
             // post-removal releases with it: wgpu 0.8.0, null 0.5.0, sdl
             // 0.6.0, and raylib to its latest release, 0.4.2. Each pins core
             // 3.0.0. (raylib was removed after that, labelle-assembler#941.)
-            .bgfx => .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.52.0" },
+            //
+            // 0.53.0 adds the bgfx desktop editor-preview readback
+            // (labelle-bgfx#290; `.preview_readback = .window_preview_pbo`,
+            // labelle-assembler#946). Same core/gfx pins as 0.52.0.
+            .bgfx => .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.53.0" },
             // 0.4.0 was the first labelle-wgpu on Zig 0.17.1 (core 3.0.0, the
             // labelle-toolkit/wgpu_native_zig fork). 0.6.0 adds screenshots,
             // miniaudio output with OGG/MP3, TTF fonts and the SDL gamepad
