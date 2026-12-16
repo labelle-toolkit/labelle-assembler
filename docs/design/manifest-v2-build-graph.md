@@ -12,6 +12,10 @@ This is a **design document, not an implementation.** No code ships in this PR.
 > **Note (labelle-assembler#914):** the sokol backend has since been removed,
 > along with the sokol-desktop byte anchor and the sokol golden cells. The
 > sokol references below are the historical design record.
+>
+> **Note (labelle-assembler#942):** the raylib backend has since been
+> removed from labelle as well. The raylib references below are the
+> historical record; raylib is no longer a supported backend.
 
 ---
 

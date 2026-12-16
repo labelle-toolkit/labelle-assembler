@@ -14,8 +14,8 @@ state) is handled separately — this source is identity/detection only.
 libudev is **not** a build-time dependency. As of labelle-core#20 the
 detection source loads it at **runtime** via `std.DynLib` (a `dlopen` of
 `libudev.so.1`), so a generated `build.zig` does **not** link
-`-ludev` and you do not need `libudev-dev` to build. The raylib/SDL backends
-supply their own gamepad polling and do not touch libudev at all.
+`-ludev` and you do not need `libudev-dev` to build. The SDL backend
+supplies its own gamepad polling and does not touch libudev at all.
 
 ## Runtime requirement
 

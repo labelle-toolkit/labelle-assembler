@@ -61,12 +61,12 @@ backend-selectable; the headless ones also run in CI).
 
 | # | Game                | Primary feature                          | Ships on   | CI assertion            | Status / seed candidate            |
 |---|---------------------|------------------------------------------|------------|-------------------------|------------------------------------|
-| 1 | **parallax-scroll** | camera layers + parallax (`screen_fill` / `world` / `screen`) | `.null` (→ raylib/bgfx) | transcript (`scrolled=N`) | **scaffolded + verified** (this repo) |
-| 2 | **coin-collector**  | full gameplay loop: queries, homing, collision, `destroyEntity`, win | `.null` (→ raylib/bgfx) | transcript (`score`/`cleared`) | **scaffolded + verified** (this repo) |
+| 1 | **parallax-scroll** | camera layers + parallax (`screen_fill` / `world` / `screen`) | `.null` (→ bgfx/wgpu) | transcript (`scrolled=N`) | **scaffolded + verified** (this repo) |
+| 2 | **coin-collector**  | full gameplay loop: queries, homing, collision, `destroyEntity`, win | `.null` (→ bgfx/wgpu) | transcript (`score`/`cleared`) | **scaffolded + verified** (this repo) |
 | 3 | **event-relay**     | game event bus + game-root `events/`+`hooks/` (pure Zig) | `.null` (→ any) | transcript (`emit`/`pulse`) | **scaffolded + verified** (this repo) |
 | 4 | **pack-city**       | packs wall as a real game                | bgfx       | generate + build (CI) | **scaffolded + verified** (#611)   |
-| 5 | **sprite-runner**   | sprite atlas + `AnimationDef` + `SpriteAnimation` | raylib (sokol until #914) | generate + build (CI) | **scaffolded + verified** (#611)   |
-| 6 | **tile-explorer**   | `.tmx` tilemap + camera follow           | raylib     | generate + build (CI) | **scaffolded + verified** (#611)   |
+| 5 | **sprite-runner**   | sprite atlas + `AnimationDef` + `SpriteAnimation` | bgfx (sokol until #914, raylib until #942) | generate + build (CI) | **scaffolded + verified** (#611)   |
+| 6 | **tile-explorer**   | `.tmx` tilemap + camera follow           | bgfx (raylib until #942) | generate + build (CI) | **scaffolded + verified** (#611)   |
 | 7 | **material-demo**   | post-fx set (bloom/vignette/color_grade/crt) | bgfx   | generate + build (CI) | **scaffolded + verified** (#611)   |
 
 Games 1–3 are scaffolded + verified end-to-end in this repo (generate →
@@ -89,6 +89,13 @@ generate+build CI assertion above.
 > (core 3.0.0 / engine 5.0.0 / gfx 3.0.0, labelle-raylib 0.4.0), and CI
 > builds it as a raylib game. The sokol notes in this section are kept as
 > the #611 record.
+>
+> **Update (labelle-assembler#942):** the raylib backend was removed from
+> labelle too. sprite-runner and tile-explorer now ship on bgfx (labelle-bgfx
+> 0.43.0, the same pin as pack-city and material-demo), and CI builds all
+> four showcase games against their declared pins in the
+> `bgfx examples (PINNED resolution)` job. The raylib notes below are kept
+> as the #611 / #914 record.
 
 Games 4–7 pin a **released RUNTIME** package set + released backends —
 tile-explorer and sprite-runner on core 1.26.0 / engine 2.6.0 / gfx 1.28.1,
@@ -203,7 +210,7 @@ For each game, per its "CI assertion" column:
    PR #37's true-headless init lands): run the binary, `diff` the
    transcript against a checked-in expected file.
    **Windowed backends**: `labelle run --timeout=Ns` + `takeScreenshot`
-   into a PNG artifact (raylib desktop exposes `takeScreenshot`; see
+   into a PNG artifact (bgfx desktop exposes `takeScreenshot`; see
    `asset-streaming-smoke`'s `main_scene.zig`).
 
 ## Games delivered in this repo

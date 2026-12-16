@@ -1,4 +1,4 @@
-# tile-explorer — `.tmx` tilemap + camera follow (raylib)
+# tile-explorer — `.tmx` tilemap + camera follow (bgfx)
 
 Showcase game for [labelle-toolkit#611](https://github.com/labelle-toolkit/labelle-assembler/issues/611)
 (the remaining games from `docs/showcase-plan.md`, row 8). An explorer
@@ -39,7 +39,7 @@ Files:
 
 ## Version pins
 
-The **runtime** packages (core/engine/gfx/cli) + the raylib backend pin
+The **runtime** packages (core/engine/gfx/cli) + the bgfx backend pin
 the **released** set — this game proves the released runtime path (the
 `cli#322` lesson: local-override tests hide released-path rot). The
 **assembler** is `local:../../` (the in-tree source), matching every
@@ -49,19 +49,20 @@ numbered pin would also need that version's source tree cached under
 populates it — the assembler-repo CI does not).
 
 ```zig
-.core_version = "1.26.0", .engine_version = "2.6.0", .gfx_version = "1.28.1",
+.core_version = "3.0.0", .engine_version = "5.0.0", .gfx_version = "3.0.0",
 .labelle_version = "1.58.0", .assembler_version = "local:../../",
-.backend_package = .{ .name = "raylib", … .version = "0.3.0" },
+.backend_package = .{ .name = "bgfx", … .version = "0.43.0" },
 ```
 
-**Tilemap render is backend-generic** — `labelle-raylib` 0.3.0 ships no
-tilemap code, yet renders the map: the tile draw pass lives in
-`labelle-gfx` (`TileMapRendererWith(B)`) and draws each tile through the
-standard `drawTexturePro` call every backend implements. The tilemap
-capability is pinned by **gfx 1.28.1**, not the backend.
+**Tilemap render is backend-generic** — `labelle-bgfx` ships no tilemap
+code, yet renders the map: the tile draw pass lives in `labelle-gfx`
+(`TileMapRendererWith(B)`) and draws each tile through the standard
+`drawTexturePro` call every backend implements. The tilemap capability is
+pinned by **gfx 3.0.0**, not the backend. bgfx takes the generic desktop
+`unifyCoreDiamond` codegen.
 
-On the fully-released `labelle` path this game builds on assembler
-`0.94.0` (raylib takes the generic desktop `unifyCoreDiamond` codegen).
+The game was first built on raylib. It moved to bgfx when the raylib
+backend was removed from labelle (labelle-assembler#942).
 
 ## Build & run
 
@@ -79,5 +80,5 @@ CLI's `--screenshot`), capturing one frame then continuing:
 labelle run --timeout=15s --screenshot=shot.png --after=4s
 ```
 
-raylib picks PNG/BMP by extension. (Windowed backends need a display /
-GUI session; on a headless CI runner drive it under `xvfb`.)
+(Windowed backends need a display / GUI session; on a headless CI runner
+drive it under `xvfb`.)

@@ -41,7 +41,7 @@ pub fn tick(game: anytype, state: anytype, _: anytype, _: f32) void {
 
     state.frames += 1;
 
-    // Backends that expose `takeScreenshot` (raylib desktop) save a
+    // Backends that expose `takeScreenshot` (bgfx desktop) save a
     // reproducible PNG 30 frames into "playing" and quit, so CI runs
     // and the human viewer get an artifact without needing a window
     // manager. Backends without a `takeScreenshot` hook (Android, WASM) —

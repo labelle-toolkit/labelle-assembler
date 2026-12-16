@@ -3,6 +3,10 @@
 > **Note (labelle-assembler#914):** the sokol backend (and its preview
 > readback variants) has since been removed; sokol references below are
 > historical.
+>
+> **Note (labelle-assembler#942):** the raylib backend has since been
+> removed from labelle as well. The raylib references below are the
+> historical record; raylib is no longer a supported backend.
 
 **Status:** RFC. One PoC submodule (`src/codegen/scan.zig`) is extracted in this
 PR. The rest of the cuts below are proposals, not commitments — the point of
