@@ -3,9 +3,9 @@
 //!
 //! Owns the pieces every platform emitter needs — the closed dep-option value
 //! predicate set, the base↔per-platform `dep_options` merge, the module/artifact
-//! ident helpers, the generic core-diamond walk splice, the byte-anchor
-//! discriminator, plus the platform-agnostic hook staging / packaging / root
-//! build-dep emitters. The per-platform renderers (desktop/android/ios/wasm) and
+//! ident helpers, the generic core-diamond walk splice, plus the
+//! platform-agnostic hook staging / packaging / root
+//! build-dep emitters. The per-platform renderers (desktop/android/wasm) and
 //! the section dispatchers (dispatch.zig) build on these. Every string these
 //! helpers write feeds directly into generated `build.zig`/`build.zig.zon`
 //! source — a byte-identical contract; the tests below (and the golden suite)
@@ -41,7 +41,7 @@ pub fn depOptionValue(vs: DepOption.ValueSource, cfg: ProjectConfig) []const u8 
         // Route through the resolver (never read `cfg.gamepad` directly) so the
         // codegen flag and `deps_linker.stagesSdlGamepad` can't disagree: a bgfx/wgpu
         // project with an absent `.gamepad` resolves to `.none` → "false"
-        // (assembler#533); raylib/sokol keep the `.auto` default → "true".
+        // (assembler#533); sdl keeps the `.auto` default → "true".
         .gamepad_enabled => if (cfg.effectiveGamepad() == .auto) "true" else "false",
         .gamepad_hidapi => if (cfg.gamepad_hidapi) "true" else "false",
         .true_literal => "true",
@@ -86,29 +86,11 @@ pub fn moduleAlias(allocator: std.mem.Allocator, mod: BackendManifestV2.ModuleDe
 }
 
 /// Emit the generic core+gfx-diamond walk helper (`core_diamond.generated_walk_zig`)
-/// into the generated build.zig. NOT used on the desktop byte-anchor path (which
-/// unrolls — see the module doc); this is the spliceable mechanism for the
-/// golden-snapshot cells (PR 5+) and a compile/drift guard that keeps this module
-/// referencing the PR-2 walk source.
+/// into the generated build.zig — the spliceable mechanism for the golden-snapshot
+/// cells (PR 5+) and a compile/drift guard that keeps this module referencing the
+/// PR-2 walk source.
 pub fn emitCoreDiamondWalk(w: anytype) !void {
     try w.writeAll(core_diamond.generated_walk_zig);
-}
-
-/// Whether a v2 manifest's DESKTOP cell is emitted in the sokol BYTE-ANCHOR form
-/// (design §7): its output is unrolled to hit a 0-diff against the enum/v1 path,
-/// keeping the backend-specific prose + the hand-written core-diamond
-/// `overrideImport` `if`-blocks. EVERY OTHER v2 backend's desktop cell uses the
-/// GENERIC declarative path (loop-form `unifyCoreDiamond` walk + manifest-driven
-/// artifact/framework link), gated as a reviewed golden — because a loop emits
-/// different source than the unrolled form (§7 tier-1).
-///
-/// Keyed on the retained sokol fixture's `dep_name`: the anchor residual constants
-/// (`anchor_head_comment`/`anchor_tail_overrides`/`anchor_link_body`) are literally
-/// sokol's own fragments, so only the sokol byte-anchor backend can use them. This
-/// discriminator (and the anchor residual it selects) is deleted with the enum path
-/// in PR 12, at which point the sokol-desktop cell becomes a golden snapshot too.
-pub fn isDesktopByteAnchor(m: BackendManifestV2) bool {
-    return std.mem.eql(u8, m.dep_name, "labelle_sokol");
 }
 
 /// Sanitize a manifest artifact NAME into a valid Zig identifier for use as the
@@ -176,14 +158,13 @@ pub fn platformEntry(
     return switch (platform) {
         .desktop => m.platforms.desktop,
         .android => m.platforms.android,
-        .ios => m.platforms.ios,
         .wasm => m.platforms.wasm,
     };
 }
 
 /// Whether the generated build.zig for `platform` imports the backend hook.
-/// Every non-desktop header does (`render{Android,Ios,Wasm}HeaderV2`):
-/// android/ios call `resolve_target` + `post_wire`, wasm calls `post_wire`
+/// Every non-desktop header does (`render{Android,Wasm}HeaderV2`):
+/// android calls `resolve_target` + `post_wire`, wasm calls `post_wire`
 /// for the emcc link and the web install/run steps. Desktop is declarative.
 /// So a manifest declaring such a platform without a `.build_hook` cannot
 /// generate: the hook import would name a file that is never staged.
@@ -196,7 +177,7 @@ pub fn platformNeedsBuildHook(platform: config.Platform) bool {
 pub fn missingBuildHookMessage(arena: std.mem.Allocator, backend_name: []const u8, platform: config.Platform) ![]const u8 {
     const what: []const u8 = switch (platform) {
         .wasm => "its `post_wire` for the emcc link and the web install/run steps",
-        .android, .ios => "its `resolve_target` and `post_wire`",
+        .android => "its `resolve_target` and `post_wire`",
         .desktop => unreachable,
     };
     return arena.print("labelle-assembler: backend '{s}' declares `.platforms.{s}` but no `.build_hook`. " ++
@@ -210,7 +191,7 @@ pub fn missingBuildHookMessage(arena: std.mem.Allocator, backend_name: []const u
 /// data — so this is the single entry point every v2 platform path calls.
 ///
 /// Desktop's `.binary` recipe is a NO-OP, so this is safe to call
-/// unconditionally on the PR-3 desktop path without disturbing its byte anchor.
+/// unconditionally on the desktop path.
 /// Wasm entries carry a `.web` recipe that emits the emcc packaging block here,
 /// byte-identical to the enum path's `.wasm_footer` section (design §7).
 /// Android's `.apk` recipe is a no-op too since labelle-cli#405: the
@@ -290,18 +271,7 @@ fn writeLazySection(section: []const u8, w: anytype) !void {
 
 const testing = std.testing;
 
-test "isDesktopByteAnchor: only the sokol fixture uses the unrolled anchor path" {
-    const mk = struct {
-        fn m(dep_name: []const u8) BackendManifestV2 {
-            return .{ .manifest_version = 2, .dir_name = "x", .dep_name = dep_name, .modules = &.{}, .platforms = .{} };
-        }
-    }.m;
-    try testing.expect(isDesktopByteAnchor(mk("labelle_sokol")));
-    try testing.expect(!isDesktopByteAnchor(mk("labelle_null")));
-    try testing.expect(!isDesktopByteAnchor(mk("labelle_wgpu")));
-}
-
-test "mergeDepOptions: base first, then per-platform appends (sokol desktop order)" {
+test "mergeDepOptions: base first, then per-platform appends (declaration order)" {
     const base = [_]DepOption{.{ .name = "with_imgui", .value = .gui_is_imgui }};
     const per = [_]DepOption{
         .{ .name = "gamepad_enabled", .value = .gamepad_enabled },
@@ -326,18 +296,19 @@ test "mergeDepOptions: per-platform overrides a base entry by name, no duplicate
 
 test "depOptionValue: gamepad_enabled routes through effectiveGamepad (assembler#533)" {
     // bgfx with an ABSENT `.gamepad` resolves to `.none` → "false" (the default
-    // now differs from raylib/sokol). An explicit `.auto` on bgfx opts back in.
+    // differs from sdl's). An explicit `.auto` on bgfx opts back in.
     try testing.expectEqualStrings("false", depOptionValue(.gamepad_enabled, .{ .name = "g", .backend = .bgfx }));
     try testing.expectEqualStrings("true", depOptionValue(.gamepad_enabled, .{ .name = "g", .backend = .bgfx, .gamepad = .auto }));
     // wgpu forwards the same option since labelle-wgpu#17 and shares bgfx's
     // default: off unless the project writes `.gamepad = .auto`.
     try testing.expectEqualStrings("false", depOptionValue(.gamepad_enabled, .{ .name = "g", .backend = .wgpu }));
     try testing.expectEqualStrings("true", depOptionValue(.gamepad_enabled, .{ .name = "g", .backend = .wgpu, .gamepad = .auto }));
-    // raylib/sokol keep the historical `.auto` default when `.gamepad` is absent.
-    try testing.expectEqualStrings("true", depOptionValue(.gamepad_enabled, .{ .name = "g", .backend = .raylib }));
-    try testing.expectEqualStrings("true", depOptionValue(.gamepad_enabled, .{ .name = "g", .backend = .sokol }));
+    // sdl keeps the historical `.auto` default when `.gamepad` is absent, and
+    // so does a third-party backend named only by `.backend_package` (#941).
+    try testing.expectEqualStrings("true", depOptionValue(.gamepad_enabled, .{ .name = "g", .backend = .sdl }));
+    try testing.expectEqualStrings("true", depOptionValue(.gamepad_enabled, .{ .name = "g", .backend_package = .{ .name = "acme_foo", .repo = "local:../acme" } }));
     // Explicit `.none` opts out everywhere.
-    try testing.expectEqualStrings("false", depOptionValue(.gamepad_enabled, .{ .name = "g", .backend = .raylib, .gamepad = .none }));
+    try testing.expectEqualStrings("false", depOptionValue(.gamepad_enabled, .{ .name = "g", .backend = .sdl, .gamepad = .none }));
 }
 
 test "depOptionValue: closed predicate set matches the v1 paramValue predicates" {
@@ -345,10 +316,10 @@ test "depOptionValue: closed predicate set matches the v1 paramValue predicates"
     // Default backend is bgfx (an absent `.backend` since 2026-09-27); an
     // absent `.gamepad` on bgfx resolves to .none → gamepad_enabled false;
     // hidapi false; no gui → false.
-    try testing.expectEqual(config.Backend.bgfx, base_cfg.effectiveBackend());
+    try testing.expectEqual(config.Backend.bgfx, base_cfg.effectiveBackend().?);
     try testing.expectEqualStrings("false", depOptionValue(.gamepad_enabled, base_cfg));
-    // An explicit raylib keeps the historical `.auto` → true.
-    try testing.expectEqualStrings("true", depOptionValue(.gamepad_enabled, ProjectConfig{ .name = "g", .backend = .raylib }));
+    // An explicit sdl keeps the historical `.auto` → true.
+    try testing.expectEqualStrings("true", depOptionValue(.gamepad_enabled, ProjectConfig{ .name = "g", .backend = .sdl }));
     try testing.expectEqualStrings("false", depOptionValue(.gamepad_hidapi, base_cfg));
     try testing.expectEqualStrings("false", depOptionValue(.gui_is_imgui, base_cfg));
     try testing.expectEqualStrings("true", depOptionValue(.true_literal, base_cfg));
@@ -373,8 +344,8 @@ test "emitRootBuildDepsV2: builtin emsdk emits the pinned dep_emsdk section" {
     }.make;
     const m: BackendManifestV2 = .{
         .manifest_version = 2,
-        .dir_name = "sokol",
-        .dep_name = "labelle_sokol",
+        .dir_name = "demo",
+        .dep_name = "labelle_demo",
         .modules = &.{},
         .platforms = .{ .wasm = e(&.{.{ .name = "emsdk", .resolution = .builtin }}) },
     };
@@ -540,9 +511,8 @@ test "emitCoreDiamondWalk emits the PR-2 generic walk source (drift guard)" {
     try testing.expect(std.mem.indexOf(u8, out, "labelle-gfx") != null);
 }
 
-// A minimal v2 manifest exercising all four platform packaging recipes: desktop
-// `.binary` (no-op), android `.apk` (no-op since cli#405), wasm `.web`; ios
-// absent (unsupported).
+// A minimal v2 manifest exercising every platform packaging recipe: desktop
+// `.binary` (no-op), android `.apk` (no-op since cli#405), wasm `.web`.
 fn packagingManifest() BackendManifestV2 {
     const entry = struct {
         fn e(pkg: BackendManifestV2.Package) BackendManifestV2.PlatformEntry {
@@ -551,8 +521,8 @@ fn packagingManifest() BackendManifestV2 {
     }.e;
     return .{
         .manifest_version = 2,
-        .dir_name = "sokol",
-        .dep_name = "labelle_sokol",
+        .dir_name = "demo",
+        .dep_name = "labelle_demo",
         .modules = &.{},
         .platforms = .{
             .desktop = entry(.binary),
@@ -569,7 +539,7 @@ fn renderPackageToOwned(m: BackendManifestV2, platform: config.Platform) ![]u8 {
     return aw.toOwnedSlice();
 }
 
-test "renderPackageV2: desktop .binary is a no-op (preserves the byte anchor)" {
+test "renderPackageV2: desktop .binary is a no-op" {
     const out = try renderPackageToOwned(packagingManifest(), .desktop);
     defer testing.allocator.free(out);
     try testing.expectEqual(@as(usize, 0), out.len);
@@ -590,8 +560,10 @@ test "renderPackageV2: wasm delegates to the packager web recipe" {
 test "renderPackageV2: an absent platform is unsupported" {
     var aw: std.Io.Writer.Allocating = .init(testing.allocator);
     defer aw.deinit();
+    var m = packagingManifest();
+    m.platforms.android = null;
     try testing.expectError(
         error.V2PlatformUnsupported,
-        renderPackageV2(packagingManifest(), .ios, &aw.writer),
+        renderPackageV2(m, .android, &aw.writer),
     );
 }

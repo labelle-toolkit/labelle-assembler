@@ -4,10 +4,8 @@ const generate = @import("generator");
 const h = @import("helpers.zig");
 
 const engine_template = h.engine_template;
-const raylib_lifecycle = h.raylib_lifecycle;
-const sokol_lifecycle = h.sokol_lifecycle;
+const loop_lifecycle = h.loop_lifecycle;
 const null_lifecycle = h.null_lifecycle;
-const sokol_alloc_lifecycle = h.sokol_alloc_lifecycle;
 const empty_names = h.empty_names;
 const ScriptEntry = h.ScriptEntry;
 const empty_entries = h.empty_entries;
@@ -31,13 +29,13 @@ test {
 }
 
 pub const HIDDEN_WINDOW = struct {
-    test "hidden=true generates window hidden flag in raylib" {
+    test "hidden=true generates window hidden flag on a loop backend" {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
             .hidden = true,
-        }, raylib_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "window.setConfigFlags(.{ .window_hidden = true })") != null);
@@ -46,24 +44,23 @@ pub const HIDDEN_WINDOW = struct {
     test "hidden=false does not generate window hidden flag" {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
             .hidden = false,
-        }, raylib_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "window_hidden") == null);
     }
 
-    test "hidden=true generates window hidden flag in sokol" {
-        h.setSokolLifecycle();
-        defer h.clearLifecycleOverrides();
+    test "hidden=true generates window hidden flag on a callback backend (bgfx wasm)" {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
             .name = "test-game",
-            .backend = .sokol,
+            .backend = .bgfx,
+            .platform = .wasm,
             .ecs = .mock,
             .hidden = true,
-        }, sokol_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, h.bgfx_wasm_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "window.setConfigFlags(.{ .window_hidden = true })") != null);
@@ -75,9 +72,9 @@ pub const SUBFOLDERS = struct {
         const prefabs = &[_][]const u8{ "items/poop", "characters/worker", "player" };
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
-        }, raylib_lifecycle, empty_entries, prefabs, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, prefabs, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         // Registered name is the basename only — every `spawnPrefab`
@@ -105,9 +102,9 @@ pub const SUBFOLDERS = struct {
         const prefabs = &[_][]const u8{ "enemies/goblin", "allies/goblin" };
         const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
-        }, raylib_lifecycle, empty_entries, prefabs, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, prefabs, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         try std.testing.expectError(error.PrefabBasenameCollision, result);
     }
 
@@ -120,9 +117,9 @@ pub const SUBFOLDERS = struct {
         };
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
-        }, raylib_lifecycle, entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         // State-scoped scripts: identifier derived from rel_path (each `/`
@@ -141,9 +138,9 @@ pub const SUBFOLDERS = struct {
         const components = &[_][]const u8{ "physics/rigid_body", "health" };
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
-        }, raylib_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, components, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, components, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         // The component type name is the natural PascalCase of the path
@@ -162,9 +159,9 @@ pub const SUBFOLDERS = struct {
         const gizmos = &[_][]const u8{ "debug/collision", "editor/grid" };
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
-        }, raylib_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, gizmos, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, gizmos, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, ".debug_s_collision = @import(\"gizmos/debug/collision.zon\")") != null);
@@ -175,121 +172,12 @@ pub const SUBFOLDERS = struct {
         const views = &[_][]const u8{ "panels/inventory", "hud" };
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
-        }, raylib_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, views, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, views, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, ".panels_s_inventory = @import(\"views/panels/inventory.zon\")") != null);
         try std.testing.expect(std.mem.indexOf(u8, main_zig, ".hud = @import(\"views/hud.zon\")") != null);
-    }
-};
-
-pub const SOKOL_PASS_ORDER = struct {
-    fn readRepoFile(allocator: std.mem.Allocator, rel_path: []const u8) ![]const u8 {
-        // Tests run with the package root (assembler repo root) as cwd,
-        // per the repo's `zig build test` convention.
-        return std.Io.Dir.cwd().readFileAlloc(std.testing.io, rel_path, allocator, .limited(1 * 1024 * 1024));
-    }
-
-    test "desktop template calls flushScene between renderGizmos and gui_draw_code" {
-        const tmpl = try readRepoFile(std.testing.allocator, "backends/sokol/templates/desktop.txt");
-        defer std.testing.allocator.free(tmpl);
-
-        const flush_idx = std.mem.indexOf(u8, tmpl, "window.flushScene()") orelse {
-            return error.MissingFlushScene;
-        };
-        const gizmos_idx = std.mem.indexOf(u8, tmpl, "g.renderGizmos()") orelse {
-            return error.MissingRenderGizmos;
-        };
-        const gui_idx = std.mem.indexOf(u8, tmpl, "{{gui_draw_code}}") orelse {
-            return error.MissingGuiDrawCode;
-        };
-
-        // Ordering: renderGizmos < flushScene < gui_draw_code.
-        try std.testing.expect(gizmos_idx < flush_idx);
-        try std.testing.expect(flush_idx < gui_idx);
-    }
-
-    test "endFrame in sokol window backend has no sgl.draw call" {
-        // The defensive `sgl.draw` was removed because sokol-gl rewinds
-        // its vertex / command buffers on `sg_commit` — not on
-        // `sgl_draw` — so a second `sgl.draw` re-submits the same
-        // vertex buffer and re-paints the sprites on top of the GUI.
-        const window_zig = try readRepoFile(std.testing.allocator, "backends/sokol/src/window.zig");
-        defer std.testing.allocator.free(window_zig);
-
-        // Locate `pub fn endFrame` and the matching closing brace, then
-        // assert the body has no actual `sgl.draw()` call. The doc
-        // comment intentionally references the call name in prose, so
-        // we walk the body line-by-line and skip `//`-prefixed lines.
-        const end_frame_signature = "pub fn endFrame() void {";
-        const start = std.mem.indexOf(u8, window_zig, end_frame_signature) orelse {
-            return error.MissingEndFrame;
-        };
-        const body_start = start + end_frame_signature.len;
-        const body_end_rel = std.mem.indexOfScalar(u8, window_zig[body_start..], '}') orelse {
-            return error.UnterminatedEndFrame;
-        };
-        const body = window_zig[body_start .. body_start + body_end_rel];
-
-        var saw_end_pass = false;
-        var saw_commit = false;
-        var iter = std.mem.splitScalar(u8, body, '\n');
-        while (iter.next()) |raw_line| {
-            const line = std.mem.trim(u8, raw_line, " \t");
-            if (line.len == 0 or std.mem.startsWith(u8, line, "//")) continue;
-            // Real code line — must not contain `sgl.draw`.
-            try std.testing.expect(std.mem.indexOf(u8, line, "sgl.draw") == null);
-            if (std.mem.indexOf(u8, line, "sg.endPass") != null) saw_end_pass = true;
-            if (std.mem.indexOf(u8, line, "sg.commit") != null) saw_commit = true;
-        }
-        try std.testing.expect(saw_end_pass);
-        try std.testing.expect(saw_commit);
-    }
-
-    test "mobile template calls flushScene before endFrame" {
-        // Mobile has no GUI block today — but `endFrame` no longer
-        // flushes sgl on its own (split out by the desktop fix), so
-        // mobile must call `flushScene` itself or sprites never reach
-        // the framebuffer (black-screen regression first hit on the
-        // tablet during PR #80 testing).
-        const tmpl = try readRepoFile(std.testing.allocator, "backends/sokol/templates/mobile.txt");
-        defer std.testing.allocator.free(tmpl);
-
-        const flush_idx = std.mem.indexOf(u8, tmpl, "window.flushScene()") orelse {
-            return error.MissingFlushScene;
-        };
-        const end_idx = std.mem.indexOf(u8, tmpl, "window.endFrame()") orelse {
-            return error.MissingEndFrame;
-        };
-        try std.testing.expect(flush_idx < end_idx);
-    }
-
-    test "flushScene exists and calls sgl.draw" {
-        const window_zig = try readRepoFile(std.testing.allocator, "backends/sokol/src/window.zig");
-        defer std.testing.allocator.free(window_zig);
-
-        const flush_signature = "pub fn flushScene() void {";
-        const start = std.mem.indexOf(u8, window_zig, flush_signature) orelse {
-            return error.MissingFlushScene;
-        };
-        const body_start = start + flush_signature.len;
-        const body_end_rel = std.mem.indexOfScalar(u8, window_zig[body_start..], '}') orelse {
-            return error.UnterminatedFlushScene;
-        };
-        const body = window_zig[body_start .. body_start + body_end_rel];
-
-        try std.testing.expect(std.mem.indexOf(u8, body, "sgl.draw") != null);
-    }
-};
-
-pub const PLUGINS_IMGUI = struct {
-    test "imgui plugin build.zig adds module as labelle_imgui" {
-        const plugin_build = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, "plugins/imgui/build.zig", std.testing.allocator, .limited(1 * 1024 * 1024));
-        defer std.testing.allocator.free(plugin_build);
-        try std.testing.expect(std.mem.indexOf(u8, plugin_build, "addModule(\"labelle_imgui\"") != null);
-        // Old name guarded against — would silently break game builds.
-        try std.testing.expect(std.mem.indexOf(u8, plugin_build, "addModule(\"gui\"") == null);
     }
 };

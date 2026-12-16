@@ -77,8 +77,7 @@ registry enum default predates it:
 > `project.labelle` spells out the reasoning.
 
 On the fully-released `labelle` path this game builds on assembler
-`0.94.0` (bgfx takes the generic desktop `unifyCoreDiamond` codegen,
-unaffected by the sokol-desktop gap #611 fixes).
+`0.94.0` (bgfx takes the generic desktop `unifyCoreDiamond` codegen).
 
 ## Build & run
 

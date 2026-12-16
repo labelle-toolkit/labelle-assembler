@@ -57,7 +57,10 @@ pub const engine_template =
 ;
 
 // Minimal lifecycle templates for testing (mustache format — no shared sections)
-pub const raylib_lifecycle =
+// A trimmed desktop LOOP lifecycle (`while (!window.shouldQuit())`), the shape
+// every loop backend's desktop template has (bgfx/sdl/wgpu). Not tied to any
+// backend: the loop-path codegen tests pair it with `.backend = .bgfx`.
+pub const loop_lifecycle =
     \\const screen_w: u32 = {{width}};
     \\const screen_h: u32 = {{height}};
     \\const screen_title = "{{title}}";
@@ -79,14 +82,12 @@ pub const raylib_lifecycle =
     \\
 ;
 
-// Mirror of `labelle-raylib/templates/desktop.txt` — the raylib DESKTOP
-// lifecycle template AFTER the backend was extracted out-of-tree (#386).
-// Unlike `raylib_lifecycle` above (trimmed), this keeps the preview-mode
-// holes (`{{module_vars}}`/`{{preview_setup}}`/`{{preview_readback}}`/
-// `{{preview_heartbeat}}`) the loop path fills, so a test can assert the
-// PBO async-readback IS emitted for raylib desktop even though `.backend =
-// .raylib` now resolves to an EXTERNAL package (the #386-flip regression).
-pub const raylib_desktop_preview_lifecycle =
+// A desktop LOOP lifecycle that keeps the preview-mode holes
+// (`{{module_vars}}`/`{{preview_setup}}`/`{{preview_readback}}`/
+// `{{preview_heartbeat}}`) the loop path fills, unlike the trimmed
+// `loop_lifecycle` above. Lets a test assert whether the PBO async-readback
+// is emitted for a given backend.
+pub const loop_preview_lifecycle =
     \\{{module_vars}}pub fn main() !void {
     \\    var gpa = std.heap.DebugAllocator(.{}).init;
     \\    const allocator = gpa.allocator();
@@ -99,68 +100,6 @@ pub const raylib_desktop_preview_lifecycle =
     \\        g.render();
     \\{{preview_readback}}        window.endFrame();
     \\{{gui_draw_code}}    }
-    \\}
-    \\
-;
-
-pub const sokol_lifecycle =
-    \\var g: AssembledGame = undefined;
-    \\var hooks: GameHooks = .{};
-    \\var gpa = std.heap.DebugAllocator(.{}).init;
-    \\{{module_vars}}const screen_w: u32 = {{width}};
-    \\const screen_h: u32 = {{height}};
-    \\const screen_title = "{{title}}";
-    \\const target_fps: u32 = {{fps}};
-    \\export fn init() callconv(.c) void {
-    \\{{hidden_setup}}    const allocator = gpa.allocator();
-    \\    g = AssembledGame.init(allocator);
-    \\    g.setHooks(&hooks);
-    \\    g.renderer.setScreenHeight(@as(f32, @floatFromInt(screen_h)));
-    \\{{init_code}}}
-    \\export fn frame() callconv(.c) void {
-    \\    const dt: f32 = 0.016;
-    \\{{tick_code}}    g.tick(dt);
-    \\    g.render();
-    \\{{gui_draw_code}}}
-    \\export fn cleanup() callconv(.c) void {
-    \\{{cleanup_code}}    g.deinit();
-    \\    _ = gpa.deinit();
-    \\}
-    \\
-;
-
-// Mirror of `backends/sokol/templates/mobile.txt` — trimmed to the
-// placeholders the sokol mobile (Android/iOS) callback path emits, with the
-// `{{immersive_entry}}` hole at the top of `sokol_main()`. Used to assert the
-// sokol-Android codegen emits the labelle-core#310 backend-context
-// registration (and, when opted in, the immersive call) into `sokol_main()`
-// ahead of the gamepad source init.
-pub const sokol_mobile_lifecycle =
-    \\{{module_vars}}var g: AssembledGame = undefined;
-    \\{{hooks_init_block}}
-    \\var gpa = std.heap.DebugAllocator(.{}).init;
-    \\const screen_w: u32 = {{width}};
-    \\const screen_h: u32 = {{height}};
-    \\const screen_title = "{{title}}";
-    \\const target_fps: u32 = {{fps}};
-    \\export fn init() callconv(.c) void {
-    \\{{hidden_setup}}    const allocator = gpa.allocator();
-    \\    g = AssembledGame.init(allocator);
-    \\    g.setHooks(&hooks);
-    \\{{init_code}}    @import("backend_input").initAndroidGamepad();
-    \\}
-    \\export fn frame() callconv(.c) void {
-    \\    const dt: f32 = 0.016;
-    \\{{tick_code}}    g.tick(dt);
-    \\    g.render();
-    \\{{gui_draw_code}}}
-    \\export fn cleanup() callconv(.c) void {
-    \\{{cleanup_code}}    g.deinit();
-    \\}
-    \\export fn sokol_main(argc: c_int, argv: [*][*:0]u8) window.Desc {
-    \\    _ = argc;
-    \\    _ = argv;
-    \\{{immersive_entry}}    return window.makeDesc(.{ .init_cb = &init });
     \\}
     \\
 ;
@@ -240,38 +179,13 @@ pub const null_lifecycle =
     \\
 ;
 
-// Mirror of `backends/sokol/templates/desktop.txt` — the actual sokol+wasm
-// template — but trimmed to just the bits that matter for verifying the
-// allocator-shadow fix (labelle-cli#198). Module-scope emits
-// `{{allocator_decl}}` and `initInner` emits `{{allocator_local_decl}}`
-// (empty on wasm, `const allocator = gpa.allocator();` on desktop). The
-// regression we're guarding against is *two* `const allocator =` lines
-// in the same generated file for sokol+wasm.
-pub const sokol_alloc_lifecycle =
-    \\var g: AssembledGame = undefined;
-    \\{{hooks_init_block}}
-    \\{{allocator_decl}}
-    \\{{module_vars}}
-    \\fn initInner() !void {
-    \\{{allocator_local_decl}}{{init_code}}}
-    \\export fn init() callconv(.c) void {
-    \\    g = AssembledGame.init({{allocator_expr}});
-    \\    initInner() catch unreachable;
-    \\}
-    \\export fn cleanup() callconv(.c) void {
-    \\{{cleanup_code}}    g.deinit();
-    \\{{allocator_cleanup}}}
-    \\
-;
-
 // Mirror of `labelle-bgfx/templates/wasm.txt` (≥ 0.6.1) — the bgfx wasm
-// lifecycle template WITH the editor-preview holes (labelle-studio Play
-// mode): `{{editor_bind}}` between `{{setup_code}}` and the
-// `emscripten_set_main_loop` call, `{{editor_sim_open}}` /
-// `{{editor_sim_close}}` bracketing the SIM half of `gameFrame`
-// (`{{tick_code}}` + `g.tick(dt)`). Hole placement is chosen so an EMPTY
-// fill reproduces the pre-preview template bytes exactly — the
-// editor-preview tests assert both fills against this one fixture.
+// lifecycle template WITH the legacy editor-preview holes (labelle-studio
+// Play mode, removed in labelle-assembler#916): `{{editor_bind}}` between
+// `{{setup_code}}` and the `emscripten_set_main_loop` call,
+// `{{editor_sim_open}}` / `{{editor_sim_close}}` bracketing the SIM half of
+// `gameFrame` (`{{tick_code}}` + `g.tick(dt)`). The assembler fills them
+// EMPTY, which reproduces the hole-free template bytes exactly.
 // (Trimmed of the real template's Zig-0.16 emscripten std shims + prose;
 // the placeholder shape and the splice-relevant line layout are exact.)
 pub const bgfx_wasm_lifecycle =
@@ -420,9 +334,9 @@ pub fn testGuiRawBackend(name: []const u8) generate.ResolvedGui {
 
 /// A `raw_backend` GUI rendered by the backend's OWN in-backend imgui adapter
 /// — NO separate GUI-bridge plugin is resolved for the backend, so `bridge_dir`
-/// is null (sokol/bgfx). This is the shape that derives `.raw_gui_adapter` in
-/// `requiredCapabilities`; the bridge-backed shape above (raylib/rlImGui,
-/// `bridge_dir != null`) does NOT. See src/capabilities.zig.
+/// is null (e.g. bgfx). This is the shape that derives `.raw_gui_adapter` in
+/// `requiredCapabilities`; the bridge-backed shape above (`bridge_dir !=
+/// null`) does NOT. See src/capabilities.zig.
 pub fn testGuiRawBackendNoBridge(name: []const u8) generate.ResolvedGui {
     return .{
         .name = name,
@@ -433,70 +347,12 @@ pub fn testGuiRawBackendNoBridge(name: []const u8) generate.ResolvedGui {
     };
 }
 
-// ── In-tree sokol backend fixture (pluggable-backends epic #386) ──────
-// Post-#386 ALL six built-in backends resolve to EXTERNAL provider packages
-// (`builtinProvider` has no `null` arms), so production codegen is fully
-// backend-agnostic. `backends/sokol` is RETAINED purely as the offline
-// in-tree reference manifest / test fixture: codegen tests that inspect a
-// generated build.zig need *some* real backend manifest readable on disk.
-// It ships both `backend.manifest.v2.zon` (the v2 codegen source) and
-// `backend.manifest.zon` (the resolve-time identity/capabilities slice read by
-// `manifest_splice.loadProviderManifest`). Selecting it via an explicit
-// `.backend_package` (instead of the bare `.backend = .sokol` enum tag, which now
-// resolves to the published labelle-sokol package) repoints generation at that
-// fixture.
-pub const sokol_fixture_package = generate.PluginDep{ .name = "sokol", .repo = "local:backends/sokol" };
-
-/// Generate a build.zig against the retained sokol fixture's v2 manifest
-/// (`backend.manifest.v2.zon`) — the manifest-v2 codegen path (epic #453 item 3;
-/// the enum/v1 path was removed in #461). Injects the fixture `backend_package` +
-/// `project_dir = "."` (tests run with the assembler repo root as cwd) +
-/// `backend_manifest_name` so codegen resolves the v2 manifest offline. Any
-/// caller-supplied opts (e.g. `is_tests_target`) are preserved.
-pub fn genSokolBuildZigV2(
-    allocator: std.mem.Allocator,
-    cfg_in: generate.ProjectConfig,
-    opts_in: generate.BuildZigOptions,
-) ![]const u8 {
-    var cfg = cfg_in;
-    cfg.backend_package = sokol_fixture_package;
-    var opts = opts_in;
-    opts.project_dir = ".";
-    opts.backend_manifest_name = "backend.manifest.v2.zon";
-    return generate.generateBuildZig(allocator, cfg, opts);
-}
-
-// A V2-ONLY backend fixture: `backends/sokol_v2only` ships ONLY
-// `backend.manifest.v2.zon` — NO legacy `backend.manifest.zon` sibling. Used to
-// prove the manifest-v2 regression fix (#453): the external-manifest requirement
-// + the desktop gate key off the REQUESTED manifest name, so a v2-only backend
-// still reaches the v2 codegen path instead of being treated as manifest-less.
-pub const sokol_v2only_fixture_package = generate.PluginDep{ .name = "sokol_v2only", .repo = "local:backends/sokol_v2only" };
-
-/// Generate a build.zig against the V2-ONLY fixture (no legacy manifest present).
-/// Identical wiring to `genSokolBuildZigV2` but repoints at `sokol_v2only`, whose
-/// package dir has NO `backend.manifest.zon` — so this ONLY generates if the gate
-/// keys off the requested `backend.manifest.v2.zon`. The v2 manifest content is a
-/// byte copy of sokol's, so the output byte-anchors equal to `genSokolBuildZigV2`.
-pub fn genSokolV2OnlyBuildZig(
-    allocator: std.mem.Allocator,
-    cfg_in: generate.ProjectConfig,
-    opts_in: generate.BuildZigOptions,
-) ![]const u8 {
-    var cfg = cfg_in;
-    cfg.backend_package = sokol_v2only_fixture_package;
-    var opts = opts_in;
-    opts.project_dir = ".";
-    opts.backend_manifest_name = "backend.manifest.v2.zon";
-    return generate.generateBuildZig(allocator, cfg, opts);
-}
-
 // ── null + wgpu v2 GOLDEN fixtures (manifest-v2, epic #453 item 3, PR 8) ──
 // null and wgpu are the first FULLY-DECLARATIVE, HOOKLESS desktop backends
 // converted to v2. Each ships ONLY a `backend.manifest.v2.zon` (mirroring
-// `backends/sokol_v2only` — no build.zig/package), so codegen reads the manifest
-// offline. Unlike the sokol byte anchor these use the GENERIC declarative desktop
-// path (loop-form `unifyCoreDiamond` walk, no sokol residual), gated as reviewed
+// the other in-tree fixtures — no build.zig/package), so codegen reads the
+// manifest offline. These use the GENERIC declarative desktop path (loop-form
+// `unifyCoreDiamond` walk), gated as reviewed
 // goldens (design §7): null exercises the no-artifact/no-framework path, wgpu the
 // per-OS `.frameworks.desktop.macos` (Metal/Foundation/QuartzCore) emission.
 pub const null_v2_fixture_package = generate.PluginDep{ .name = "null_v2", .repo = "local:backends/null_v2" };
@@ -528,6 +384,26 @@ pub fn genWgpuV2BuildZig(
     var cfg = cfg_in;
     cfg.backend = .wgpu;
     cfg.backend_package = wgpu_v2_fixture_package;
+    var opts = opts_in;
+    opts.project_dir = ".";
+    opts.backend_manifest_name = "backend.manifest.v2.zon";
+    return generate.generateBuildZig(allocator, cfg, opts);
+}
+
+// `backends/wgpu_v2syslibs`: the wgpu desktop manifest plus per-OS desktop
+// `system_libs` (Linux/Windows), so one golden covers the per-OS switch that
+// mixes macOS frameworks with Linux/Windows system libs (labelle-assembler#940).
+pub const wgpu_v2syslibs_fixture_package = generate.PluginDep{ .name = "wgpu_v2syslibs", .repo = "local:backends/wgpu_v2syslibs" };
+
+/// Generate a desktop build.zig against the wgpu system-libs fixture.
+pub fn genWgpuV2SyslibsBuildZig(
+    allocator: std.mem.Allocator,
+    cfg_in: generate.ProjectConfig,
+    opts_in: generate.BuildZigOptions,
+) ![]const u8 {
+    var cfg = cfg_in;
+    cfg.backend = .wgpu;
+    cfg.backend_package = wgpu_v2syslibs_fixture_package;
     var opts = opts_in;
     opts.project_dir = ".";
     opts.backend_manifest_name = "backend.manifest.v2.zon";
@@ -566,7 +442,7 @@ pub fn genWgpuV2WebBuildZig(
 pub const acme_foo_fixture_package = generate.PluginDep{ .name = "acme_foo", .repo = "local:backends/acme_foo" };
 
 /// Generate a build.zig against the third-party `acme_foo` v2 fixture. CRUCIALLY
-/// this leaves `cfg.backend` at its `.raylib` default (a name-only backend has NO
+/// this leaves `cfg.backend` unset (a name-only backend has NO
 /// enum tag): the only selector is `backend_package`, so codegen must route
 /// through the registry + v2 manifest, NOT the enum `switch (cfg.backend)`.
 pub fn genAcmeFooBuildZig(
@@ -575,7 +451,7 @@ pub fn genAcmeFooBuildZig(
     opts_in: generate.BuildZigOptions,
 ) ![]const u8 {
     var cfg = cfg_in;
-    // Deliberately NOT setting cfg.backend — it stays at the meaningless default.
+    // Deliberately NOT setting cfg.backend — a name-only backend has no tag.
     cfg.backend_package = acme_foo_fixture_package;
     var opts = opts_in;
     opts.project_dir = ".";
@@ -584,7 +460,7 @@ pub fn genAcmeFooBuildZig(
 }
 
 /// Generate a build.zig.zon against the third-party `acme_foo` v2 fixture. Like
-/// `genAcmeFooBuildZig` this leaves `cfg.backend` at its `.raylib` default and
+/// `genAcmeFooBuildZig` this leaves `cfg.backend` unset and
 /// selects the backend purely by `backend_package` + the v2 manifest, so the
 /// emitted zon must key the backend dep by the manifest's `dep_name` (`acme_foo`)
 /// — matching `b.dependency("acme_foo", ..)` in the generated build.zig. Uses the
@@ -594,7 +470,7 @@ pub fn genAcmeFooBuildZigZon(
     cfg_in: generate.ProjectConfig,
 ) ![]const u8 {
     var cfg = cfg_in;
-    // Deliberately NOT setting cfg.backend — it stays at the meaningless default.
+    // Deliberately NOT setting cfg.backend — a name-only backend has no tag.
     cfg.backend_package = acme_foo_fixture_package;
     return generate.generateBuildZigZon(allocator, cfg, null, null, ".", .{
         .backend_manifest_name = "backend.manifest.v2.zon",
@@ -621,21 +497,6 @@ pub const acme_callback_lifecycle_decl = generate.manifest_v2.BackendManifestV2.
     .cleanup_callback = true,
 };
 
-// The FULL sokol callback shape as a manifest decl (#461) — the exact values
-// `backends/sokol/backend.manifest.v2.zon` declares on every callback platform,
-// mirroring the former `cfg.backend == .sokol` enum literal in
-// `lifecycle/render.zig`. `sokol_readback` is PRIVILEGED (labelle.* only). The
-// differential tests set this on `lifecycle_override` and assert the generated
-// main is byte-identical to the enum-path output.
-pub const sokol_lifecycle_decl = generate.manifest_v2.BackendManifestV2.PlatformEntry.Lifecycle{
-    .runner_module_var = true,
-    .cleanup_callback = true,
-    .allocator_holes = true,
-    .gui_events = true,
-    .imgui_dispatch = true,
-    .preview = .sokol_readback,
-};
-
 // The bgfx-Android callback shape as a manifest decl (#461) — mirrors the former
 // `is_bgfx_android` enum literal. `bgfx_shell` is PRIVILEGED (labelle.* only).
 pub const bgfx_android_lifecycle_decl = generate.manifest_v2.BackendManifestV2.PlatformEntry.Lifecycle{
@@ -648,20 +509,12 @@ pub const bgfx_android_lifecycle_decl = generate.manifest_v2.BackendManifestV2.P
 // `generateMainZigFromTemplate` is a UNIT entry that bypasses manifest
 // resolution, so a callback-path test must inject the shape the production
 // `generate` resolves from the backend's v2 manifest. Since #461 deleted the
-// `cfg.backend == .sokol` / `is_bgfx_android` enum shortcuts from
-// `lifecycle/render.zig`, a sokol/bgfx callback test that leaves the overrides
+// `is_bgfx_android`-style enum shortcuts from
+// `lifecycle/render.zig`, a callback test that leaves the overrides
 // null now falls to the LOOP path (wrong shape). These set the SAME values
 // production resolves (`loop_style = .callback` + the platform `.lifecycle`),
 // so the unit test exercises the real callback shape. Pair each with
 // `defer clearLifecycleOverrides();`.
-
-/// Drive the sokol callback shape (desktop/mobile/wasm): loop_style `.callback`
-/// + sokol's full lifecycle decl (module runner, cleanup callback, allocator
-/// holes, gui events, imgui dispatch, sokol readback preview).
-pub fn setSokolLifecycle() void {
-    generate.main_template.loop_style_override = .callback;
-    generate.main_template.lifecycle_override = sokol_lifecycle_decl;
-}
 
 /// Drive the bgfx-Android NativeActivity-shell callback shape: loop_style
 /// `.callback` + bgfx's lifecycle decl (module runner, imgui dispatch, bgfx
@@ -671,11 +524,21 @@ pub fn setBgfxAndroidLifecycle() void {
     generate.main_template.lifecycle_override = bgfx_android_lifecycle_decl;
 }
 
+/// Drive the generic third-party callback shape: loop_style `.callback` +
+/// `acme_callback`'s lifecycle decl (module runner + cleanup callback, nothing
+/// backend-private). The neutral fixture for callback-path codegen tests that
+/// do not exercise a backend-private block.
+pub fn setAcmeCallbackLifecycle() void {
+    generate.main_template.loop_style_override = .callback;
+    generate.main_template.lifecycle_override = acme_callback_lifecycle_decl;
+}
+
 /// Reset both lifecycle threadlocals to their null default. `defer` this after
 /// any `set*Lifecycle()` so the override never leaks into the next test.
 pub fn clearLifecycleOverrides() void {
     generate.main_template.loop_style_override = null;
     generate.main_template.lifecycle_override = null;
+    generate.main_template.preview_readback_override = .none;
 }
 
 // Byte-copy MIRROR of `backends/acme_callback/templates/desktop.txt` — the
@@ -689,8 +552,8 @@ pub const acme_callback_lifecycle =
     \\// the exported init/frame/cleanup callbacks; the generated game splits init from
     \\// the per-frame tick, so `runner` lives at module scope (declared through the
     \\// module_vars hole) and the teardown runs in the exported `cleanup` callback
-    \\// (the cleanup_code hole). Restricted to the fixed, declared hole set — no sokol
-    \\// readback / imgui-bridge / bgfx-shell holes (those are backend-private and stay
+    \\// (the cleanup_code hole). Restricted to the fixed, declared hole set — no
+    \\// imgui-bridge / bgfx-shell holes (those are backend-private and stay
     \\// keyed to the built-in branches).
     \\var g: AssembledGame = undefined;
     \\{{hooks_init_block}}
@@ -732,18 +595,13 @@ pub const acme_callback_lifecycle =
     \\
 ;
 
-// ── sdl + raylib v2 GOLDEN fixtures (manifest-v2, epic #453 item 3, PR 9) ──
-// sdl and raylib are the next backends converted to v2. Each ships a
-// `backend.manifest.v2.zon` (mirroring `backends/null_v2`/`backends/wgpu_v2`);
-// raylib_v2 ALSO ships the dedicated `backend.hook.zig` (the wasm emcc residual).
-// Codegen reads them offline.
+// ── sdl v2 GOLDEN fixture (manifest-v2, epic #453 item 3, PR 9) ──
+// Ships a `backend.manifest.v2.zon` (mirroring `backends/null_v2`/
+// `backends/wgpu_v2`). Codegen reads it offline.
 //   - sdl_v2: DESKTOP-ONLY, HOOKLESS, fully declarative — no artifacts / no
 //     system_libs (SDL2 is linked inside the backend package's window module, so
 //     the v1 `link.txt` is empty); uses the generic `unifyCoreDiamond` walk.
-//   - raylib_v2: DESKTOP (declarative — the `raylib` artifact + per-OS OpenGL
-//     framework/syslib switch) + WASM (the emcc residual in the std-only hook).
 pub const sdl_v2_fixture_package = generate.PluginDep{ .name = "sdl_v2", .repo = "local:backends/sdl_v2" };
-pub const raylib_v2_fixture_package = generate.PluginDep{ .name = "raylib_v2", .repo = "local:backends/raylib_v2" };
 
 /// Generate a build.zig against the sdl v2 fixture — the hookless, fully
 /// declarative desktop path (design §7 golden cell). SDL2 is linked by the backend
@@ -756,23 +614,6 @@ pub fn genSdlV2BuildZig(
     var cfg = cfg_in;
     cfg.backend = .sdl;
     cfg.backend_package = sdl_v2_fixture_package;
-    var opts = opts_in;
-    opts.project_dir = ".";
-    opts.backend_manifest_name = "backend.manifest.v2.zon";
-    return generate.generateBuildZig(allocator, cfg, opts);
-}
-
-/// Generate a build.zig against the raylib v2 fixture — DESKTOP (declarative
-/// `raylib` artifact + per-OS OpenGL framework/syslib switch) unless the caller
-/// sets `cfg.platform = .wasm`, which drives the emcc hook path (design §7).
-pub fn genRaylibV2BuildZig(
-    allocator: std.mem.Allocator,
-    cfg_in: generate.ProjectConfig,
-    opts_in: generate.BuildZigOptions,
-) ![]const u8 {
-    var cfg = cfg_in;
-    cfg.backend = .raylib;
-    cfg.backend_package = raylib_v2_fixture_package;
     var opts = opts_in;
     opts.project_dir = ".";
     opts.backend_manifest_name = "backend.manifest.v2.zon";
@@ -812,13 +653,13 @@ pub fn genBgfxV2BuildZig(
     return generate.generateBuildZig(allocator, cfg, opts);
 }
 
-// A BROKEN-v2 backend fixture: `backends/sokol_v2broken` ships a
+// A BROKEN-v2 backend fixture: `backends/broken_v2` ships a
 // `backend.manifest.v2.zon` whose header parses (manifest_version = 2) but whose
 // body is invalid, so `manifest_v2.loadNamedManifest` fails. Used to prove #468
 // finding 1: a v2 manifest that fails to load must error BOTH the build.zig and
 // build.zig.zon generators (the zon path must not swallow the error with
 // `catch null` and silently fall back to enum output).
-pub const sokol_v2broken_fixture_package = generate.PluginDep{ .name = "sokol_v2broken", .repo = "local:backends/sokol_v2broken" };
+pub const broken_v2_fixture_package = generate.PluginDep{ .name = "broken_v2", .repo = "local:backends/broken_v2" };
 
 /// Drive the REAL `generate` entry point (the production codepath — NOT the
 /// `generateBuildZig` unit helper, which takes `backend_manifest_name` explicitly)

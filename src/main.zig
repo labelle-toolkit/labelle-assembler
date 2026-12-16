@@ -99,16 +99,13 @@ const usage =
     \\Generate options:
     \\  --project-root <path>   Path to game project (containing project.labelle)
     \\  --scene <name>          Override the initial prefab from project.labelle
-    \\  --platform <name>       Override target platform (desktop, wasm, ios, android)
+    \\  --platform <name>       Override target platform (desktop, wasm, android)
     \\  --target <name>         Alias for --platform (the CLI's target name)
-    \\  --backend <name>        Override graphics backend (raylib, sokol, sdl, bgfx, wgpu)
+    \\  --backend <name>        Override graphics backend (sdl, bgfx, wgpu)
     \\  --wasm-threads          Threaded wasm build (Emscripten pthreads, labelle-web#24);
     \\                          equivalent to LABELLE_WASM_THREADS=1. Wasm-only —
     \\                          ignored on every other platform. Serve the result
     \\                          cross-origin isolated (COOP/COEP).
-    \\  --editor-preview        Editor-preview wasm build (labelle-studio Play mode);
-    \\                          equivalent to LABELLE_EDITOR_PREVIEW=1. Wasm-only —
-    \\                          ignored on every other platform.
     \\
     \\Notes:
     \\  `generate` reads the local package cache; run `install` first (or
@@ -214,7 +211,6 @@ fn cmdGenerate(allocator: std.mem.Allocator, io: std.Io, args: *std.process.Args
     // internal Platform enum only after the project is read, so an unknown
     // name can be reported against the backend it resolved to.
     var target_override: ?[]const u8 = null;
-    var editor_preview = false;
     var wasm_threads = false;
 
     while (args.next()) |arg| {
@@ -255,13 +251,10 @@ fn cmdGenerate(allocator: std.mem.Allocator, io: std.Io, args: *std.process.Args
             backend_override = parseBackend(val) orelse std.process.exit(2);
         } else if (std.mem.startsWith(u8, arg, "--backend=")) {
             backend_override = parseBackend(arg["--backend=".len..]) orelse std.process.exit(2);
-        } else if (std.mem.eql(u8, arg, "--editor-preview")) {
-            // Editor-preview wasm build (labelle-studio Play mode). The
-            // required activation path is the LABELLE_EDITOR_PREVIEW env var
-            // (read inside `gen.generate` so it also covers library callers);
-            // this flag is the direct spelling for local testing. `generate`
-            // normalizes it off for non-wasm platforms.
-            editor_preview = true;
+        } else if (std.mem.eql(u8, arg, gen.removed_studio.flag)) {
+            // labelle-studio's Play mode build, removed (labelle-assembler#916).
+            std.log.err("labelle-assembler generate: {s}: {s}", .{ arg, gen.removed_studio.hint });
+            std.process.exit(2);
         } else if (std.mem.eql(u8, arg, "--wasm-threads")) {
             // Threaded web build (labelle-web#24). The provider's activation
             // path is LABELLE_WASM_THREADS=1; this is the direct spelling.
@@ -301,7 +294,6 @@ fn cmdGenerate(allocator: std.mem.Allocator, io: std.Io, args: *std.process.Args
         }
         cfg.platform = p;
     }
-    if (editor_preview) cfg.editor_preview = true;
     if (wasm_threads) cfg.wasm_threads = true;
 
     // Resolve GUI plugin (reads gui.labelle manifest from plugin directory)
@@ -360,6 +352,7 @@ fn enumFieldList(comptime E: type) []const u8 {
 /// with code 2 on null.
 fn parsePlatform(val: []const u8) ?gen.Platform {
     if (std.meta.stringToEnum(gen.Platform, val)) |p| return p;
+    if (logRemovedTarget(val)) return null;
     std.log.err("labelle-assembler: unknown platform '{s}'\n  expected one of:{s}", .{ val, enumFieldList(gen.Platform) });
     return null;
 }
@@ -392,8 +385,21 @@ test "targetFromCommandLine: --platform or --target (either, or both) counts; ne
 /// return null. Caller is expected to exit with code 2 on null.
 fn targetToPlatform(cfg: gen.ProjectConfig, target: []const u8) ?gen.Platform {
     if (gen.describe.parseTarget(target)) |p| return p;
+    if (logRemovedTarget(target)) return null;
     std.log.err("labelle-assembler: backend '{s}' has no target '{s}'\n  this assembler generates for:{s}", .{ cfg.backendName(), target, gen.describe.target_list });
     return null;
+}
+
+/// Log the "removed" error for a `--platform` / `--target` value that names
+/// a removed target (`ios`, labelle-assembler#951) and return true; false
+/// when `name` names none.
+fn logRemovedTarget(name: []const u8) bool {
+    const r = gen.removed_targets.lookup(name) orelse return false;
+    var buf: [256]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buf);
+    gen.removed_targets.writeReason(&w, r) catch {};
+    std.log.err("labelle-assembler: {s}", .{w.buffered()});
+    return true;
 }
 
 /// Parse a --backend value into the Backend enum, or log an error
@@ -401,6 +407,10 @@ fn targetToPlatform(cfg: gen.ProjectConfig, target: []const u8) ?gen.Platform {
 /// with code 2 on null.
 fn parseBackend(val: []const u8) ?gen.Backend {
     if (std.meta.stringToEnum(gen.Backend, val)) |b| return b;
+    if (gen.removed_backends.lookup(val)) |r| {
+        std.log.err("labelle-assembler: the {s} backend was removed from labelle ({s}); use another backend, e.g. --backend {s}", .{ r.name, r.issue, r.replacement });
+        return null;
+    }
     std.log.err("labelle-assembler: unknown backend '{s}'\n  expected one of:{s}", .{ val, enumFieldList(gen.Backend) });
     return null;
 }

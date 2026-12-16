@@ -19,7 +19,7 @@ const usage =
     \\
     \\Options:
     \\  --project-root <path>   Path to the game project (containing project.labelle)
-    \\  --target <name>         Target to describe (desktop, wasm, android, ios)
+    \\  --target <name>         Target to describe (desktop, wasm, android)
     \\  --json                  Machine-readable output (schema `labelle.describe/v1`)
     \\
     \\Prints the generated target dir, the resolved backend package (name, id,

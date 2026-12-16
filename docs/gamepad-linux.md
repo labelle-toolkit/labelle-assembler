@@ -1,6 +1,7 @@
-# Linux gamepad detection (sokol backend)
+# Linux gamepad detection
 
-The sokol backend has no built-in gamepad layer, so labelle-core ships a
+For backends with no built-in gamepad layer (first written for the sokol
+backend, which was removed in labelle-assembler#914), labelle-core ships a
 native Linux **detection** source (`gamepad_source/linux.zig`) that:
 
 - enumerates the controllers already plugged in at startup, and
@@ -12,9 +13,9 @@ state) is handled separately — this source is identity/detection only.
 
 libudev is **not** a build-time dependency. As of labelle-core#20 the
 detection source loads it at **runtime** via `std.DynLib` (a `dlopen` of
-`libudev.so.1`), so a sokol project's generated `build.zig` does **not** link
-`-ludev` and you do not need `libudev-dev` to build. The raylib/SDL backends
-supply their own gamepad polling and do not touch libudev at all.
+`libudev.so.1`), so a generated `build.zig` does **not** link
+`-ludev` and you do not need `libudev-dev` to build. The SDL backend
+supplies its own gamepad polling and does not touch libudev at all.
 
 ## Runtime requirement
 

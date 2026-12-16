@@ -110,7 +110,7 @@ test "escapeZonString: a Windows path survives a round-trip through the ZON pars
     inline for (.{
         "C:\\Users\\User\\.zvm\\0.16.0\\zig.exe",
         "..\\deps\\labelle-physics",
-        "C:\\proj\\.labelle\\raylib_desktop",
+        "C:\\proj\\.labelle\\bgfx_desktop",
     }) |raw| {
         const escaped = try escapeZonString(alloc, raw);
         defer alloc.free(escaped);

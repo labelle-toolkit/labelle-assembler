@@ -4,6 +4,14 @@
 
 **All six open questions answered**, plus three ecosystem concerns added by the rev-12 review: Q#1 (lifecycle ABI), Q#2 (contract home + versioning), Q#3 (monorepo — resolved rev 3), Q#4 (gamepad as input-extension), Q#5 (build-graph manifest), Q#6 (GUI-bridge compatibility), and (rev 13) provider identity, capability negotiation, and conformance suites — see *Opening the ecosystem*. Residuals are migration-gated, not design-blockers — and the **bgfx-Android pilot** (migration step 4) has now **VALIDATED the `surfaceLost`/`surfaceRestored` re-upload story on real hardware** (Tab A7 / Adreno 610, 2026-06-29 — see the rev-16 Status note), so the RFC is **Accepted**. The audio pilot (step 2) and sokol-desktop conversion (step 3) validated extraction mechanics but had zero surface-loss cycle to exercise; the GPU-context gate is what the Android pilot closed.
 
+> **Note (labelle-assembler#914):** the sokol backend has since been removed
+> from labelle. The sokol references below are the historical record of the
+> design and its pilots; sokol is no longer a supported backend.
+>
+> **Note (labelle-assembler#942):** the raylib backend has since been
+> removed from labelle as well. The raylib references below are the
+> historical record; raylib is no longer a supported backend.
+
 **Tracking:** labelle-toolkit/labelle-assembler#377
 
 **POC:** runnable Zig 0.16 prototypes on #377 — the runtime contracts (window / render / context handoff) and the codegen-splice (`Game`-lifecycle hooks vs entry-point shapes). Referenced throughout; together they de-risk both the runtime contract and the code-splice.
@@ -789,9 +797,10 @@ A fifth "gamepad contract" would be wrong because:
 > Resolves open question #6. Grounded in `src/gui_resolve.zig` (387 lines,
 > the bridge resolver), `src/config.zig` (`RenderingMode`, `ResolvedGui`,
 > `GuiPlugin`), `src/build_files.zig:222-264` (the `with_imgui`/
-> `gui_enabled` build-flag wiring), `plugins/imgui/gui.labelle` +
-> `plugins/nuklear/gui.labelle` (the two raw_backend manifests), and
-> `plugins/imgui/bridges/raylib/` (the only shipped bridge today).
+> `gui_enabled` build-flag wiring), `plugins/imgui/gui.labelle` (the
+> raw_backend manifest), and `plugins/imgui/bridges/raylib/` (the only
+> shipped bridge today). The nuklear plugin, the other raw_backend GUI
+> when this was written, was removed in labelle-assembler#917.
 
 ### Inventory — how GUI bridges work today
 
@@ -800,7 +809,7 @@ The GUI system has **two rendering modes** (`config.zig:435`):
 | Mode | How it renders | Bridge needed? | Examples today |
 |---|---|---|---|
 | `render_interface` | The GUI plugin implements `GuiInterface(Impl)` directly — pure Zig, no C library | No | clay, simple-raylib, simple-sokol |
-| `raw_backend` | The GUI plugin wraps an immediate-mode C library (imgui, nuklear) that draws through the render backend's native primitives | **Yes** — a per-backend C++ bridge | imgui, nuklear |
+| `raw_backend` | The GUI plugin wraps an immediate-mode C library (imgui) that draws through the render backend's native primitives | **Yes** — a per-backend C++ bridge | imgui |
 
 **The bridge resolution** (`gui_resolve.zig:43-77`): for `raw_backend` GUIs,
 the resolver reads `gui.labelle`'s `bridges` struct and looks up the entry
@@ -817,8 +826,7 @@ hard error (`GuiMissingBridge`).
    `sokol_imgui.c` is compiled into `sokol_clib`); bgfx gets `gui_enabled`
    (controls input-forwarding externs in `input.zig`). Both are set true
    **only when the GUI plugin is imgui** — a closed-enum + name predicate,
-   not a bridge compatibility check. Other GUIs (nuklear) don't get these
-   flags even though they have a bridge.
+   not a bridge compatibility check.
 
 2. **Bridge artifact link** — the `.gui_bridge` template section stages the
    bridge as a `b.dependency("gui_bridge", ...)`, and `.link_gui_bridge`
@@ -827,8 +835,8 @@ hard error (`GuiMissingBridge`).
    is used for every backend) — the per-backend specificity is entirely in
    the resolution step (which bridge dir was chosen).
 
-**What ships today:** only imgui and nuklear are `raw_backend` GUIs, and
-both ship **only a raylib bridge** (`bridges: .{ .raylib = ... }`). The
+**What ships today:** only imgui is a `raw_backend` GUI, and it ships
+**only a raylib bridge** (`bridges: .{ .raylib = ... }`). The
 sokol/bgfx/sdl/wgpu fields exist in the `Bridges` struct but are `null`.
 The in-tree `gui/sokol-imgui/` is a **separate adapter module** (not a
 bridge declared in `gui.labelle`) — it's wired via the `with_imgui` build
@@ -844,10 +852,10 @@ The inventory surfaces that "GUI bridge" is actually **two different
 integration patterns**, and the per-contract-provider model must handle
 both:
 
-**Pattern A: external C++ bridge** (raylib + imgui/nuklear today). The
-bridge is a standalone C++ static lib (`rlimgui_bridge`,
-`nuklear_raylib_bridge`) that links against both the GUI library (cimgui/
-nuklear) and the render backend's native lib (raylib). The assembler
+**Pattern A: external C++ bridge** (raylib + imgui today). The
+bridge is a standalone C++ static lib (`rlimgui_bridge`) that links
+against both the GUI library (cimgui) and the render backend's native
+lib (raylib). The assembler
 stages it as a `b.dependency` and links it into the root artifact. The
 bridge is **external to the backend** — it doesn't modify the backend's
 build, it just calls the backend's draw primitives through the backend's

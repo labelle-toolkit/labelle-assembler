@@ -10,8 +10,8 @@
 // It ships targeting the headless `.null` backend so CI can generate +
 // build + RUN it deterministically (fixed dt, frame-capped, clean exit)
 // and assert the transcript, exactly like the in-repo smoke fixtures.
-// Flip `.backend` to `.raylib`, `.sokol`, or the external `.bgfx`
-// package to actually SEE the layers scroll — the scene, scripts, and
+// Flip `.backend` to `.bgfx` or `.wgpu`
+// to actually SEE the layers scroll — the scene, scripts, and
 // components are all renderer-agnostic, so nothing else changes.
 //
 // NOTE ON VERSION PINS: while it lives in this repo the project resolves

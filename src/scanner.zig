@@ -2,6 +2,7 @@
 const std = @import("std");
 const write_if_changed = @import("write_if_changed.zig");
 const config = @import("config.zig");
+const relpath = @import("rel_path.zig");
 const junction = @import("junction.zig");
 
 pub fn freeNames(allocator: std.mem.Allocator, names: []const []const u8) void {
@@ -418,9 +419,8 @@ pub fn linkDir(
 }
 
 /// `linkDir` over two fully-resolved paths (the `copyAndScanAbs`
-/// precedent: source and destination need not share a last segment —
-/// the native scripting splice links the game's `scripts/` at the staged
-/// plugin package's `native/src/game`). Same semantics as the wrapper:
+/// precedent: source and destination need not share a last segment).
+/// Same semantics as the wrapper:
 /// idempotent reconcile, relative link text, missing-source skip, and
 /// the Windows copy fallback.
 pub fn linkDirAbs(
@@ -444,7 +444,10 @@ pub fn linkDirAbs(
     // Compute the relative target from the parent of the link to the
     // source. Using a relative link lets the project directory be moved
     // without breaking (absolute paths would snap on relocation).
-    const relative_target = try std.fs.path.relativeAlloc(allocator, "", null, dst_parent, src_path);
+    // Resolved against the REAL cwd (#904): `--project-root .` hands over
+    // "./"-prefixed paths, and a relative source against an absolute staged
+    // destination (or vice versa) would otherwise give a wrong link.
+    const relative_target = try relpath.relativeFromCwd(allocator, io, dst_parent, src_path);
     defer allocator.free(relative_target);
 
     // Inspect whatever is at dst_path. `deleteTree` handles every
@@ -571,10 +574,8 @@ pub fn linkAndScan(
 
 /// Scan a fully-resolved directory (recursively, NO link/copy) for file
 /// stems matching `ext` — sorted, subfolder paths `/`-joined, the exact
-/// `linkAndScan` stem contract. A missing dir scans empty. Motivating
-/// use: the typescript transpile phase re-scans the target's
-/// MATERIALIZED script dir (copied `.js` + tsc-emitted `.js`) after the
-/// link was already placed and replaced — there is nothing left to link.
+/// `linkAndScan` stem contract. A missing dir scans empty. For dirs that
+/// are already in place, where there is nothing left to link.
 pub fn scanDirAbs(
     allocator: std.mem.Allocator,
     dir_path: []const u8,
@@ -662,11 +663,44 @@ pub fn copyDirRecursive(allocator: std.mem.Allocator, src_base: []const u8, dst_
     try copyDirRecursiveAbs(allocator, src_path, dst_path);
 }
 
+/// `copyDirRecursive`, except that files whose path relative to
+/// `src_base/folder` (`/`-separated, e.g. `"sub/tiles.json"`) is in `skip` are
+/// left out. For a caller that materializes those files itself from the
+/// source in their final form — the pack atlas JSONs, whose frame keys
+/// `pack_resources` namespaces. Copying them first and rewriting after would
+/// write each one twice per generate, moving its mtime every run (#800).
+pub fn copyDirRecursiveSkip(
+    allocator: std.mem.Allocator,
+    src_base: []const u8,
+    dst_base: []const u8,
+    folder: []const u8,
+    skip: []const []const u8,
+) !void {
+    const src_path = try std.fs.path.join(allocator, &.{ src_base, folder });
+    defer allocator.free(src_path);
+    const dst_path = try std.fs.path.join(allocator, &.{ dst_base, folder });
+    defer allocator.free(dst_path);
+    try copyDirRecursiveWalk(allocator, src_path, dst_path, "", skip);
+}
+
 /// `copyDirRecursive` over two fully-resolved paths (the `copyAndScanAbs`
 /// precedent: source and destination need not share a last segment).
 /// Extracted for `linkDirAbs`'s Windows fallback — behavior is exactly the
 /// base+folder wrapper's.
 pub fn copyDirRecursiveAbs(allocator: std.mem.Allocator, src_path: []const u8, dst_path: []const u8) !void {
+    try copyDirRecursiveWalk(allocator, src_path, dst_path, "", &.{});
+}
+
+/// The walk behind `copyDirRecursiveAbs`/`copyDirRecursiveSkip`. `rel` is the
+/// `/`-separated path of `src_path` below the walk's root (`""` at the root),
+/// matched against `skip`.
+fn copyDirRecursiveWalk(
+    allocator: std.mem.Allocator,
+    src_path: []const u8,
+    dst_path: []const u8,
+    rel: []const u8,
+    skip: []const []const u8,
+) !void {
     const io = config.globalIo();
     const cwd = std.Io.Dir.cwd();
 
@@ -685,6 +719,11 @@ pub fn copyDirRecursiveAbs(allocator: std.mem.Allocator, src_path: []const u8, d
     while (try iter.next(io)) |entry| {
         switch (entry.kind) {
             .file => {
+                if (skip.len > 0) {
+                    const file_rel = try relJoin(allocator, rel, entry.name);
+                    defer allocator.free(file_rel);
+                    if (containsPath(skip, file_rel)) continue;
+                }
                 var dst_dir = try cwd.openDir(io, dst_path, .{});
                 defer dst_dir.close(io);
                 // Streaming copy: no size cap and no whole-file allocation
@@ -727,9 +766,21 @@ pub fn copyDirRecursiveAbs(allocator: std.mem.Allocator, src_path: []const u8, d
                 defer allocator.free(sub_src);
                 const sub_dst = try std.fs.path.join(allocator, &.{ dst_path, entry.name });
                 defer allocator.free(sub_dst);
-                try copyDirRecursiveAbs(allocator, sub_src, sub_dst);
+                const sub_rel = try relJoin(allocator, rel, entry.name);
+                defer allocator.free(sub_rel);
+                try copyDirRecursiveWalk(allocator, sub_src, sub_dst, sub_rel, skip);
             },
             else => {},
         }
     }
+}
+
+fn relJoin(allocator: std.mem.Allocator, rel: []const u8, name: []const u8) ![]u8 {
+    if (rel.len == 0) return allocator.dupe(u8, name);
+    return std.mem.concat(allocator, u8, &.{ rel, "/", name });
+}
+
+fn containsPath(list: []const []const u8, needle: []const u8) bool {
+    for (list) |s| if (std.mem.eql(u8, s, needle)) return true;
+    return false;
 }

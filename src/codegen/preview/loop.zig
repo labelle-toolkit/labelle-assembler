@@ -1,5 +1,5 @@
-//! Preview snippets for loop-style backends (raylib desktop, sdl, bgfx,
-//! wgpu): setup, readback, heartbeat, input dispatch. Extracted from `preview.zig`.
+//! Preview snippets for loop-style backends (sdl, bgfx, wgpu): setup,
+//! readback, heartbeat, input dispatch. Extracted from `preview.zig`.
 
 /// In-function preview setup for loop-style main()s. Parses argv,
 /// dials the editor, assigns directly into `g.preview`, sends `hello`.
@@ -36,7 +36,9 @@ pub const PREVIEW_LOOP_SETUP =
     \\
 ;
 
-/// Raylib-desktop-only addendum to `PREVIEW_LOOP_SETUP`. Declares the
+/// Readback addendum to `PREVIEW_LOOP_SETUP`, for a loop backend whose
+/// manifest declares `.preview_readback = .window_preview_pbo` (bgfx
+/// desktop, assembler#943). Declares the
 /// PBO ring + CPU staging buffer locals that `PREVIEW_READBACK_LOOP`
 /// uses, and registers the deferred GL/SHM teardown. Pasted right
 /// after `PREVIEW_LOOP_SETUP` so both run inside `main()`'s scope and
@@ -47,7 +49,7 @@ pub const PREVIEW_LOOP_SETUP =
 /// loop backends never call `beginFrameStream`, so calling
 /// `endFrameStream` would be a no-op but the symbol `_gl_delete_buffers`
 /// in the same defer block isn't available to them — splitting keeps
-/// the non-raylib loop backends compiling unchanged.
+/// the other loop backends compiling unchanged.
 ///
 /// macOS path (labelle-assembler#121, labelle-engine#547): when the
 /// generated game is built for macOS, the engine exposes a zero-copy
@@ -91,9 +93,9 @@ pub const PREVIEW_HEARTBEAT_LOOP =
     \\            _p.pollSubscription() catch {};
     \\            _p.tickHeartbeat(_preview_now_ms()) catch {};
     \\            // Drain editor → game input events (labelle-assembler#143).
-    \\            // The imgui plugin's sokol bridge exposes thin shims over
-    \\            // `simgui_add_*_event`; we link weakly so projects without
-    \\            // the plugin still build.
+    \\            // The imgui plugin's bridge exposes thin mouse-event shims;
+    \\            // projects without the plugin get no-op stubs so they still
+    \\            // build.
     \\            while (_p.popInputEvent()) |_ev| {
     \\                switch (_ev) {
     \\                    .mouse_pos => |_m| _preview_input_mouse_pos(_m.x, _m.y),
@@ -104,11 +106,10 @@ pub const PREVIEW_HEARTBEAT_LOOP =
     \\
 ;
 
-/// Wrappers around the imgui sokol bridge's mouse-event exports.
+/// Wrappers around the imgui bridge's mouse-event exports.
 /// Emitted only when the project's gui plugin is *imgui* specifically —
 /// the `imgui_bridge_mouse_*` externs only resolve against the imgui
-/// bridge. Projects with a different gui plugin (clay, simple-raylib,
-/// simple-sokol, …) or no gui at all get `PREVIEW_INPUT_DISPATCH_STUB`,
+/// bridge. Projects with a different gui plugin (clay, …) or no gui at all get `PREVIEW_INPUT_DISPATCH_STUB`,
 /// so the `_preview_input_*` symbols still resolve in PREVIEW_HEARTBEAT_LOOP
 /// (the drain just discards events).
 pub const PREVIEW_INPUT_DISPATCH =
@@ -130,8 +131,8 @@ pub const PREVIEW_INPUT_DISPATCH_STUB =
     \\
 ;
 
-/// PBO-based async GPU→CPU readback that runs inside the raylib desktop
-/// frame loop, between `g.render*` and `window.endFrame()`
+/// PBO-based async GPU→CPU readback that runs inside a declaring loop
+/// backend's frame loop, between `g.render*` and `window.endFrame()`
 /// (labelle-engine#544).
 ///
 /// Translates the imgui-preview PoC's 3-deep PBO ring into the

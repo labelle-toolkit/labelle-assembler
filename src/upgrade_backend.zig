@@ -18,8 +18,8 @@
 //!       .repo, .version }` naming the SAME first-party package is inserted
 //!       next to `.backend` (and `.backend = .<default>` is inserted too when
 //!       the project had none: an explicit package with no `.backend` would
-//!       otherwise flip `effectiveBackend()` to the legacy `.raylib`
-//!       sentinel and change e.g. the gamepad default). To go back to the
+//!       otherwise leave `effectiveBackend()` with no tag and change e.g.
+//!       the gamepad default). To go back to the
 //!       tracking shorthand, delete `.backend_package`.
 //!
 //! ## What it refuses or leaves alone
@@ -80,7 +80,7 @@ pub fn plan(a: std.mem.Allocator, content: []const u8, requested: ?[]const u8) !
     const cfg = try parse(a, content);
 
     if (requested) |v| {
-        const example = ProjectConfig.builtinProvider(cfg.effectiveBackend()).?.version;
+        const example = ProjectConfig.builtinProvider(cfg.effectiveBackend() orelse ProjectConfig.default_backend).?.version;
         if (!isStrictSemver(v)) return refuse(a, 2, "'{s}' is not a semantic version — pass MAJOR.MINOR.PATCH (e.g. {s})", .{ v, example });
     }
 
@@ -153,7 +153,8 @@ fn planExplicit(a: std.mem.Allocator, content: []const u8, cfg: ProjectConfig, b
 }
 
 fn planShorthand(a: std.mem.Allocator, content: []const u8, cfg: ProjectConfig, requested: ?[]const u8) !Outcome {
-    const tag = cfg.effectiveBackend();
+    // No `.backend_package` here, so the tag is never null.
+    const tag = cfg.effectiveBackend().?;
     const official = ProjectConfig.builtinProvider(tag).?;
     const target = requested orelse official.version;
     const how: []const u8 = if (cfg.backend == null) "no `.backend` (the default backend)" else "the `.backend` shorthand";
@@ -509,7 +510,7 @@ fn insertFieldsAfter(a: std.mem.Allocator, s: []const u8, span: Span, anchor: ?u
         return splice(a, s, last + 1, 0, buf.items);
     }
     // Another field follows the anchor's comma on the SAME line
-    // (`.backend = .sokol, .title = "T"`): insert right after the comma, in
+    // (`.backend = .bgfx, .title = "T"`): insert right after the comma, in
     // the line — `, a, b,` then the existing field — so every separator
     // stays valid whatever that line ends with.
     const eol = @min(std.mem.indexOfScalarPos(u8, s, last, '\n') orelse span.close, span.close);
@@ -575,7 +576,7 @@ const Arena = struct {
     }
 };
 
-const sokol_default = ProjectConfig.builtinProvider(.sokol).?.version;
+const null_default = ProjectConfig.builtinProvider(.null).?.version;
 const bgfx_default = ProjectConfig.builtinProvider(.bgfx).?.version;
 
 /// Apply the plan and return the resulting file (the input on a no-op).
@@ -594,7 +595,7 @@ test "upgrade backend: shorthand-only, no version — no-op, the shorthand alrea
     const src =
         \\.{
         \\    .name = "g",
-        \\    .backend = .sokol,
+        \\    .backend = .null,
         \\}
         \\
     ;
@@ -602,7 +603,7 @@ test "upgrade backend: shorthand-only, no version — no-op, the shorthand alrea
     try testing.expectEqual(Outcome.Kind.noop, out.kind);
     try testing.expect(std.mem.indexOf(u8, out.message, "tracks the assembler") != null);
     // And the default version given explicitly is the same no-op.
-    try testing.expectEqual(Outcome.Kind.noop, (try plan(ar.a(), src, sokol_default)).kind);
+    try testing.expectEqual(Outcome.Kind.noop, (try plan(ar.a(), src, null_default)).kind);
 }
 
 test "upgrade backend: shorthand-only with a version writes an explicit .backend_package next to .backend, formatting kept" {
@@ -612,7 +613,7 @@ test "upgrade backend: shorthand-only with a version writes an explicit .backend
         \\// my game
         \\.{
         \\    .name = "g",
-        \\    .backend = .sokol, // the renderer
+        \\    .backend = .null, // the renderer
         \\    .core_version = "1.32.0",
         \\    .engine_version = "2.12.2",
         \\    .gfx_version = "1.30.1",
@@ -625,8 +626,8 @@ test "upgrade backend: shorthand-only with a version writes an explicit .backend
         \\// my game
         \\.{
         \\    .name = "g",
-        \\    .backend = .sokol, // the renderer
-        \\    .backend_package = .{ .name = "sokol", .repo = "github.com/labelle-toolkit/labelle-sokol", .version = "0.99.0" },
+        \\    .backend = .null, // the renderer
+        \\    .backend_package = .{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.99.0" },
         \\    .core_version = "1.32.0",
         \\    .engine_version = "2.12.2",
         \\    .gfx_version = "1.30.1",
@@ -635,9 +636,9 @@ test "upgrade backend: shorthand-only with a version writes an explicit .backend
     ;
     try testing.expectEqualStrings(want, out.content);
     const cfg = try parse(ar.a(), out.content);
-    try testing.expectEqual(config.Backend.sokol, cfg.effectiveBackend());
+    try testing.expectEqual(config.Backend.null, cfg.effectiveBackend().?);
     try testing.expectEqualStrings("0.99.0", cfg.effectiveBackendPackage().?.version);
-    try testing.expectEqualStrings("sokol", cfg.backendName());
+    try testing.expectEqualStrings("null", cfg.backendName());
     try testing.expect(cfg.isEnumTagBacked());
 }
 
@@ -653,7 +654,7 @@ test "upgrade backend: no .backend at all inserts .backend = .bgfx with the pack
         out.content,
     );
     const after = try parse(ar.a(), out.content);
-    try testing.expectEqual(config.Backend.bgfx, after.effectiveBackend());
+    try testing.expectEqual(config.Backend.bgfx, after.effectiveBackend().?);
     try testing.expectEqual(before.effectiveGamepad(), after.effectiveGamepad());
     try testing.expectEqualStrings("0.31.0", after.backend_package.?.version);
 }
@@ -664,40 +665,40 @@ test "upgrade backend: an explicit first-party package is bumped in place to the
     const src =
         \\.{
         \\    .name = "g",
-        \\    .backend = .sokol,
+        \\    .backend = .null,
         \\    // pinned for the android fix
         \\    .backend_package = .{
-        \\        .name = "sokol",
-        \\        .repo = "github.com/labelle-toolkit/labelle-sokol", // official
-        \\        .version = "0.6.0",
+        \\        .name = "null",
+        \\        .repo = "github.com/labelle-toolkit/labelle-null", // official
+        \\        .version = "0.2.0",
         \\    },
         \\}
         \\
     ;
     const out = try plan(ar.a(), src, null);
     try testing.expectEqual(Outcome.Kind.rewrite, out.kind);
-    const want = try std.mem.replaceOwned(u8, ar.a(), src, "\"0.6.0\"", "\"" ++ sokol_default ++ "\"");
+    const want = try std.mem.replaceOwned(u8, ar.a(), src, "\"0.2.0\"", "\"" ++ null_default ++ "\"");
     try testing.expectEqualStrings(want, out.content);
     // An explicit version works the same way.
     const pinned = try plan(ar.a(), src, "0.7.0");
-    try testing.expectEqualStrings(try std.mem.replaceOwned(u8, ar.a(), src, "\"0.6.0\"", "\"0.7.0\""), pinned.content);
+    try testing.expectEqualStrings(try std.mem.replaceOwned(u8, ar.a(), src, "\"0.2.0\"", "\"0.7.0\""), pinned.content);
 }
 
 test "upgrade backend: an explicit package without .version gets one inserted" {
     var ar = Arena.init();
     defer ar.deinit();
-    const single = ".{ .name = \"g\", .backend = .sokol, .backend_package = .{ .name = \"sokol\", .repo = \"github.com/labelle-toolkit/labelle-sokol\" } }";
+    const single = ".{ .name = \"g\", .backend = .null, .backend_package = .{ .name = \"null\", .repo = \"github.com/labelle-toolkit/labelle-null\" } }";
     const out = try plan(ar.a(), single, "0.8.0");
     try testing.expectEqualStrings(
-        ".{ .name = \"g\", .backend = .sokol, .backend_package = .{ .name = \"sokol\", .repo = \"github.com/labelle-toolkit/labelle-sokol\", .version = \"0.8.0\" } }",
+        ".{ .name = \"g\", .backend = .null, .backend_package = .{ .name = \"null\", .repo = \"github.com/labelle-toolkit/labelle-null\", .version = \"0.8.0\" } }",
         out.content,
     );
     const multi =
         \\.{
         \\    .name = "g",
         \\    .backend_package = .{
-        \\        .name = "sokol",
-        \\        .repo = "github.com/labelle-toolkit/labelle-sokol" // no trailing comma
+        \\        .name = "null",
+        \\        .repo = "github.com/labelle-toolkit/labelle-null" // no trailing comma
         \\    },
         \\}
     ;
@@ -706,8 +707,8 @@ test "upgrade backend: an explicit package without .version gets one inserted" {
         \\.{
         \\    .name = "g",
         \\    .backend_package = .{
-        \\        .name = "sokol",
-        \\        .repo = "github.com/labelle-toolkit/labelle-sokol", // no trailing comma
+        \\        .name = "null",
+        \\        .repo = "github.com/labelle-toolkit/labelle-null", // no trailing comma
         \\        .version = "0.8.0",
         \\    },
         \\}
@@ -717,7 +718,7 @@ test "upgrade backend: an explicit package without .version gets one inserted" {
 test "upgrade backend: an explicit pin newer than the default is never downgraded without a version" {
     var ar = Arena.init();
     defer ar.deinit();
-    const src = ".{ .name = \"g\", .backend = .sokol, .backend_package = .{ .name = \"sokol\", .repo = \"github.com/labelle-toolkit/labelle-sokol\", .version = \"9.0.0\" } }";
+    const src = ".{ .name = \"g\", .backend = .null, .backend_package = .{ .name = \"null\", .repo = \"github.com/labelle-toolkit/labelle-null\", .version = \"9.0.0\" } }";
     const out = try plan(ar.a(), src, null);
     try testing.expectEqual(Outcome.Kind.noop, out.kind);
     try testing.expect(std.mem.indexOf(u8, out.message, "never downgraded") != null);
@@ -791,7 +792,7 @@ test "upgrade backend: a no-op still reports a pairing that is already below a f
     try testing.expect(std.mem.indexOf(u8, out.warnings[0], "already trips a floor") != null);
     try testing.expect(std.mem.indexOf(u8, out.warnings[0], "requires labelle-core >= 2.1.0") != null);
     // A coherent project's no-op is silent.
-    const ok = try plan(ar.a(), ".{ .name = \"g\", .backend = .sokol }", null);
+    const ok = try plan(ar.a(), ".{ .name = \"g\", .backend = .null }", null);
     try testing.expectEqual(@as(usize, 0), ok.warnings.len);
 }
 
@@ -810,8 +811,8 @@ test "upgrade backend: idempotent — a second run is a no-op and leaves the byt
     var ar = Arena.init();
     defer ar.deinit();
     const inputs = [_][]const u8{
-        ".{\n    .name = \"g\",\n    .backend = .sokol,\n}\n",
-        ".{ .name = \"g\", .backend = .sokol, .backend_package = .{ .name = \"sokol\", .repo = \"github.com/labelle-toolkit/labelle-sokol\", .version = \"0.6.0\" } }",
+        ".{\n    .name = \"g\",\n    .backend = .null,\n}\n",
+        ".{ .name = \"g\", .backend = .null, .backend_package = .{ .name = \"null\", .repo = \"github.com/labelle-toolkit/labelle-null\", .version = \"0.6.0\" } }",
         ".{ .name = \"g\", .core_version = \"2.1.0\", .engine_version = \"3.4.1\", .gfx_version = \"2.2.0\" }",
     };
     for (inputs) |src| {
@@ -830,14 +831,14 @@ test "upgrade backend: idempotent — a second run is a no-op and leaves the byt
 test "upgrade backend: single-line shorthand inserts the package after .backend with the commas right" {
     var ar = Arena.init();
     defer ar.deinit();
-    const out = try plan(ar.a(), ".{ .name = \"g\", .backend = .sokol, .title = \"T\" }", "0.99.0");
+    const out = try plan(ar.a(), ".{ .name = \"g\", .backend = .null, .title = \"T\" }", "0.99.0");
     try testing.expectEqualStrings(
-        ".{ .name = \"g\", .backend = .sokol, .backend_package = .{ .name = \"sokol\", .repo = \"github.com/labelle-toolkit/labelle-sokol\", .version = \"0.99.0\" }, .title = \"T\" }",
+        ".{ .name = \"g\", .backend = .null, .backend_package = .{ .name = \"null\", .repo = \"github.com/labelle-toolkit/labelle-null\", .version = \"0.99.0\" }, .title = \"T\" }",
         out.content,
     );
-    const last = try plan(ar.a(), ".{ .name = \"g\", .backend = .sokol }", "0.99.0");
+    const last = try plan(ar.a(), ".{ .name = \"g\", .backend = .null }", "0.99.0");
     try testing.expectEqualStrings(
-        ".{ .name = \"g\", .backend = .sokol, .backend_package = .{ .name = \"sokol\", .repo = \"github.com/labelle-toolkit/labelle-sokol\", .version = \"0.99.0\" } }",
+        ".{ .name = \"g\", .backend = .null, .backend_package = .{ .name = \"null\", .repo = \"github.com/labelle-toolkit/labelle-null\", .version = \"0.99.0\" } }",
         last.content,
     );
 }
@@ -845,7 +846,7 @@ test "upgrade backend: single-line shorthand inserts the package after .backend 
 test "upgrade backend: a non-semver version is refused" {
     var ar = Arena.init();
     defer ar.deinit();
-    const r = try plan(ar.a(), ".{ .name = \"g\", .backend = .sokol }", "main");
+    const r = try plan(ar.a(), ".{ .name = \"g\", .backend = .null }", "main");
     try testing.expectEqual(Outcome.Kind.refuse, r.kind);
     try testing.expect(std.mem.indexOf(u8, r.message, "not a semantic version") != null);
 }
@@ -853,7 +854,7 @@ test "upgrade backend: a non-semver version is refused" {
 test "upgrade backend: versions are strict semver — 1.2.3.4, 1.2, v1.2.3 invalid; 1.2.3-rc.1 and +build written (#783)" {
     var ar = Arena.init();
     defer ar.deinit();
-    const shorthand = ".{ .name = \"g\", .backend = .sokol }";
+    const shorthand = ".{ .name = \"g\", .backend = .null }";
     const explicit = ".{ .name = \"g\", .backend_package = .{ .name = \"acme\", .repo = \"github.com/acme/labelle-acme\", .version = \"1.0.0\" } }";
     for ([_][]const u8{ shorthand, explicit }) |src| {
         for ([_][]const u8{ "1.2.3.4", "1.2", "v1.2.3", "1.2.3-", "01.2.3", "1_0.2.3", "1_0.2.3-rc.1" }) |bad| {
@@ -881,10 +882,10 @@ test "upgrade backend: versions are strict semver — 1.2.3.4, 1.2, v1.2.3 inval
 test "upgrade backend: a no-op judges a pre-release pin already in the file by its MAJOR.MINOR.PATCH" {
     var ar = Arena.init();
     defer ar.deinit();
-    // A hand-edited bgfx 0.44.0-rc.1 (newer than the default, so a bare run
-    // is a no-op) on core 2.0.0. As 0.44.0 it trips bgfx >= 0.26.0's
+    // A hand-edited bgfx 0.54.0-rc.1 (newer than the default, so a bare run
+    // is a no-op) on core 2.0.0. As 0.54.0 it trips bgfx >= 0.26.0's
     // core >= 2.1.0 floor; unnormalised, the floor table would skip it.
-    const src = ".{ .name = \"g\", .backend = .bgfx, .core_version = \"2.0.0\", .engine_version = \"3.0.0\", .gfx_version = \"2.0.0\", .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.44.0-rc.1\" } }";
+    const src = ".{ .name = \"g\", .backend = .bgfx, .core_version = \"2.0.0\", .engine_version = \"3.0.0\", .gfx_version = \"2.0.0\", .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.54.0-rc.1\" } }";
     const out = try plan(ar.a(), src, null);
     try testing.expectEqual(Outcome.Kind.noop, out.kind);
     try testing.expectEqual(@as(usize, 1), out.warnings.len);
@@ -893,42 +894,42 @@ test "upgrade backend: a no-op judges a pre-release pin already in the file by i
     // Mechanism: the floor table itself judges the raw pin (the same verdict
     // `generate` reaches), quoting it as written.
     const fv = (try version_floors.configBackendCoreFloorViolation(try parse(ar.a(), src))).?;
-    try testing.expectEqualStrings("0.44.0-rc.1", fv.backend_version);
+    try testing.expectEqualStrings("0.54.0-rc.1", fv.backend_version);
 }
 
 test "upgrade backend: .backend sharing a line with a later last field keeps valid separators" {
     var ar = Arena.init();
     defer ar.deinit();
-    const pkg = ".backend_package = .{ .name = \"sokol\", .repo = \"github.com/labelle-toolkit/labelle-sokol\", .version = \"0.99.0\" }";
+    const pkg = ".backend_package = .{ .name = \"null\", .repo = \"github.com/labelle-toolkit/labelle-null\", .version = \"0.99.0\" }";
     const Case = struct { src: []const u8, want: []const u8 };
     const cases = [_]Case{
         // The reported layout: `.backend` and a final no-comma field on one line.
         .{
-            .src = ".{\n    .name = \"g\",\n    .backend = .sokol, .title = \"T\"\n}\n",
-            .want = ".{\n    .name = \"g\",\n    .backend = .sokol, " ++ pkg ++ ", .title = \"T\"\n}\n",
+            .src = ".{\n    .name = \"g\",\n    .backend = .null, .title = \"T\"\n}\n",
+            .want = ".{\n    .name = \"g\",\n    .backend = .null, " ++ pkg ++ ", .title = \"T\"\n}\n",
         },
         // ...with a trailing comment on that line.
         .{
-            .src = ".{\n    .name = \"g\",\n    .backend = .sokol, .title = \"T\" // t\n}\n",
-            .want = ".{\n    .name = \"g\",\n    .backend = .sokol, " ++ pkg ++ ", .title = \"T\" // t\n}\n",
+            .src = ".{\n    .name = \"g\",\n    .backend = .null, .title = \"T\" // t\n}\n",
+            .want = ".{\n    .name = \"g\",\n    .backend = .null, " ++ pkg ++ ", .title = \"T\" // t\n}\n",
         },
         // `.backend` last, no trailing comma, trailing comment.
         .{
-            .src = ".{\n    .name = \"g\",\n    .backend = .sokol // renderer\n}\n",
-            .want = ".{\n    .name = \"g\",\n    .backend = .sokol, // renderer\n    " ++ pkg ++ ",\n}\n",
+            .src = ".{\n    .name = \"g\",\n    .backend = .null // renderer\n}\n",
+            .want = ".{\n    .name = \"g\",\n    .backend = .null, // renderer\n    " ++ pkg ++ ",\n}\n",
         },
         // `.backend` alone on its line with a comment after the comma.
         .{
-            .src = ".{\n    .name = \"g\",\n    .backend = .sokol, // renderer\n    .title = \"T\",\n}\n",
-            .want = ".{\n    .name = \"g\",\n    .backend = .sokol, // renderer\n    " ++ pkg ++ ",\n    .title = \"T\",\n}\n",
+            .src = ".{\n    .name = \"g\",\n    .backend = .null, // renderer\n    .title = \"T\",\n}\n",
+            .want = ".{\n    .name = \"g\",\n    .backend = .null, // renderer\n    " ++ pkg ++ ",\n    .title = \"T\",\n}\n",
         },
         // Single-line struct, `.backend` last / in the middle.
-        .{ .src = ".{ .name = \"g\", .backend = .sokol }", .want = ".{ .name = \"g\", .backend = .sokol, " ++ pkg ++ " }" },
-        .{ .src = ".{ .name = \"g\", .backend = .sokol, .title = \"T\" }", .want = ".{ .name = \"g\", .backend = .sokol, " ++ pkg ++ ", .title = \"T\" }" },
+        .{ .src = ".{ .name = \"g\", .backend = .null }", .want = ".{ .name = \"g\", .backend = .null, " ++ pkg ++ " }" },
+        .{ .src = ".{ .name = \"g\", .backend = .null, .title = \"T\" }", .want = ".{ .name = \"g\", .backend = .null, " ++ pkg ++ ", .title = \"T\" }" },
         // `.backend` then a multi-line nested field on the same line.
         .{
-            .src = ".{\n    .backend = .sokol, .layers = .{\n        .{ .name = \"hud\", .order = 0, .space = .screen },\n    },\n    .name = \"g\",\n}\n",
-            .want = ".{\n    .backend = .sokol, " ++ pkg ++ ", .layers = .{\n        .{ .name = \"hud\", .order = 0, .space = .screen },\n    },\n    .name = \"g\",\n}\n",
+            .src = ".{\n    .backend = .null, .layers = .{\n        .{ .name = \"hud\", .order = 0, .space = .screen },\n    },\n    .name = \"g\",\n}\n",
+            .want = ".{\n    .backend = .null, " ++ pkg ++ ", .layers = .{\n        .{ .name = \"hud\", .order = 0, .space = .screen },\n    },\n    .name = \"g\",\n}\n",
         },
     };
     for (cases) |c| {
@@ -947,10 +948,10 @@ test "upgrade backend: a first-party .backend_package with no .version gets the 
     const src =
         \\.{
         \\    .name = "g",
-        \\    .backend = .sokol,
+        \\    .backend = .null,
         \\    .backend_package = .{
-        \\        .name = "sokol",
-        \\        .repo = "github.com/labelle-toolkit/labelle-sokol",
+        \\        .name = "null",
+        \\        .repo = "github.com/labelle-toolkit/labelle-null",
         \\    },
         \\}
     ;
@@ -961,12 +962,12 @@ test "upgrade backend: a first-party .backend_package with no .version gets the 
     try testing.expectEqualStrings(
         \\.{
         \\    .name = "g",
-        \\    .backend = .sokol,
+        \\    .backend = .null,
         \\    .backend_package = .{
-        \\        .name = "sokol",
-        \\        .repo = "github.com/labelle-toolkit/labelle-sokol",
+        \\        .name = "null",
+        \\        .repo = "github.com/labelle-toolkit/labelle-null",
         \\        .version = "
-    ++ sokol_default ++
+    ++ null_default ++
         \\",
         \\    },
         \\}
@@ -982,8 +983,8 @@ test "upgrade backend: comments, strings and enum literals spelling the field ar
         \\.{
         \\    // .backend_package = .{ .name = "x", .version = "0.0.1" },
         \\    .name = ".backend_package = .{",
-        \\    .backend = .sokol,
-        \\    .backend_package = .{ .name = "sokol", .repo = "github.com/labelle-toolkit/labelle-sokol", .version = "0.6.0" },
+        \\    .backend = .null,
+        \\    .backend_package = .{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.6.0" },
         \\}
     ;
     const out = try plan(ar.a(), src, "0.7.0");

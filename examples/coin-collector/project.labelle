@@ -10,7 +10,7 @@
 // destruction (`destroyEntity`), and a win condition — all in one game
 // script. Every touchpoint is renderer-agnostic, so it builds AND runs
 // deterministically on the headless `.null` backend for CI (fixed dt,
-// frame-capped, clean exit) and renders as-is on raylib/sokol/bgfx.
+// frame-capped, clean exit) and renders as-is on bgfx/wgpu.
 //
 // VERSION PINS: while it lives in this repo it resolves the runtime
 // packages through `local:` sibling paths (same as every other example

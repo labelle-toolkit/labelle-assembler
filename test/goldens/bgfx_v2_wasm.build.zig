@@ -99,22 +99,6 @@ fn overrideImport(m: *std.Build.Module, name: []const u8, module: *std.Build.Mod
     gop.value_ptr.* = module;
 }
 
-/// Unify `labelle-core` onto gfx's sub-packages (`camera`, `spatial_grid`,
-/// `tilemap`) so a `core.YAxis` (and any other core type) produced inside the
-/// `labelle-gfx` module unifies with the type the sub-package expects. gfx#276
-/// crosses this boundary by passing the project `y_axis` into
-/// `camera.CameraWith(...)`. Only override sub-packages that actually import
-/// core (a no-op otherwise — keeps this resilient if gfx restructures).
-fn unifyGfxSubpackageCore(gfx_mod: *std.Build.Module, core_mod: *std.Build.Module) void {
-    const sub_names = [_][]const u8{ "camera", "spatial_grid", "tilemap" };
-    for (sub_names) |sub_name| {
-        const sub = gfx_mod.import_table.get(sub_name) orelse continue;
-        if (sub.import_table.get("labelle-core") != null) {
-            overrideImport(sub, "labelle-core", core_mod);
-        }
-    }
-}
-
 
 /// Generic core+gfx-diamond unification (labelle-assembler#453, design §5).
 /// Replaces the hand-written per-backend `overrideImport` sites AND the fixed
@@ -160,13 +144,23 @@ fn ensureEmsdkActivated(b: *std.Build) void {
     // 0.17 caches the configure phase and neither is part of the cache
     // key, so the result must not be cached.
     b.graph.poisonCache();
-    // Managed toolchain (labelle cli#283): when `EMSDK` is set and its
-    // `upstream/emscripten/emcc` exists, the backend hook links via that
-    // managed emcc, so the zig-pkg emsdk need not be activated. Pass.
+    // Managed toolchain (labelle cli#283): a valid `EMSDK` is used by the
+    // backend instead of the zig-pkg emsdk, so that one need not be
+    // activated. Valid is labelle-bgfx's rule (`emsdk_source.resolve`,
+    // labelle-assembler#787): installed (`upstream/emscripten/emcc`,
+    // `emcc.bat` on a Windows host) AND activated (`.emscripten`, the
+    // EM_CONFIG `emsdk activate` writes). The sysroot is not part of it: it
+    // may live under `EM_CACHE` or still be cold, and the backend fills it
+    // at configure time. Anything less falls through to the zig-pkg check,
+    // as the backend falls back to the package then.
     if (b.graph.environ_map.get("EMSDK")) |emsdk_root| {
         if (emsdk_root.len != 0) {
-            const managed_emcc = b.pathJoin(&.{ emsdk_root, "upstream", "emscripten", "emcc" });
-            if (std.Io.Dir.cwd().access(io, managed_emcc, .{})) |_| return else |_| {}
+            const emcc_name = if (@import("builtin").os.tag == .windows) "emcc.bat" else "emcc";
+            const managed_emcc = b.pathJoin(&.{ emsdk_root, "upstream", "emscripten", emcc_name });
+            const em_config = b.pathJoin(&.{ emsdk_root, ".emscripten" });
+            if (std.Io.Dir.cwd().access(io, managed_emcc, .{})) |_| {
+                if (std.Io.Dir.cwd().access(io, em_config, .{})) |_| return else |_| {}
+            } else |_| {}
         }
     }
     // `lazyDependency`, not `dependency`: the root zon may declare emsdk

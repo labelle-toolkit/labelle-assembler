@@ -125,7 +125,7 @@ pub fn validateResources(cfg: ProjectConfig) !void {
         // a wrong extension would otherwise only surface as a runtime
         // `error.LoadFailed` with no hint at which resource caused it.
         // The accepted set is what the bundled backends' `decodeImage`
-        // handles (stb_image / raylib rasters) plus the toolkit's two
+        // handles (stb_image rasters) plus the toolkit's two
         // pre-converted containers — `.astc` (labelle astc) and `.rgba`
         // (labelle build --bake) — so a hand-pointed compressed blob
         // isn't rejected.

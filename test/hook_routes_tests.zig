@@ -222,7 +222,7 @@ fn baseCfg(order: []const generator.HookOrderEntry) ProjectConfig {
     return .{
         .y_axis = .up,
         .name = "routes-fixture",
-        .backend = .raylib,
+        .backend = .bgfx,
         .ecs = .mock,
         .plugins = &.{
             .{ .name = "citizens", .repo = "@packs/citizens" },

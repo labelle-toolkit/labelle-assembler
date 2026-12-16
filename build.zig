@@ -104,12 +104,30 @@ pub fn build(b: *std.Build) void {
     // LABELLE_HOME, generated, built and tested with no override.
     // `cli_version` above moved to 5.1.0 later (#770), once labelle-cli v5
     // shipped on Zig 0.17.1.
+    //
+    // core 3.0.0 / gfx 3.0.0 / engine 6.0.0 (#935, the post-removal set,
+    // Epic #913): engine 6.0.0 drops the scripting contract and the studio
+    // editor API. It pins gfx 3.0.0 and floors core >= 3.0.0, and the
+    // post-removal bgfx default (0.52.0) pins core 3.0.0 / gfx 3.0.0, so
+    // core and gfx stay where they are. The builtin providers moved in the
+    // same change (labelle-bgfx 0.52.0, labelle-wgpu 0.8.0, labelle-null
+    // 0.5.0, labelle-sdl 0.6.0, labelle-raylib 0.4.2).
+    //
+    // core 3.1.0 / gfx 3.0.0 / engine 6.1.0 (#960, the gamepad Epic
+    // labelle-gamepad#1): core 3.1.0 adds `core.android` (needed on Android
+    // by labelle-bgfx#295 and the labelle-gamepad Android source) and engine
+    // 6.1.0 adds `SystemRegistry.frameBegin`; both are otherwise additive.
+    // engine 6.1.0 still pins gfx 3.0.0 and floors core >= 3.0.0, so gfx
+    // stays. The bgfx default pins core 3.0.0, which the build unifies onto
+    // 3.1.0 (additive). No bgfx -> core 3.1.0 floor: bgfx#295 guards its
+    // `core.android` call with `@hasDecl(core, "android")`.
+    //
     // Bump all three together when moving the engine default (their
     // build.zig.zon pins/floors must agree — read them from the tags), and
-    // keep `src/init_cmd.zig`'s "scaffold pins a MUTUALLY COMPATIBLE trio"
+    // keep `src/version_floors.zig`'s "scaffold pins a MUTUALLY COMPATIBLE trio"
     // test satisfied — it encodes the floors below as assertions.
-    const core_version: []const u8 = b.option([]const u8, "core_version", "Default core library version") orelse "3.0.0";
-    const engine_version: []const u8 = b.option([]const u8, "engine_version", "Default engine library version") orelse "5.0.0";
+    const core_version: []const u8 = b.option([]const u8, "core_version", "Default core library version") orelse "3.1.0";
+    const engine_version: []const u8 = b.option([]const u8, "engine_version", "Default engine library version") orelse "6.1.0";
     const gfx_version: []const u8 = b.option([]const u8, "gfx_version", "Default gfx library version") orelse "3.0.0";
     // Version this assembler binary stamps into a freshly scaffolded
     // project.labelle's `assembler_version` field.
@@ -146,7 +164,7 @@ pub fn build(b: *std.Build) void {
     // Test-only options: the exact zig binary driving THIS build, so the
     // plugin-build-steps e2e (`test/plugin_build_steps_tests.zig`, #586) can
     // run a real `zig build` of a spliced project without assuming a `zig`
-    // on PATH (the suite's hermeticity rule — see scripting_declare.zig).
+    // on PATH (the suite's hermeticity rule).
     // Deliberately NOT on `options`: that module compiles into release
     // binaries, and a machine-local path must never be embedded there.
     const test_options = b.addOptions();
@@ -172,12 +190,10 @@ pub fn build(b: *std.Build) void {
     });
     assembler_exe.root_module.addOptions("build_options", options);
     assembler_exe.root_module.addImport("flow_codegen", flow_codegen_module);
-    // `src/flow_catalog/json_writer.zig` calls `std.posix.system.clock_gettime`
-    // for the sidecar's `generated_at` timestamp. On Linux/macOS Zig finds
-    // the libc symbols implicitly via the system loader, but Windows
-    // cross-compiles require explicit `linkLibC()` (Zig 0.16's `std.time.timestamp`
-    // was removed). Cheap addition for a build tool that already depends on
-    // libc transparently.
+    // Originally added for the sidecars' `generated_at` timestamp
+    // (`clock_gettime` through libc). That field is gone (#859), but libc
+    // stays linked: dropping it would change how the release binaries link
+    // (e.g. fully static on Linux), which is a separate decision.
     assembler_exe.root_module.link_libc = true;
     b.installArtifact(assembler_exe);
 
@@ -416,60 +432,17 @@ pub fn build(b: *std.Build) void {
         // `discoverPluginEvents` (engine pass walks
         // `labelle-engine/src/root.zig` for `pub const Events`).
         "test/engine_events_discovery_test.zig",
-        // One-language-per-project policy (#584): e2e through the real
-        // `generate` — the gate fires before any target write, and a clean
-        // project generates byte-identical output.
-        "test/language_policy_tests.zig",
         // Schema-declared plugin params (#591): e2e through the real
         // `generate` — schema + `.params` → staged params module + build.zig
         // injection; violations fail before any target write; params-less
-        // and legacy-language projects stay byte-identical.
+        // projects stay byte-identical.
         "test/plugin_params_tests.zig",
-        // Scripting codegen splice (#593): registerScript embedding +
-        // scripting_enabled flag + drainEvents tap in the generated main,
-        // and the -Dlanguage dep option in the generated build.zig.
-        "test/scripting_splice_tests.zig",
-        // Script-declared components (#585): registry emission with
-        // declared_components threaded, plus the declare phase e2e through
-        // the real `generate` (override runner seam).
-        "test/scripting_declare_tests.zig",
-        // TypeScript check+emit at generate (labelle-engine#745): the
-        // transpile phase e2e through the real `generate` (fake-tsc
-        // override seam) — materialized script dir, emitted embeds,
-        // generated labelle-components.d.ts + tsconfig, the type-error
-        // failure, and the js-only no-fetch skip.
-        "test/scripting_transpile_tests.zig",
         // Plugin build-integration hooks (#586): plugin.labelle `.build`
         // steps through the real `generate` — wiring pins, the additive
         // no-op invariant, the platform gate, and a REAL command+link e2e
         // (`zig build-lib` → staticlib → extern symbol) via the spliced
         // emitted block.
         "test/plugin_build_steps_tests.zig",
-        // Native-language scripting splice (labelle-engine#741, rust):
-        // family-shared touchpoints without the embed ones, game rust/
-        // staged over the plugin crate's placeholder, `.language_builds`
-        // consumption ({staticlib:NAME} + per-OS system_libs) through the
-        // real `generate`, plus the #586-style splice-run acceptance.
-        "test/native_splice_tests.zig",
-        // Crystal splice (labelle-engine#741 slice 2, scripting PR #19):
-        // per-OS step selection + the windows pointed failures,
-        // artifact-less chaining, {crystal_target}, resolved
-        // .library_paths, and the forward-compat pin (non-selected
-        // entries with unknown keys never re-break released assemblers).
-        "test/crystal_splice_tests.zig",
-        // C# EMBED path (labelle-assembler#617): the csharp native-family
-        // splice through the real `generate` — link-less dotnet-publish
-        // step, the runtime-output InstallDir staging beside the exe + the
-        // run-step LABELLE_CS_ASSEMBLY_DIR env, a runnable publish-stand-in
-        // splice, and the .NET-SDK-missing toolchain probe failure.
-        "test/csharp_splice_tests.zig",
-        // The PYTHON LITMUS (labelle-assembler#619, RFC-LANGUAGE-PLUGINS
-        // §7): a fake "quokka" embedded language the assembler learns
-        // ENTIRELY from a manifest `.languages` row generates end-to-end,
-        // plus the META agnosticism proof that "quokka"/".qk" appear in no
-        // src/**/*.zig — the acceptance that a language plugin is addable
-        // with zero assembler changes.
-        "test/quokka_litmus_tests.zig",
         // The HOOK ORDERING CONTRACT (labelle-assembler#723,
         // docs/design/hook-handler-ordering.md): the default sequence is
         // preserved (including a byte-identical proof that a rank-0
@@ -530,42 +503,18 @@ pub fn build(b: *std.Build) void {
         }
     }
 
-    // manifest-v2 sokol backend HOOK (epic #453 item 3, PR 5 android + PR 6 ios).
-    // The dedicated hook (`backends/sokol/backend.hook.zig`) is a std-only file the
-    // generated v2 android/ios build.zig `@import`s and calls
-    // (`resolve_target`/`post_wire`, design §4). Compiling it as its own test target
-    // is the design §7 "run the hook in the gate" gate: it typechecks the residual
-    // against the real `std.Build` API (addLibraryPath/setLibCFile/linkSystemLibrary/
-    // addSystemFrameworkPath/resolveTargetQuery must stay valid) AND runs the hook's
-    // pure-helper unit tests (android arch selection, NDK triple, required-SDK
-    // enforcement, libc.txt body; ios SDK-name/target selection, required SDK-path
-    // enforcement). It takes NO generator/zspec imports — a hook must make no
-    // package-local import assumptions (§3).
-    const hook_tests = b.addTest(.{
+    // When `LABELLE_SDL2_LIB` is honoured (#879): the one rule the gamepad
+    // sim's build.zig imports through `labelle_sdl_gamepad`. The sim does not
+    // run in this gate (it is e2e-only), so the std-only helper's tests run
+    // here.
+    const sdl2_env_tests = b.addTest(.{
         .root_module = b.createModule(.{
-            .root_source_file = b.path("backends/sokol/backend.hook.zig"),
+            .root_source_file = b.path("backends/sdl_gamepad/sdl2_env.zig"),
             .target = target,
             .optimize = optimize,
         }),
     });
-    test_step.dependOn(&b.addRunArtifact(hook_tests).step);
-
-    // manifest-v2 raylib backend HOOK (epic #453 item 3, PR 9). raylib's dedicated
-    // hook (`backends/raylib_v2/backend.hook.zig`) is a std-only file the generated
-    // v2 WASM build.zig `@import`s and calls (`post_wire`, design §4 residual (c)).
-    // Compiling it as its own test target is the design §7 "run the hook in the
-    // gate": it typechecks the emcc `emLinkStep` reconstruction against the real
-    // `std.Build` API (addSystemCommand/addArtifactArg/addInstallDirectory must
-    // stay valid) AND runs the hook's pure decision tests (the raylib web emcc
-    // args). Like sokol's hook it takes NO generator/zspec imports (§3).
-    const raylib_hook_tests = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("backends/raylib_v2/backend.hook.zig"),
-            .target = target,
-            .optimize = optimize,
-        }),
-    });
-    test_step.dependOn(&b.addRunArtifact(raylib_hook_tests).step);
+    test_step.dependOn(&b.addRunArtifact(sdl2_env_tests).step);
 
     // manifest-v2 bgfx backend HOOK (epic #453 item 3, PR 10). bgfx's dedicated
     // hook (`backends/bgfx_v2/backend.hook.zig`) is a std-only file the generated v2
@@ -574,7 +523,7 @@ pub fn build(b: *std.Build) void {
     // gate": it typechecks the android residual (addLibraryPath/setLibCFile/
     // resolveTargetQuery) against the real `std.Build` API AND runs the hook's pure
     // decision tests (arch selection, NDK triple, required-SDK enforcement, libc.txt
-    // body). Like sokol/raylib's hooks it takes NO generator/zspec imports (§3).
+    // body). The hook takes NO generator/zspec imports (§3).
     const bgfx_hook_tests = b.addTest(.{
         .root_module = b.createModule(.{
             .root_source_file = b.path("backends/bgfx_v2/backend.hook.zig"),
@@ -595,6 +544,50 @@ pub fn build(b: *std.Build) void {
         }),
     });
     test_step.dependOn(&b.addRunArtifact(wgpu_web_hook_tests).step);
+
+    // ── The removed ios target, through the real binary (#951) ─────────
+    // Exit codes and stderr are the CLI contract the `labelle` CLI reads,
+    // so they are checked on the built executable, not on helpers.
+    const removed_ios_reason = "the 'ios' target was removed from labelle (labelle-ios is archived; labelle-assembler#951). Build for desktop, android or wasm.";
+    const removed_ios_project = b.path("test/fixtures/removed_ios/project");
+    const removed_ios_block = b.path("test/fixtures/removed_ios/ios_block");
+    const removed_ios_step = b.step("test-removed-ios-cli", "Check the CLI's ios-removed errors and exit codes (#951)");
+    for ([_][]const []const u8{
+        &.{ "--platform", "ios" },
+        &.{"--platform=ios"},
+        &.{ "--target", "ios" },
+        &.{"--target=ios"},
+    }) |flag| {
+        const run = b.addRunArtifact(assembler_exe);
+        run.addArgs(&.{ "generate", "--project-root" });
+        run.addDirectoryArg(removed_ios_project);
+        run.addArgs(flag);
+        run.expectExitCode(2);
+        run.expectStdErrMatch(removed_ios_reason);
+        removed_ios_step.dependOn(&run.step);
+    }
+    {
+        // describe is a query: supported=false with the same reason, exit 0.
+        const run = b.addRunArtifact(assembler_exe);
+        run.addArgs(&.{ "describe", "--project-root" });
+        run.addDirectoryArg(removed_ios_project);
+        run.addArgs(&.{ "--target", "ios", "--json" });
+        run.expectExitCode(0);
+        run.expectStdOutMatch("\"supported\": false");
+        run.expectStdOutMatch(removed_ios_reason);
+        removed_ios_step.dependOn(&run.step);
+    }
+    {
+        // check on a project that still has an `.ios` block.
+        const run = b.addRunArtifact(assembler_exe);
+        run.addArgs(&.{ "check", "--project-root" });
+        run.addDirectoryArg(removed_ios_block);
+        run.expectExitCode(1);
+        run.expectStdErrMatch("the `.ios` block: " ++ removed_ios_reason ++ " Delete the `.ios` block.");
+        run.expectStdErrMatch("labelle-assembler check: TargetRemoved");
+        removed_ios_step.dependOn(&run.step);
+    }
+    test_step.dependOn(removed_ios_step);
 }
 
 /// Configure-time guard for `zig build test-materials` (#741).

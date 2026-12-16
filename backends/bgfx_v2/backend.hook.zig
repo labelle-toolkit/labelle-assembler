@@ -19,15 +19,14 @@
 //!   * `resolve_target` — runs BEFORE any `b.dependency` and produces the android
 //!     `ResolvedTarget` from `-Demulator`/`-Dandroid_arch` + host arch,
 //!     reproducing the enum path's `header_android` target-resolution block
-//!     (`build_zig.txt:690`-`719`). Names no backend, so it matches sokol's
-//!     android resolver exactly (design §4 — the resolution logic is
-//!     backend-agnostic).
+//!     (`build_zig.txt:690`-`719`). Names no backend (design §4 — the
+//!     resolution logic is backend-agnostic).
 //!   * `post_wire` — runs AFTER the generic module/artifact/system-lib wiring and
 //!     supplies the bgfx-Android NDK residual (design §2 residual (a), the
 //!     "non-declarative NDK ordering" the v1 manifest flagged): NDK sysroot
 //!     detection + `addLibraryPath(usr/lib/<triple>/<api>)` on the `.so` root +
-//!     `libc.txt` generation (reproduces `build_zig.txt:883`,`:905`-`916`). Unlike
-//!     sokol, the bgfx C++ TUs (bgfx/bx/bimg) are NDK-sysroot-wired by the backend's
+//!     `libc.txt` generation (reproduces `build_zig.txt:883`,`:905`-`916`). The
+//!     bgfx C++ TUs (bgfx/bx/bimg) are NDK-sysroot-wired by the backend's
 //!     OWN build.zig, so this hook does NOT `addSystemIncludePath` on the `bgfx`
 //!     artifact — the residual is only the .so's per-API library path + libc.txt.
 //!     The generic parts — `linkLibrary(bgfx)`, `linkSystemLibrary(...)`,
@@ -90,7 +89,7 @@ pub const ResolveContext = struct {
 /// PURE arch selection — the testable core of the android target resolution
 /// (`build_zig.txt:703`-`713`). `-Dandroid_arch` wins when set (arm64|x86_64);
 /// otherwise `-Demulator` picks the host-matching arch (arm64 on Apple Silicon,
-/// x86_64 on Intel); otherwise arm64. Backend-agnostic — identical to sokol's.
+/// x86_64 on Intel); otherwise arm64. Backend-agnostic.
 pub fn selectAndroidArch(
     host_arch: std.Target.Cpu.Arch,
     emulator_mode: bool,
@@ -158,12 +157,6 @@ pub const HookContext = struct {
     platform: Platform,
     ios_sdk_path: ?[]const u8,
     android_target_sdk: ?u32,
-    /// Editor-preview build (labelle-studio Play mode, wasm only): the wasm
-    /// arm keeps the `editor_*` exports alive in the emcc link. DEFAULTED so
-    /// generated build.zigs that omit the field (every non-preview build)
-    /// keep compiling; the assembler emits `.editor_preview = true` only on
-    /// an editor-preview generation. Mirrors `manifest_v2.HookContext`.
-    editor_preview: bool = false,
 };
 
 /// REQUIRED android SDK accessor — the testable enforcement of "no silent 34
@@ -278,26 +271,6 @@ pub const wasm_min_webgl_arg = "-sMIN_WEBGL_VERSION=2";
 pub const wasm_max_webgl_arg = "-sMAX_WEBGL_VERSION=2";
 pub const wasm_gl_get_proc_address_arg = "-sGL_ENABLE_GET_PROC_ADDRESS=1";
 
-/// Editor-preview exports (labelle-studio Play mode). `-sEXPORTED_FUNCTIONS`
-/// REPLACES emcc's default export list, so `_main` MUST be first — dropping it
-/// leaves the module without an entry point. `HEAPU8` in the runtime methods is
-/// required with ALLOW_MEMORY_GROWTH on emcc 4.x (the view is re-created after
-/// growth; without exporting it the editor's JS reads a detached buffer). Added
-/// ONLY when `editor_preview` is set: emcc hard-errors on exported symbols that
-/// don't exist ("wasm-ld: error: symbol exported via --export not found",
-/// verified on emcc 4.0.x), and the `editor_*` symbols only exist when the
-/// generated main binds `engine.editor_api`.
-///
-/// Contract v1.1 appends `_editor_set_state` (the engine-side digest gains
-/// `"state"`); appended LAST so the v1.0 prefix stays stable. Mirrors the
-/// shipped labelle-bgfx hook (0.6.3).
-pub const wasm_editor_exported_functions_arg =
-    "-sEXPORTED_FUNCTIONS=_main,_editor_alloc,_editor_free,_editor_pause,_editor_step," ++
-    "_editor_set_scene,_editor_load_scene,_editor_set_entity_position,_editor_pick," ++
-    "_editor_scene_digest,_editor_set_camera,_editor_release_camera,_editor_set_state";
-pub const wasm_editor_exported_runtime_methods_arg =
-    "-sEXPORTED_RUNTIME_METHODS=ccall,cwrap,HEAPU8";
-
 // ── WASM link optimization, independent of Zig's optimize mode ─────────────
 //
 // Same setting as labelle-bgfx's hook (labelle-bgfx#208). The emcc `-O` level
@@ -395,10 +368,6 @@ pub const EmLinkOptions = struct {
     lib_backend: *std.Build.Step.Compile,
     /// The emsdk dependency, resolved by the caller via `b.dependency("emsdk", .{})`.
     emsdk: *std.Build.Dependency,
-    /// Editor-preview build: add the `editor_*` export args (see
-    /// `wasm_editor_exported_functions_arg`). Threaded from
-    /// `HookContext.editor_preview` by `post_wire`.
-    editor_preview: bool = false,
 };
 
 fn emTool(b: *std.Build, emsdk: *std.Build.Dependency, tool: []const u8) std.Build.LazyPath {
@@ -406,7 +375,7 @@ fn emTool(b: *std.Build, emsdk: *std.Build.Dependency, tool: []const u8) std.Bui
 }
 
 /// Reconstruction of the emcc link step using only `std.Build` + the emsdk
-/// dependency (mirrors raylib's hook). Builds the `emcc` shell-out that links
+/// dependency. Builds the `emcc` shell-out that links
 /// `lib_main` + the `bgfx` archive into the `.html`/`.wasm`/`.js` module and
 /// installs them under `web/`. Returns the install step so the caller can wire it
 /// into `b.getInstallStep()` + the run step.
@@ -423,19 +392,11 @@ pub fn emLinkStep(b: *std.Build, options: EmLinkOptions) *std.Build.Step.Install
     emcc.addArg(wasm_gl_get_proc_address_arg);
     emcc.addArg(wasm_allow_memory_growth_arg);
     emcc.addArg(wasm_stack_size_arg);
-    // Editor preview (labelle-studio Play mode): keep the `editor_*` exports
-    // + the ccall/cwrap/HEAPU8 runtime methods alive so the browser editor
-    // can drive the running game. Conditional — see the arg docs above for
-    // why unconditional emission would hard-fail every non-preview link.
-    if (options.editor_preview) {
-        emcc.addArg(wasm_editor_exported_functions_arg);
-        emcc.addArg(wasm_editor_exported_runtime_methods_arg);
-    }
     // EVERY static lib reachable from the game's link graph (element 0 IS lib_main
     // itself): the game, bgfx/bx/bimg, AND any GUI bridge (bgfx_imgui_bridge +
     // its cimgui_clib) or plugin C libs the game links. Walking lib_backend would
     // catch only bgfx's subtree and leave siblings (e.g. the imgui bridge)
-    // undefined at link. Mirrors the sokol backend's emLinkStep.
+    // undefined at link.
     for (options.lib_main.getCompileDependencies(false)) |dep| {
         if (dep.kind == .lib) emcc.addArtifactArg2(dep, .{});
     }
@@ -455,8 +416,8 @@ pub fn emLinkStep(b: *std.Build, options: EmLinkOptions) *std.Build.Step.Install
 /// NDK ordering). DESKTOP is empty (fully declarative — no residual). ANDROID adds
 /// the NDK per-API library path + libc.txt on the `.so` root (the generic parts —
 /// `linkLibrary`, `linkSystemLibrary`, `link_libc`, root `.pic` — are emitted
-/// declaratively by the assembler from the manifest, NOT here). Unlike sokol there
-/// is NO `addSystemIncludePath` on the artifact: the bgfx/bx/bimg C++ TUs are
+/// declaratively by the assembler from the manifest, NOT here). There is NO
+/// `addSystemIncludePath` on the artifact: the bgfx/bx/bimg C++ TUs are
 /// NDK-sysroot-wired by the backend's own build.zig. WASM does the Emscripten emcc
 /// link step + install/run wiring (labelle-bgfx#8). bgfx has no ios platform, so
 /// that arm is unreachable.
@@ -478,7 +439,7 @@ pub fn post_wire(b: *std.Build, ctx: HookContext) void {
 
             // Per-API NDK library path + libc.txt on the .so root
             // (`build_zig.txt:883`,`:905`-`916`). The bgfx artifact's C++ TUs are
-            // already NDK-wired by the backend build.zig, so — unlike sokol — no
+            // already NDK-wired by the backend build.zig, so no
             // `addSystemIncludePath` on the artifact here.
             ctx.root_artifact.root_module.addLibraryPath(b.graph.cwdRelativePath(crt_dir));
             const libc_content = libcTxt(b.allocator, include_dir, sys_include_dir, crt_dir) catch @panic("OOM");
@@ -502,7 +463,6 @@ pub fn post_wire(b: *std.Build, ctx: HookContext) void {
                 .lib_main = ctx.root_artifact,
                 .lib_backend = bgfx_artifact,
                 .emsdk = emsdk,
-                .editor_preview = ctx.editor_preview,
             });
             b.getInstallStep().dependOn(&install.step);
             const run_step = b.step("run", "Serve WASM build");
@@ -588,59 +548,6 @@ test "libcTxt: body points the compiler at the NDK sysroot (matches the enum blo
             "gcc_dir=\n",
         out,
     );
-}
-
-test "editor-preview exports: _main first (the flag REPLACES the default export list)" {
-    // Spike-proven: -sEXPORTED_FUNCTIONS replaces emcc's default exports, so a
-    // list without _main strips the entry point from the module.
-    try testing.expect(std.mem.startsWith(u8, wasm_editor_exported_functions_arg, "-sEXPORTED_FUNCTIONS=_main,"));
-}
-
-test "editor-preview exports: every editor_* contract symbol is in the list" {
-    // Contract v1.1: `_editor_set_state` joins the v1.0 set (appended last).
-    const contract = [_][]const u8{
-        "_editor_alloc",               "_editor_free",
-        "_editor_pause",               "_editor_step",
-        "_editor_set_scene",           "_editor_load_scene",
-        "_editor_set_entity_position", "_editor_pick",
-        "_editor_scene_digest",        "_editor_set_camera",
-        "_editor_release_camera",      "_editor_set_state",
-    };
-    for (contract) |sym| {
-        try testing.expect(std.mem.indexOf(u8, wasm_editor_exported_functions_arg, sym) != null);
-    }
-    // ccall/cwrap for the JS driver; HEAPU8 required with ALLOW_MEMORY_GROWTH
-    // on emcc 4.x (view re-created after growth).
-    try testing.expectEqualStrings(
-        "-sEXPORTED_RUNTIME_METHODS=ccall,cwrap,HEAPU8",
-        wasm_editor_exported_runtime_methods_arg,
-    );
-}
-
-test "editor-preview defaults OFF: a pre-preview HookContext/EmLinkOptions literal still coerces" {
-    // Back-compat gate: generated build.zigs that predate the field (every
-    // non-preview build) omit `.editor_preview` — the default must be false
-    // in BOTH structs so those literals keep compiling and the exports stay
-    // off the link line (emcc errors on missing exported symbols otherwise).
-    const ctx: HookContext = .{
-        .manifest_version = HOOK_ABI_VERSION,
-        .backend_dep = undefined,
-        .root_module = undefined,
-        .root_artifact = undefined,
-        .target = undefined,
-        .optimize = .debug,
-        .platform = .wasm,
-        .ios_sdk_path = null,
-        .android_target_sdk = null,
-    };
-    try testing.expect(!ctx.editor_preview);
-    const opts: EmLinkOptions = .{
-        .optimize = .debug,
-        .lib_main = undefined,
-        .lib_backend = undefined,
-        .emsdk = undefined,
-    };
-    try testing.expect(!opts.editor_preview);
 }
 
 test "selectGreatestValidNdk: a stray dir doesn't shadow a valid older NDK" {

@@ -3,10 +3,9 @@
 //! HOOK-BEARING conversion: `resolve_target` picks the ABI before any
 //! `b.dependency` and `post_wire` supplies the NDK-sysroot / addLibraryPath /
 //! libc.txt residual (design §4). The generated build.zig `@import`s the backend
-//! hook as a sibling `backend_build_hook.zig` and calls both phases. Unlike the
-//! desktop byte anchor, this is a GOLDEN cell (§7): the generated text
-//! legitimately DIFFERS from the enum
-//! `header_android`/`android_deps`/`backend_sokol_android`/`android_link` path —
+//! hook as a sibling `backend_build_hook.zig` and calls both phases. This is a
+//! GOLDEN cell (§7): the generated text legitimately DIFFERS from the deleted
+//! enum android path —
 //! the residual moved into the imported hook and the unrolled core-diamond
 //! overrides became the generic `unifyCoreDiamond` loop. See docs §7 for why the
 //! text golden alone is blind to the hook body (hence the hook's own gates).
@@ -100,7 +99,7 @@ pub fn renderAndroidBackendDepV2(
     // (enum `backend_bgfx_android` :799 / `android_exe_app_import` :871). The default
     // `backend_<name>` alias would be `backend_android_app` and break that import, so
     // the manifest declares the explicit alias (design §3 review-correction #3).
-    // sokol android has no extra modules, so this is a no-op there.
+    // A backend with no extra modules makes this a no-op.
     for (android.extra_modules) |mod| {
         const alias = try common.moduleAlias(allocator, mod);
         defer allocator.free(alias);
@@ -118,9 +117,8 @@ pub fn renderAndroidBackendDepV2(
     }
 
     // GENERATED: the generic core+gfx-diamond walk CALLS (design §5). Rooted at
-    // gfx/engine (the fixed diamond) + each backend module (a no-op for sokol
-    // android, whose modules do not import core — but design-faithful and
-    // resilient). For bgfx-Android the walk over `backend_input` covers the direct
+    // gfx/engine (the fixed diamond) + each backend module (a no-op for a
+    // module that does not import core — but design-faithful and resilient). For bgfx-Android the walk over `backend_input` covers the direct
     // `labelle-core` import (the #310 vtable override) generically, and the walk
     // over `backend_app` covers the NativeActivity shell. Replaces the enum
     // `android_deps` unrolled overrides + `unifyGfxSubpackageCore`. The
@@ -178,6 +176,8 @@ pub fn renderAndroidLinkV2(m: BackendManifestV2, cfg: ProjectConfig, w: anytype)
     // default): it comes from `cfg.android.target_sdk_version`, which always has a
     // concrete value, and the hook PANICS on null.
     const android_sdk: u32 = if (cfg.android) |a| a.target_sdk_version else 34;
+    // `.ios_sdk_path = null`: reserved in the hook ABI; no backend implements
+    // ios (labelle-assembler#951). Kept until the next hook-ABI bump.
     try w.print(
         \\
         \\    // post_wire (design §4) — NDK sysroot include/lib paths + libc.txt.

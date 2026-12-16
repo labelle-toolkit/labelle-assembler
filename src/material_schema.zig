@@ -286,20 +286,20 @@ pub fn profile(target: Target, glsl_profile: []const u8) []const u8 {
 /// platform (`config.Platform`'s tag name, or `"tests"`).
 ///
 /// `--platform` selects which `BX_PLATFORM_*` macro shaderc defines, so it has
-/// to follow the REAL target, not the language: Metal is macOS *and* iOS, and
-/// ESSL is Android *and* WebGL2-on-Emscripten. Compiling both halves of such a
-/// pair against one fixed platform silently takes the wrong branch of any
-/// `#if BX_PLATFORM_*` in the shader (labelle-assembler#740).
+/// to follow the REAL target, not the language: ESSL is Android *and*
+/// WebGL2-on-Emscripten. Compiling both halves of that pair against one fixed
+/// platform silently takes the wrong branch of any `#if BX_PLATFORM_*` in the
+/// shader (labelle-assembler#740). (Metal was the other pair, macOS and iOS,
+/// until the ios target was removed, labelle-assembler#951.)
 ///
 /// Names are shaderc's own spelling, read off `shaderc --help` for the pinned
 /// toolchain build (android, asm.js, ios, linux, orbis, osx, windows) — note
 /// Emscripten is spelled `asm.js`, not `emscripten` or `wasm`.
 ///
-/// Only the two ambiguous pairs are platform-keyed; every other
+/// Only the ambiguous pair is platform-keyed; every other
 /// language/platform combination keeps the pre-#740 mapping, so desktop and
 /// Android output stay byte-identical.
 pub fn platform(target: Target, project_platform: []const u8) []const u8 {
-    if (target == .mtl and std.mem.eql(u8, project_platform, "ios")) return "ios";
     if (target == .essl and std.mem.eql(u8, project_platform, "wasm")) return "asm.js";
     return switch (target) {
         .spv, .glsl => "linux",
@@ -315,7 +315,7 @@ pub fn platform(target: Target, project_platform: []const u8) []const u8 {
 /// end up on either renderer (the Vulkan default, `auto`, a runtime override,
 /// or a GLES fallback/crash guard), so a missing variant must fail the build,
 /// not the device (labelle-bgfx#172 D6, labelle-assembler#812). wasm is
-/// WebGL2 only (`essl`); iOS is Metal (`mtl`). Desktop depends on the Zig
+/// WebGL2 only (`essl`). Desktop depends on the Zig
 /// target: `mtl` on Darwin, `spv` elsewhere.
 ///
 /// `darwin` is whether the Zig target OS is Darwin, or null when it isn't
@@ -326,7 +326,6 @@ pub fn requiredTargets(project_platform: []const u8, darwin: ?bool) ?[]const Tar
     if (std.mem.eql(u8, project_platform, "tests")) return null;
     if (std.mem.eql(u8, project_platform, "android")) return &.{ .essl, .spv };
     if (std.mem.eql(u8, project_platform, "wasm")) return &.{.essl};
-    if (std.mem.eql(u8, project_platform, "ios")) return &.{.mtl};
     const is_darwin = darwin orelse return null;
     return if (is_darwin) &.{.mtl} else &.{.spv};
 }
@@ -435,15 +434,15 @@ test "material schema accepts the modulate2x blend and emits it" {
     try render(&out.writer, "light", p.value);
     try std.testing.expect(std.mem.indexOf(u8, out.written(), ".blend = .modulate2x") != null);
 }
-test "shaderc platform follows the real target for the ambiguous metal/essl pairs (#740)" {
-    // The two pairs the fixed mapping got wrong.
+test "shaderc platform follows the real target for the ambiguous essl pair (#740)" {
+    // The pair the fixed mapping got wrong; Metal is always osx now that the
+    // ios target is gone (#951).
     try std.testing.expectEqualStrings("osx", platform(.mtl, "desktop"));
-    try std.testing.expectEqualStrings("ios", platform(.mtl, "ios"));
     try std.testing.expectEqualStrings("android", platform(.essl, "android"));
     try std.testing.expectEqualStrings("asm.js", platform(.essl, "wasm"));
     // Everything else is unchanged on every platform, so desktop/Android
     // binaries stay byte-identical to the pre-#740 pipeline.
-    inline for (.{ "desktop", "ios", "android", "wasm", "tests" }) |p| {
+    inline for (.{ "desktop", "android", "wasm", "tests" }) |p| {
         try std.testing.expectEqualStrings("linux", platform(.spv, p));
         try std.testing.expectEqualStrings("linux", platform(.glsl, p));
         try std.testing.expectEqualStrings("windows", platform(.dx11, p));
@@ -453,7 +452,7 @@ test "shaderc platform follows the real target for the ambiguous metal/essl pair
     try std.testing.expectEqualStrings("android", platform(.essl, "tests"));
 }
 
-test "required targets: android needs essl AND spv, wasm essl, ios mtl, desktop by target (#812)" {
+test "required targets: android needs essl AND spv, wasm essl, desktop by target (#812)" {
     const a = std.testing.allocator;
     // Android with only essl fails and names spv.
     const msg = (try missingTargetsMessage(a, "room_lamp", "android", false, &.{.essl})) orelse return error.TestExpectedFailure;
@@ -471,8 +470,7 @@ test "required targets: android needs essl AND spv, wasm essl, ios mtl, desktop 
     const web = (try missingTargetsMessage(a, "fog", "wasm", null, &.{.spv})) orelse return error.TestExpectedFailure;
     defer a.free(web);
     try std.testing.expect(std.mem.indexOf(u8, web, "wasm builds need target essl (missing: essl)") != null);
-    // iOS and Darwin desktop need mtl; other desktops spv.
-    try std.testing.expect((try missingTargetsMessage(a, "fog", "ios", null, &.{.mtl})) == null);
+    // Darwin desktop needs mtl; other desktops spv.
     try std.testing.expect((try missingTargetsMessage(a, "fog", "desktop", true, &.{.mtl})) == null);
     try std.testing.expect((try missingTargetsMessage(a, "fog", "desktop", false, &.{.spv})) == null);
     const mac = (try missingTargetsMessage(a, "fog", "desktop", true, &.{.spv})) orelse return error.TestExpectedFailure;

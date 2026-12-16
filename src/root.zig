@@ -7,7 +7,11 @@ const builtin = @import("builtin");
 const config = @import("config.zig");
 pub const material_pipeline = @import("material_pipeline.zig");
 pub const version_floors = @import("version_floors.zig");
+pub const removed_backends = @import("removed_backends.zig");
+pub const removed_targets = @import("removed_targets.zig");
+pub const removed_studio = @import("removed_studio.zig");
 pub const component_collisions = @import("component_collisions.zig");
+const plugin_event_collisions = @import("plugin_event_collisions.zig");
 const cache = @import("cache.zig");
 const backend_registry = @import("backend_registry.zig");
 pub const scanner = @import("scanner.zig");
@@ -40,12 +44,7 @@ pub const template = @import("template.zig");
 pub const plugin_manifest = @import("plugin_manifest.zig");
 pub const plugin_params = @import("plugin_params.zig");
 pub const target_keys = @import("target_keys.zig");
-pub const scripting_splice = @import("scripting_splice.zig");
-pub const scripting_declare = @import("scripting_declare.zig");
-pub const scripting_transpile = @import("scripting_transpile.zig");
-pub const scripting_csharp = @import("scripting_csharp.zig");
 pub const pack_validate = @import("pack_validate.zig");
-pub const panel_validate = @import("panel_validate.zig");
 const scene_name_lint = @import("scene_name_lint.zig");
 const gui_resolve = @import("gui_resolve.zig");
 pub const app_icon = @import("app_icon.zig");
@@ -74,6 +73,7 @@ test {
     _ = @import("gui_resolve.zig");
     _ = @import("zon_escape.zig");
     _ = @import("write_if_changed.zig"); // #674
+    _ = @import("rel_path.zig"); // #904
     _ = @import("deps_sync.zig"); // #674
     _ = @import("junction.zig");
     _ = @import("plugin_manifest.zig");
@@ -93,21 +93,20 @@ test {
     _ = @import("scene_manifest.zig");
     _ = @import("scene_manifest_test.zig");
     _ = @import("scene_keys_test.zig"); // #651/#652 key classification
+    _ = @import("scene_hybrid_diag.zig"); // #649 HybridForm child-entry diagnostic
     _ = @import("scene_override_check.zig");
     _ = @import("tilemap_scan_test.zig"); // covers tilemap_scan + tilemap_scene_scan
     _ = @import("asset_validator.zig");
     _ = @import("catalog_key_check.zig");
     _ = @import("pack_resources.zig");
-    _ = @import("language_policy.zig");
     _ = @import("plugin_params.zig");
     _ = @import("android_moved_keys.zig");
-    _ = @import("ios_moved_keys.zig");
+    _ = @import("removed_backends.zig");
+    _ = @import("removed_targets.zig");
+    _ = @import("removed_scripting.zig");
+    _ = @import("removed_studio.zig");
     _ = @import("target_keys.zig");
-    _ = @import("scripting_splice.zig");
-    _ = @import("scripting_declare.zig");
-    _ = @import("scripting_transpile.zig");
-    _ = @import("scripting_csharp.zig");
-    _ = @import("panel_validate.zig");
+    _ = @import("plugin_event_collisions.zig");
     _ = @import("lazy_inference.zig");
     _ = @import("cache.zig");
     _ = @import("deps_linker.zig");
@@ -132,7 +131,6 @@ test {
     _ = @import("codegen/core_diamond.zig");
     _ = @import("codegen/emsdk_preflight.zig");
     _ = @import("codegen/main_template.zig");
-    _ = @import("codegen/ios_selfinfo.zig");
     _ = @import("capabilities.zig");
     _ = @import("root/game_shim.zig");
     _ = @import("root/provider_contracts.zig");
@@ -151,7 +149,6 @@ pub const ResolvedGui = config.ResolvedGui;
 pub const RenderingMode = config.RenderingMode;
 pub const GuiLifecycle = config.GuiLifecycle;
 pub const PluginDep = config.PluginDep;
-pub const IosConfig = config.IosConfig;
 pub const AndroidConfig = config.AndroidConfig;
 pub const LayerSpace = config.LayerSpace;
 pub const LayerDef = config.LayerDef;
@@ -264,14 +261,13 @@ pub const GenerateOptions = struct {
     target_name_override: ?[]const u8 = null,
     is_tests_target: bool = false,
     /// The target OS the per-step `.os` allowlists select against
-    /// (labelle-engine#741 crystal: the main-localization pass differs
-    /// per OS, so exactly one variant is emitted). Null (production) =
+    /// (labelle-engine#741: a step may differ per OS, so exactly one
+    /// variant is emitted). Null (production) =
     /// the HOST OS (`builtin.target.os.tag`) — desktop generates build for the
     /// machine they run on; cross-desktop `zig build -Dtarget=` of the
     /// generated project is outside the per-OS step model's v1 scope.
     /// TEST SEAM: the suite drives macos/linux/windows selection through
-    /// the real generate with it (the declare phase's override-runner
-    /// pattern).
+    /// the real generate with it.
     plugin_build_os: ?std.Target.Os.Tag = null,
     /// The material shaderc toolchain, when the caller knows better than this
     /// cfg. The tests target sets it from the GAME's config: its own cfg has
@@ -323,6 +319,7 @@ fn reportProviderProblem(message: []const u8) void {
 // ── Backend manifest-v2 detection + overrides (root/manifest_detect.zig) ─
 pub const resolveLoopStyleOverride = manifest_detect.resolveLoopStyleOverride;
 pub const resolveLifecycleOverride = manifest_detect.resolveLifecycleOverride;
+pub const resolvePreviewReadbackOverride = manifest_detect.resolvePreviewReadbackOverride;
 
 // ── Pack convention-dir scanning (root/pack_scan.zig) ───────────────
 pub const declModulePlugins = pack_scan.declModulePlugins;
@@ -333,13 +330,6 @@ pub const scanPack = pack_scan.scanPack;
 // The merge (#573) + copy/namespace/validate (#574/#575) + scene auto-wiring
 // (#575) entry points, wired into `generate()` above. Exposed for tests.
 pub const pack_resources = @import("pack_resources.zig");
-
-// ── One-language-per-project policy (#584, RFC-LANGUAGE-PLUGINS) ────
-// The supported-language table plus the `.params.language` /
-// `requires_language` / script-dir checks. Wired into `generate()` via
-// `generate_phases.validateLanguagePolicy` (beside the pack-graph gate,
-// before any target write). Exposed for tests.
-pub const language_policy = @import("language_policy.zig");
 
 pub fn generate(
     allocator: std.mem.Allocator,
@@ -365,19 +355,17 @@ pub fn generate(
     // long before the wasm ASTC swap that derives the field.
     try generate_phases.rejectInternalResourceFields(mutable_resources);
 
-    // ── Editor-preview activation (labelle-studio Play mode) ─────────────
-    // The studio spawns `labelle build --platform=wasm` with
-    // `LABELLE_EDITOR_PREVIEW=1` in the environment; the env propagates
-    // through the CLI into this assembler invocation, so reading it HERE
-    // (instead of adding a CLI flag through labelle-cli) needs no labelle-cli
-    // release. Preview is WASM-ONLY — the browser editor drives the running
-    // game through the `editor_*` wasm exports — so on every other platform
-    // the request is NORMALIZED OFF (not errored): a desktop build run with
-    // the var set must stay byte-identical to a plain build. Zig 0.16 note:
-    // `std.process.hasEnvVarConstant` / `std.posix.getenv` are gone; env
-    // access goes through the process `Environ` (`config.globalEnviron`),
-    // same as `cache/env.zig`.
-    generate_phases.normalizeEditorPreview(allocator, &cfg);
+    // ── labelle-studio Play mode was removed (labelle-assembler#916) ─────
+    // The studio spawned `labelle build --platform=wasm` with
+    // `LABELLE_EDITOR_PREVIEW=1`; a wasm generation that still carries it
+    // fails with a hint naming the removal instead of quietly building a
+    // game the studio cannot drive. Off-wasm the variable was always
+    // ignored, and still is.
+    {
+        const env = config.globalEnviron().getAlloc(allocator, removed_studio.env_var) catch null;
+        defer if (env) |v| allocator.free(v);
+        try removed_studio.checkEnv(cfg.platform == .wasm, env);
+    }
     // Threaded web build (labelle-web#24): same per-generation, wasm-only shape.
     generate_phases.normalizeWasmThreads(allocator, &cfg);
 
@@ -428,23 +416,9 @@ pub fn generate(
     // configuration errors that invalidate the provider outright precede
     // errors about how the provider is pinned.
 
-    // ── Editor-preview link-path gate (#526 review, codex P2) ────────────
-    // The `editor_*` exports reach the emcc link ONLY through the manifest-v2
-    // wasm splice: `renderWasmLinkV2` threads `.editor_preview = true` into
-    // the backend hook's `post_wire`, whose emcc arm adds the
-    // `-sEXPORTED_FUNCTIONS=_main,_editor_*` list. On any other wasm build
-    // path (v1/enum, or a v2 manifest without a wasm platform entry) nothing
-    // threads the export list — a hole-bearing template there would splice
-    // `editor_api` into main.zig while the JS side gets no callable editor
-    // entry points, so Play mode would connect to a game it cannot drive.
-    // Reject at generate time with the same upgrade-hint error the
-    // template-hole check uses. (The tests target never trips this: it is
-    // forced to `.desktop`, so the wasm-only normalization above already
-    // cleared the flag.)
-    //
     // ── ONE provider/manifest check (labelle-cli#471 D1) ─────────────────
     // Every check above — the manifest requirement, version floors, the
-    // provider contracts, the editor-preview link path — plus the platform
+    // provider contracts — plus the platform
     // entry and the callback rule the template load and `main.zig` render
     // make later, run in that order in `provider_contracts.checkProvider`,
     // the same function `describe` calls. Same errors as before.
@@ -460,7 +434,7 @@ pub fn generate(
 
     const cwd = std.Io.Dir.cwd();
 
-    // Target subfolder: .labelle/raylib_desktop/, .labelle/sokol_ios/, etc.
+    // Target subfolder: .labelle/bgfx_desktop/, .labelle/bgfx_android/, etc.
     // Override is used for the `.labelle/tests/` target where the name
     // shouldn't reflect the backend (issue #83). Resolved HERE — ahead of the
     // validation gates rather than after them — because the grid-expansion
@@ -502,19 +476,7 @@ pub fn generate(
     }
     try generate_phases.validatePackGraph(allocator, pack_entries.items, cfg.plugins);
 
-    // ── One-language-per-project policy gate (#584, RFC-LANGUAGE-PLUGINS) ─
-    // Enforce the `.params.language` declaration rules (supported vocabulary,
-    // at most ONE declaring plugin), every plugin/pack manifest's
-    // `requires_language`, and the script-dir language scan (game root +
-    // every pack source dir) — BEFORE the target dir is created, so a policy
-    // violation rejects the build cheaply without leaving stale output,
-    // exactly like the pack-graph gate above. Parse + validate ONLY: no
-    // codegen consumes `.params.language` yet (the scripting plugin that does
-    // is a separate ticket), so a clean project generates byte-identical
-    // output.
-    try generate_phases.validateLanguagePolicy(allocator, pack_entries.items, cfg.plugins, game_dir);
-
-    // Hook-tracing engine gate (labelle-engine#858) — beside the language
+    // Hook-tracing engine gate (labelle-engine#858) — beside the pack-graph
     // gate, BEFORE the target dir is created, so a project asking for
     // tracing against an engine that cannot provide it fails with no stale
     // output. Placed HERE rather than in `loadEngineTemplate`: that only
@@ -525,7 +487,7 @@ pub fn generate(
     // ── Schema-declared plugin params gate + resolution (#591) ─────────
     // Validate every plugin entry's `.params` bag against its manifest's
     // `.params_schema` and resolve the final param sets (project values +
-    // schema defaults) — beside the language gate, BEFORE the target dir is
+    // schema defaults) — beside the pack-graph gate, BEFORE the target dir is
     // created, so an unknown/mistyped/missing-required param rejects the
     // build with no stale output. The resolved sets drive the staged
     // `plugin_<name>_params.zig` modules + the generated build.zig's
@@ -534,87 +496,10 @@ pub fn generate(
     var resolved_plugin_params = try generate_phases.resolvePluginParams(allocator, cfg.plugins, game_dir);
     defer plugin_params.freeResolvedList(allocator, &resolved_plugin_params);
 
-    // ── Scripting splice detection (labelle-assembler#593) ─────────────
-    // The consuming half of the policy above: when THE scripting plugin
-    // (manifest name `scripting`) declares `.params.language`, resolve the
-    // splice (plugin import name + language + embed extension) once. The
-    // game root's `<language>/` dir is copied + scanned below (after the
-    // target dir exists); the splice then drives the generated main's
-    // registerScript calls / `scripting_enabled` flag / drainEvents tap and
-    // the generated build's `-Dlanguage` dep option. Null for every project
-    // without the plugin — all downstream sites are byte-identical no-ops.
-    var maybe_scripting = try scripting_splice.detect(allocator, cfg.plugins, game_dir);
-    // Frees the row-derived strings `detect` duped from the manifest (rev
-    // 19); a no-op for the frozen-fallback / no-splice shapes (see
-    // `ScriptingSplice.deinit`). Runs last — every read of `s.*` completes
-    // first.
-    defer if (maybe_scripting) |*s| s.deinit();
-
-    // Dev-mode hot-reload watch path (labelle-assembler#637): the SOURCE
-    // script dir as seen from the generated target dir — the generated
-    // game's runtime cwd (`labelle run` → `zig build run` in
-    // `.labelle/<target>/`). The watcher must poll the SOURCE tree the
-    // developer edits, not the staged view (a real COPY on Windows without
-    // symlink privileges — `scanner.linkDirAbs`'s fallback). Relative on
-    // purpose so the embedded path survives moving the project;
-    // forward-slash normalized so the emitted Zig string literal is
-    // separator-safe on Windows (its file APIs accept `/`). Any failure
-    // degrades to null — the emission then falls back to the cwd-relative
-    // dir alone.
-    //
-    // Computed for every capable embed splice — INCLUDING typescript: a
-    // js-only TS project (the `// @ts-check` workflow) never transpiles,
-    // so its authored `.js` sources are the runnable files and it watches
-    // the source tree exactly like ruby/lua (round-3 codex, PR #638). If
-    // the transpile phase later ACTUALLY materializes output (`runPhase`
-    // non-null, below), the path is cleared again and the watch moves to
-    // the target's own dir — the discriminator is emitted-output-present,
-    // never the language. Legacy dirs never splice at all
-    // (`buildDepHotReload`'s legacy rationale), so no path is computed
-    // for them.
-    var watch_dir_rel: ?[]u8 = null;
-    defer if (watch_dir_rel) |p| allocator.free(p);
-    // Local pack script dirs (labelle-scripting#51) are collected LATER —
-    // after `s.scripts` is populated (below), because the co-watch is
-    // gated on the pack actually contributing a REGISTERED script (codex
-    // P2 #642). This storage is declared here so its cleanup `defer` spans
-    // the whole function; the population loop lives beside the `s.scripts`
-    // assignment.
-    var pack_watch_dirs: std.ArrayList(scripting_splice.PackWatchDir) = .empty;
-    defer {
-        for (pack_watch_dirs.items) |p| {
-            allocator.free(p.from_target);
-            allocator.free(p.from_root);
-            allocator.free(p.name_prefix);
-        }
-        pack_watch_dirs.deinit(allocator);
-    }
-    if (maybe_scripting) |*s| {
-        if (s.family == .embed and s.hot_reload_capable and !s.legacy) {
-            const src_scripts_abs = try std.fs.path.join(allocator, &.{ game_dir, s.dir });
-            defer allocator.free(src_scripts_abs);
-            if (std.fs.path.relativeAlloc(allocator, "", null, target_dir, src_scripts_abs)) |rel| {
-                for (rel) |*ch| {
-                    if (ch.* == '\\') ch.* = '/';
-                }
-                watch_dir_rel = rel;
-                s.watch_dir_from_target = rel;
-            } else |_| {}
-        }
-    }
-
-    // ── Asset-Plugins Phase 3: studio panel descriptors (#577) ─────────
-    // Validate every `studio/*.panel.jsonc` a plugin (or a pack it bundles)
-    // ships, BEFORE any target is written — a malformed panel is a
-    // generate-time error with a file (and line) location, so the studio
-    // never renders an invalid panel from a generated project. Additive: a
-    // project with no panels is a no-op.
-    try panel_validate.validatePluginPanels(allocator, cfg, game_dir);
-
     // ── Resource path rewrites (grid expansion + compressed-texture swaps) ─
     //
     // Deliberately placed AFTER every validation-only gate above (pack graph,
-    // language policy, plugin parameters, studio panels) and BEFORE the target
+    // plugin parameters) and BEFORE the target
     // dir is otherwise populated. Grid expansion WRITES — it synthesises a
     // manifest per `.grid` into the target dir — so it has to obey the same
     // pre-mutation ordering those gates were put first for: a project rejected
@@ -936,13 +821,6 @@ pub fn generate(
     // prefix ordering, etc.). `linkDir` gives the same layout as
     // `linkAndScan` without the redundant name collection.
     //
-    // The SAME dir doubles as the script-LANGUAGE convention home
-    // (labelle-engine#237): a scripting splice's `scripts/*.lua` (.rb, …)
-    // live beside the Zig scripts, extension-keyed — the Zig scanner
-    // collects only `.zig`, the splice collection below only the
-    // language's extension, so the two layers share one structure without
-    // ever seeing each other's files.
-    //
     // Prune stale generated flow sidecars (#632) FIRST — against the
     // SOURCE tree, before `linkDir` stages `scripts/`. A removed/renamed
     // flow leaves an orphan `scripts/flows/<name>.zig`; if a project also
@@ -963,138 +841,23 @@ pub fn generate(
     // registers; otherwise the typo only surfaces on the device as
     // `AssetNotRegistered` (#738). Same merged game + pack resource list.
     // After the sidecar prune, so a stale flow sidecar can't fail it.
-    try @import("catalog_key_check.zig").validate(allocator, game_dir, cfg.resources);
+    // Every pack's source tree is checked too (#803).
+    {
+        const catalog_key_check = @import("catalog_key_check.zig");
+        var ck_packs: std.ArrayList(catalog_key_check.Pack) = .empty;
+        defer {
+            for (ck_packs.items) |p| allocator.free(p.dir);
+            ck_packs.deinit(allocator);
+        }
+        try ck_packs.ensureTotalCapacity(allocator, pack_entries.items.len);
+        for (pack_entries.items) |e| {
+            const dir = try e.resolveSrcDir(allocator, game_dir);
+            ck_packs.appendAssumeCapacity(.{ .name = e.plugin.name, .dir = dir });
+        }
+        try catalog_key_check.validate(allocator, game_dir, cfg.resources, ck_packs.items);
+    }
 
     try scanner.linkDir(allocator, game_dir, target_dir, "scripts");
-
-    // ── Scripting splice: collect the language sources (#593/#237) ─────
-    // THREE collections, concatenated components → events → scripts onto
-    // the splice (the registration order — each layer's constants must
-    // exist when the next loads):
-    //
-    //   1. `components/*.<ext>` declaration files (#237's refinement:
-    //      declarations live where their KIND lives — beside the Zig
-    //      components; `collectComponentEmbeds`, plain alphabetical, no
-    //      ordering prefixes). They register FIRST so the view constants
-    //      they define exist by the time scripts load.
-    //   2. `events/*.<ext>` declaration files (labelle-engine#772, the
-    //      same where-their-kind-lives convention beside the Zig events;
-    //      `collectEventEmbeds`, identical mechanics). They register
-    //      after components and before scripts so the event-name
-    //      constants they define (`HungerFeed = Labelle.event ...`)
-    //      exist by the time scripts load.
-    //   3. The script dir `detect` resolved — `scripts/` (top level only,
-    //      Zig ordering convention: numeric prefixes first, stripped from
-    //      the registered stem) or the deprecated legacy dir on the
-    //      one-release grace fallback (verbatim pre-#237 recursive scan,
-    //      plain sorted stems). `collectEmbedScripts` places/reuses the
-    //      target link so the generated main's `@embedFile("<file>")`
-    //      resolves (for `scripts/` that's the link just placed above —
-    //      shared with the Zig scanner; for `components/` and `events/`
-    //      it's the links placed just below).
-    //
-    // Entries carry TARGET-RELATIVE files. Missing dirs collect empty —
-    // the plugin is wired, nothing embeds. Game root only;
-    // `requires_language` pack dirs come later. Authored `.ts` sources
-    // are NOT collected (the collections are embed-extension-only) — the
-    // transpile phase below (labelle-engine#745, ordered after deps
-    // staging) checks + emits them and REPLACES the script-dir entries
-    // with the materialized dir's re-collection (the components entries
-    // survive the swap). (Language files in `scripts/<state>/` subdirs
-    // already failed generate inside `detect` — state subdirs are
-    // Zig-only until the scripting Controller grows state awareness; a
-    // `components/*.ts` authoring source is `collectComponentEmbeds`'
-    // pointed error.)
-    //
-    // EMBED family only: a native-compiled language (rust) never embeds —
-    // its sources are staged over the plugin package's crate instead
-    // (`stageNativeSources` below, AFTER `createDepsLinks` staged that
-    // package), and `scripts` stays empty so the registerScript
-    // builders emit nothing.
-    var component_embeds: ?[]scripting_splice.EmbedScript = null;
-    defer if (component_embeds) |ce| scripting_splice.freeEmbedScripts(allocator, ce);
-    var event_embeds: ?[]scripting_splice.EmbedScript = null;
-    defer if (event_embeds) |ee| scripting_splice.freeEmbedScripts(allocator, ee);
-    var script_embeds: ?[]scripting_splice.EmbedScript = null;
-    defer if (script_embeds) |se| scripting_splice.freeEmbedScripts(allocator, se);
-    // The emission slice: components ++ events ++ scripts, SHALLOW
-    // (entries owned by the three collections above) — freed as a bare
-    // slice, never through freeEmbedScripts.
-    var combined_embeds: ?[]scripting_splice.EmbedScript = null;
-    defer if (combined_embeds) |cb| allocator.free(cb);
-    // The native family's declaration-file set (components/*.<ext> ++
-    // events/*.<ext>), fed to the generic `.languages` declare tool
-    // (RFC-LANGUAGE-PLUGINS rev 17, rust #774). SHALLOW over
-    // `component_embeds`/`event_embeds` (freed as a bare slice). Unlike the
-    // embed family this is NOT assigned to `s.scripts` — a native splice
-    // embeds nothing; gameplay scripts are staged for the compiler
-    // (`stageNativeSources`), never fed to the declare probe (they would not
-    // compile as standalone declaration modules).
-    var native_decl_embeds: ?[]scripting_splice.EmbedScript = null;
-    defer if (native_decl_embeds) |nd| allocator.free(nd);
-    if (maybe_scripting) |*s| {
-        if (s.family == .embed) {
-            component_embeds = try scripting_splice.collectComponentEmbeds(allocator, game_dir, s.*);
-            event_embeds = try scripting_splice.collectEventEmbeds(allocator, game_dir, s.*);
-            script_embeds = try scripting_splice.collectEmbedScripts(allocator, game_dir, target_dir, s.*);
-            combined_embeds = try scripting_splice.concatEmbeds3(allocator, component_embeds.?, event_embeds.?, script_embeds.?);
-            s.scripts = combined_embeds.?;
-
-            // Local pack script dirs to co-watch (labelle-scripting#51):
-            // now that `s.scripts` (the REGISTERED set) is known, collect
-            // the co-watch pair for every `local:`/`@`-pinned pack that
-            // ships a `scripts/` SOURCE dir AND contributes at least one
-            // registered script (codex P2 #642 — a pack the assembler
-            // never embedded has no reload target). Published/cached packs
-            // and nested plugin-bundled packs (empty `.repo`, not
-            // `isLocal`) are excluded. Each pair carries the same
-            // primary/fallback candidates the game-dir watch uses
-            // (coderabbit #642). OutOfMemory propagates (gemini #642);
-            // only a genuinely-absent `scripts/` dir degrades to skip.
-            if (s.hot_reload_capable and !s.legacy) {
-                for (pack_entries.items) |*e| {
-                    if (!e.plugin.isLocal()) continue;
-                    // Gate on the ACTUAL registered set (`s.scripts`), not a
-                    // directory scan (codex round-2 #642): watch a pack only
-                    // when it contributes an embed the generated main
-                    // `registerScript`s. Pack LANGUAGE scripts are not
-                    // collected into `s.scripts` yet (see the note below), so
-                    // this is currently always false — the watch activates
-                    // automatically once that collection lands.
-                    if (!scripting_splice.packHasRegisteredScript(s.scripts, e.manifest.name)) continue;
-                    const pack_src = try e.resolveSrcDir(allocator, game_dir);
-                    defer allocator.free(pack_src);
-                    // The reload namespace the pack's scripts register under
-                    // (`<pack>__`) — emitted as the `watchDirNamed` prefix so
-                    // the watcher keys each reload onto the pack's namespaced
-                    // registration, never the game's same-stem script.
-                    var pfx_buf: [128]u8 = undefined;
-                    const sanitized = scan.packNamespacePrefix(e.manifest.name, &pfx_buf);
-                    var pfx_full_buf: [160]u8 = undefined;
-                    const name_prefix = std.mem.print(&pfx_full_buf, "{s}__", .{sanitized}) catch continue;
-                    if (try scripting_splice.packWatchDirs(allocator, game_dir, target_dir, pack_src, name_prefix)) |pair| {
-                        errdefer {
-                            allocator.free(pair.from_target);
-                            allocator.free(pair.from_root);
-                            allocator.free(pair.name_prefix);
-                        }
-                        try pack_watch_dirs.append(allocator, pair);
-                    }
-                }
-                s.pack_watch_dirs = pack_watch_dirs.items;
-            }
-        } else {
-            // Native family (rust): collect ONLY the declaration files. The
-            // Zig `components/`/`events/` links (below) expose them in the
-            // target, so the declare tool's `target_dir/<file>` argv resolves.
-            component_embeds = try scripting_splice.collectComponentEmbeds(allocator, game_dir, s.*);
-            event_embeds = try scripting_splice.collectEventEmbeds(allocator, game_dir, s.*);
-            const nd = try allocator.alloc(scripting_splice.EmbedScript, component_embeds.?.len + event_embeds.?.len);
-            @memcpy(nd[0..component_embeds.?.len], component_embeds.?);
-            @memcpy(nd[component_embeds.?.len..], event_embeds.?);
-            native_decl_embeds = nd;
-        }
-    }
 
     const scripts_target = try std.fs.path.join(allocator, &.{ target_dir, "scripts" });
     defer allocator.free(scripts_target);
@@ -1467,252 +1230,14 @@ pub fn generate(
     defer allocator.free(zon);
     try scanner.writeFile(target_dir, "build.zig.zon", zon);
 
-    // ── Script-declared components + events: declare extraction (#585,
-    // labelle-engine#772) ───────────────────────────────────────────────
-    // RFC-LANGUAGE-PLUGINS revs 6-7 (epic labelle-engine#237), the second
-    // consumer of the scripting splice: run the LANGUAGE's declare runner
-    // (`DECLARE_RUNNERS` — lua + ruby today) over the collected sources
-    // (`components/*.<ext>` declarations first, then `events/*.<ext>`
-    // declarations, then the script dir's files — `scripts/`, or the
-    // legacy dir on the grace fallback), codegen the declared components
-    // into `scripting_components.zig` and the declared events into
-    // `scripting_events.zig`, and thread both onto the splice so the
-    // component-registry block registers components by name and the
-    // game-events block emits one union variant per event.
-    // Ordered AFTER build.zig.zon generation — `createDepsLinks` just
-    // staged the plugin package under `<output>/deps/labelle-<name>/`,
-    // which is where the language's runner is built from (`zig build
-    // <step_name>` per `scripting_declare.DECLARE_RUNNERS`; see the
-    // exec-slice doc + the #586 cross-ref) —
-    // and BEFORE main.zig emission, which consumes `declared_components`.
-    // Null/no-op for: no splice, no scripts, or scripts declaring nothing
-    // — those emit byte-identical output (and drop a stale generated file).
-    // ── Declaration-file transpile, BEFORE declare (RFC-LANGUAGE-PLUGINS
-    // rev 20 option (b), labelle-engine#773) ─────────────────────────────
-    // For a transpile-row embed language (typescript) the declare tool is a
-    // toolchain-agnostic embedded-VM evaluator that receives the EMITTED
-    // `.js`: the assembler transpiles `components/*.ts` + `events/*.ts` into
-    // the target HERE — materializing those dirs, emitting `.js` beside the
-    // authored sources — so the declare phase below reads
-    // `<target>/components/*.js` + `<target>/events/*.js`, and the runtime
-    // `@embedFile` finds the same output. No-op for lua/ruby (no transpile
-    // row) and native (never reaches here). Idempotent, shared toolchain
-    // cache — pulls `ensureTscTool` ahead of the later gameplay-script
-    // transpile, warming the cache it reuses.
-    if (maybe_scripting) |*s| {
-        if (s.family == .embed) {
-            try scripting_transpile.transpileDeclDirs(allocator, .{
-                .plugins = cfg.plugins,
-                .plugin_name = s.plugin_name,
-                .language = s.language,
-                .dir = s.dir,
-                .legacy = s.legacy,
-                .extension = s.extension,
-                .game_dir = game_dir,
-                .output_dir = output_dir,
-                .target_dir = target_dir,
-                .project_dir = game_dir,
-                .component_names = component_names,
-                .pack_scans = pack_scans.items,
-                .transpile = s.transpile,
-            });
-        }
-    }
-
-    var declare_schema: ?scripting_declare.Schema = null;
-    defer if (declare_schema) |*sch| sch.deinit();
-    if (maybe_scripting) |*s| {
-        // The declare tool's input files, TARGET-RELATIVE (the `EmbedScript.file`
-        // column — not stems, whose ordering prefixes are stripped, so only the
-        // file column rebuilds the path). For the EMBED family: every collected
-        // source (`components/*.<ext>` declarations, then `events/*.<ext>`, then
-        // the script dir — in-script chunk-scope declarations are legal, all
-        // feed ONE schema with the runner owning duplicate detection). For the
-        // NATIVE family (rev 17, rust #774): ONLY the declaration files
-        // (`native_decl_embeds` = components ++ events); `s.scripts` is empty
-        // (nothing embeds) and gameplay scripts are compiler-staged, never fed
-        // to the declare probe. Either way the generic/hardcoded runPhase gets
-        // components-first order.
-        // NATIVE (rust/crystal): components ++ events only (`native_decl_embeds`).
-        // TRANSPILE embed (typescript, rev 20 option (b)): also components ++
-        // events only — the transpiled `.js` declaration files just emitted
-        // above; gameplay scripts are transpiled AFTER declare and reference
-        // declarations BY NAME, never re-declaring, so they never feed the
-        // declare tool. Plain embed (lua/ruby): the whole collection
-        // (components ++ events ++ scripts — in-script chunk-scope
-        // declarations are legal, and the constant ledger needs the scripts).
-        const is_transpile = s.transpile != null or scripting_splice.transpileSource(s.language) != null;
-        var decl_only_embeds: ?[]scripting_splice.EmbedScript = null;
-        defer if (decl_only_embeds) |d| allocator.free(d);
-        const declare_inputs: []const scripting_splice.EmbedScript = if (s.family == .native)
-            (native_decl_embeds orelse &.{})
-        else if (is_transpile) blk: {
-            const ce = component_embeds orelse &.{};
-            const ee = event_embeds orelse &.{};
-            const d = try allocator.alloc(scripting_splice.EmbedScript, ce.len + ee.len);
-            @memcpy(d[0..ce.len], ce);
-            @memcpy(d[ce.len..], ee);
-            decl_only_embeds = d;
-            break :blk d;
-        } else s.scripts;
-        const script_files = try allocator.alloc([]const u8, declare_inputs.len);
-        defer allocator.free(script_files);
-        for (declare_inputs, script_files) |sc, *f| f.* = sc.file;
-        // The events-dir subset rides along separately (labelle-engine
-        // #772): the phase's events gates (`events_min_pin` floor,
-        // no-runner hard error, declares-nothing error) fire on these
-        // files specifically — they're already IN `script_files` above,
-        // so the runner argv is untouched.
-        const event_files = try allocator.alloc([]const u8, if (event_embeds) |ee| ee.len else 0);
-        defer allocator.free(event_files);
-        if (event_embeds) |ee| {
-            for (ee, event_files) |sc, *f| f.* = sc.file;
-        }
-        declare_schema = try scripting_declare.runPhase(allocator, .{
-            .plugins = cfg.plugins,
-            .plugin_name = s.plugin_name,
-            .language = s.language,
-            .script_files = script_files,
-            .event_files = event_files,
-            .output_dir = output_dir,
-            .target_dir = target_dir,
-            .project_dir = game_dir,
-            .component_names = component_names,
-            .event_names = event_names,
-            .pack_scans = pack_scans.items,
-        });
-        if (declare_schema) |sch| {
-            s.declared_components = sch.components;
-            s.declared_events = sch.events;
-        }
-    }
-
-    // ── TS→JS transpile: check + emit at generate (labelle-engine#745) ─
-    // The third consumer of the scripting splice: when the splice's
-    // language carries a transpile row (typescript's `.ts`) AND the
-    // game's RESOLVED script dir (`scripts/` — the #237 convention — or
-    // the legacy `ts/` on the grace fallback; the phase follows
-    // `splice.dir`/`legacy` either way) actually holds such sources, run
-    // the fetched TS 7 native compiler over them — type errors fail
-    // generate with tsc's diagnostics relayed — and swap the splice's
-    // entries for the MATERIALIZED target dir's re-collection
-    // (`collectEmbedScriptsAbs`: copied game tree + emitted `.js`, same
-    // ordering/stripping rules as the first collection; the coexisting
-    // Zig scripts ride the materialized copy so their generated
-    // `@import("scripts/…")`s keep resolving). Ordered like the declare
-    // phase (deps just staged — the plugin package's shipped
-    // contract/labelle.d.ts feeds the generated tsconfig) and BEFORE
-    // main.zig emission, which consumes `scripts`. Null for every skip
-    // shape (no transpile row; no `.ts` sources — the need probe, so
-    // `.js`-only projects never fetch the toolchain and keep the plain
-    // symlink layout, byte-identical output). The swap replaces only the
-    // SCRIPT-DIR entries — the components-first prefix survives (the
-    // phase never touches `components/`).
-    if (maybe_scripting) |*s| {
-        if (try scripting_transpile.runPhase(allocator, .{
-            .plugins = cfg.plugins,
-            .plugin_name = s.plugin_name,
-            .language = s.language,
-            .dir = s.dir,
-            .legacy = s.legacy,
-            .extension = s.extension,
-            .game_dir = game_dir,
-            .output_dir = output_dir,
-            .target_dir = target_dir,
-            .project_dir = game_dir,
-            .component_names = component_names,
-            .pack_scans = pack_scans.items,
-            .declared_components = s.declared_components,
-            .transpile = s.transpile,
-        })) |transpiled| {
-            if (script_embeds) |old| scripting_splice.freeEmbedScripts(allocator, old);
-            script_embeds = transpiled;
-            // Compute-then-swap: concatEmbeds3 is fallible, and freeing the
-            // old slice first would leave `combined_embeds` dangling across
-            // the try — the deferred free would double-free on that error
-            // path. The declaration-dir prefixes (components ++ events)
-            // survive the swap — the phase materializes only the script dir.
-            const recombined = try scripting_splice.concatEmbeds3(allocator, component_embeds.?, event_embeds.?, transpiled);
-            if (combined_embeds) |cb| allocator.free(cb);
-            combined_embeds = recombined;
-            s.scripts = recombined;
-            // Dev-mode hot reload (#637, round-3 codex): output was REALLY
-            // materialized, so the watch moves to the target's own dir —
-            // the source `.ts` can never match the watcher's `.js` filter.
-            // Clear the source-relative path computed above; the emission
-            // keys on `transpile_emitted` (js-only TS projects never reach
-            // here and keep the ruby/lua-style source watch).
-            s.transpile_emitted = true;
-            s.watch_dir_from_target = null;
-        }
-    }
-
-    // ── Native-language game-source staging (labelle-engine#741) ───────
-    // The native family's counterpart of the embed link above: LINK the
-    // game's `<dir>/` (`scripts/` — the #237 convention; the legacy
-    // `rust/` on the grace fallback) OVER the scripting plugin's staged
-    // package (`deps/labelle-<name>/native/src/game`, replacing the
-    // shipped placeholder — `scanner.linkDirAbs`, the same live-view
-    // primitive `linkAndScan` gives embed script dirs), so the plugin's
-    // `.language_builds` step (cargo) compiles the GAME's CURRENT
-    // scripts into the staticlib the build wiring below links — edits to
-    // scripts/*.rs flow into the next `zig build` without a re-generate.
-    // `scripts/mod.rs` is the crate's game-module root.
-    // Ordered like the declare phase: AFTER build.zig.zon generation
-    // (`createDepsLinks` just staged the package) and BEFORE the
-    // plugin-build-steps wiring resolves `{package}`. Hard-errors when
-    // deps staging fell back to the shared plugin cache — game sources
-    // are never placed there (see `stageNativeSources`' doc). Runs on
-    // the tests-target pass too (deps survive it un-restaged; the
-    // correct-link reconcile is a no-op).
-    if (maybe_scripting) |s| {
-        if (s.family == .native) {
-            try scripting_splice.stageNativeSources(allocator, game_dir, output_dir, s);
-
-            // Dev `.csproj` for IDE support (labelle-assembler#617): a csharp
-            // game is ALSO a first-class C# project the author opens in Visual
-            // Studio / Rider / VS Code — IntelliSense + build-in-place over the
-            // game's scripts/ + components/ + events/ against the shipped
-            // Labelle surface. Emitted AFTER staging so the resolved plugin
-            // package (whose native-csharp/src the project references) is on
-            // disk. Purely a dev aid — the real build stays the
-            // `.language_builds` `dotnet publish` this splice already drives.
-            if (std.mem.eql(u8, s.language, "csharp")) {
-                const plugin_pkg = try scripting_declare.resolvePluginPackageDir(
-                    allocator,
-                    cfg.plugins,
-                    s.plugin_name,
-                    output_dir,
-                    game_dir,
-                );
-                defer allocator.free(plugin_pkg);
-                const plugin_src = try std.fs.path.join(allocator, &.{ plugin_pkg, "native-csharp", "src" });
-                defer allocator.free(plugin_src);
-                try scripting_splice.emitCsharpDevProject(allocator, game_dir, cfg.name, plugin_src);
-            }
-        }
-    }
-
-    // Embedded-tilemap registrations (T2 Phase 4 + T3 #561/#562 + #585).
+    // Embedded-tilemap registrations (T2 Phase 4 + T3 #561/#562).
     // AFTER `loadPackScans` so the prefab scan (assembler#561) sees the
-    // staged pack prefab JSONC and pack-registered `Tilemap` (assembler#562),
-    // and AFTER the declare phase so a SCRIPT-DECLARED `Tilemap` joins the
-    // built-in-override decision exactly like a `components/Tilemap.zig`
-    // (engine C2). The declare phase itself can't move up — it needs
-    // `createDepsLinks` (build.zig.zon generation above) to have staged the
-    // plugin package — so the collection moved down here instead; nothing
-    // between the old spot (right after `loadPackScans`) and this one reads
-    // the registrations or rewrites the prefab JSONC / `.tmx` files the scan
-    // consumes, and the only consumer is main.zig emission far below.
-    const declared_component_names: []const []const u8 = blk: {
-        const sch = declare_schema orelse break :blk &.{};
-        const names = try allocator.alloc([]const u8, sch.components.len);
-        for (sch.components, names) |comp, *slot| slot.* = comp.name;
-        break :blk names;
-    };
-    defer allocator.free(declared_component_names);
-    try component_collisions.check(allocator, component_names, pack_scans.items, if (maybe_scripting) |s| s.declared_components else &.{});
-    const tilemap_registrations = try tilemap_phase.collectRegistrations(allocator, target_dir, scene_manifests, component_names, declared_component_names, prefab_names, pack_scans.items, cfg.engine_version);
+    // staged pack prefab JSONC and pack-registered `Tilemap` (assembler#562).
+    // Nothing between `loadPackScans` and this point reads the
+    // registrations or rewrites the prefab JSONC / `.tmx` files the scan
+    // consumes; the only consumer is main.zig emission far below.
+    try component_collisions.check(allocator, component_names, pack_scans.items);
+    const tilemap_registrations = try tilemap_phase.collectRegistrations(allocator, target_dir, scene_manifests, component_names, prefab_names, pack_scans.items, cfg.engine_version);
     defer tilemap_scan.freeRegistrations(allocator, tilemap_registrations);
 
     // labelle-assembler#240 Gap 2 — game scripts exporting `FlowNodes`
@@ -1747,10 +1272,8 @@ pub fn generate(
     for (plugin_hook_disc.items, 0..) |d, i| plugin_hooks[i] = .{ .plugin_name = d.plugin_name };
 
     // Plugin declarative build steps (labelle-assembler#586): load each
-    // decl-module plugin's `plugin.labelle` `.build` block PLUS the
-    // `.language_builds` entry matching the project's declared script
-    // language (labelle-engine#741 — the native-compiled family's cargo
-    // step), gate platform constraints, resolve the two placeholder roots,
+    // decl-module plugin's `plugin.labelle` `.build` block, gate platform
+    // constraints, resolve the two placeholder roots,
     // and thread the wiring into the generated build.zig
     // (`emitPluginBuildSteps`: b.addSystemCommand
     // + addObjectFile + step deps — see plugin_build_steps.zig for the design,
@@ -1758,10 +1281,9 @@ pub fn generate(
     // it assembles no exe, so there is nothing to hang a produced artifact on
     // (its build.zig stays byte-identical; the exe target of the same project
     // still runs the steps). `{package}` resolves to the deps copy
-    // `createDepsLinks` just staged (build.zig.zon generation above — the same
-    // ordering dependency the declare phase has); when deps staging fell back
-    // to cache-relative paths, the cache-resolved plugin dir is used instead,
-    // mirroring `scripting_declare`'s fallback. `{cache}` dirs are created
+    // `createDepsLinks` just staged (build.zig.zon generation above); when
+    // deps staging fell back to cache-relative paths, the cache-resolved
+    // plugin dir is used instead. `{cache}` dirs are created
     // here so a command's first write (`-femit-bin={cache}/…`) never hits a
     // missing parent.
     var plugin_build_loaded: std.ArrayList(plugin_build_steps.BuildSteps) = .empty;
@@ -1769,19 +1291,7 @@ pub fn generate(
         for (plugin_build_loaded.items) |*l| l.deinit();
         plugin_build_loaded.deinit(allocator);
     }
-    // Per-language step lists (labelle-engine#741): each plugin's
-    // `.language_builds` entry matching the project's declared language,
-    // loaded beside `.build` and wired through the SAME emission. Kept in
-    // their own list because the parse tree owns the steps the wiring
-    // borrows.
-    var plugin_langbuild_loaded: std.ArrayList(plugin_build_steps.LanguageBuilds) = .empty;
-    defer {
-        for (plugin_langbuild_loaded.items) |*l| l.deinit();
-        plugin_langbuild_loaded.deinit(allocator);
-    }
-    // Concatenated `.build` ++ `.language_builds` step slices for plugins
-    // declaring BOTH (the emitter needs ONE entry per plugin — its
-    // generated variable names are `plugin_<name>_build_step_<i>`).
+    // OS-filtered step slices (`filterStepsByOs` allocations), freed here.
     var plugin_build_concat: std.ArrayList([]plugin_build_steps.Step) = .empty;
     defer {
         for (plugin_build_concat.items) |c| allocator.free(c);
@@ -1798,14 +1308,6 @@ pub fn generate(
         plugin_build_wirings.deinit(allocator);
     }
     if (!is_tests_target) {
-        // The project's declared script language, if any — selects each
-        // plugin's `.language_builds` entry. Resolved from the FULL plugin
-        // list (the same view the policy phase validated; a decl-module
-        // filter is irrelevant to the declaration). Same re-parse-per-phase
-        // pattern as the splice detection.
-        const declared_language: ?[]const u8 =
-            if (try language_policy.resolveProjectLanguage(cfg.plugins)) |d| d.language else null;
-
         for (cfg_modules.plugins) |plugin| {
             // A plugin whose directory cannot be resolved is a pre-existing
             // hard error elsewhere in the pipeline (same posture as the #518
@@ -1815,68 +1317,37 @@ pub fn generate(
 
             var maybe_build = try plugin_build_steps.loadFromDir(allocator, plugin_dir, plugin.name);
             errdefer if (maybe_build) |*l| l.deinit();
-            // `.language_builds` applies only when the project declares a
-            // language — a language-less project loads nothing, no matter
-            // what the manifest carries (the "runs for EVERY consumer"
-            // trap `.build` has is exactly what this key exists to avoid).
-            var maybe_lang: ?plugin_build_steps.LanguageBuilds = null;
-            errdefer if (maybe_lang) |*l| l.deinit();
-            if (declared_language) |lang| {
-                maybe_lang = try plugin_build_steps.loadLanguageBuildsFromDir(allocator, plugin_dir, plugin.name, lang);
-            }
-            if (maybe_build == null and maybe_lang == null) continue;
-
             const build_steps_all: []const plugin_build_steps.Step =
-                if (maybe_build) |l| l.steps else &.{};
-            const lang_steps_all: []const plugin_build_steps.Step =
-                if (maybe_lang) |l| l.steps else &.{};
+                if (maybe_build) |l| l.steps else continue;
 
             // All appends below must be infallible once owned resources are
-            // handed over, or an error between them double-frees. Three
-            // concat-list slots: the two possible OS-filter allocations plus
-            // the combined slice.
+            // handed over, or an error between them double-frees. One
+            // concat-list slot: the possible OS-filter allocation.
             try plugin_build_loaded.ensureUnusedCapacity(allocator, 1);
-            try plugin_langbuild_loaded.ensureUnusedCapacity(allocator, 1);
-            try plugin_build_concat.ensureUnusedCapacity(allocator, 3);
+            try plugin_build_concat.ensureUnusedCapacity(allocator, 1);
             try plugin_build_wirings.ensureUnusedCapacity(allocator, 1);
 
             // Platform gate: a declared allowlist excluding THIS platform
             // fails the generate up front — the alternative is a
             // missing-symbols link failure much later, far from the cause.
-            // Both step sources gate identically (UNfiltered — a step that
-            // demands a platform this project doesn't build is an error no
-            // matter which OS it is scoped to); the label names the
-            // offending block (a desktop-only rust `.language_builds` step
-            // must fail a wasm generate pointing at itself).
-            const gated_sets = [_]struct {
-                steps: []const plugin_build_steps.Step,
-                label: []const u8,
-            }{
-                .{ .steps = build_steps_all, .label = ".build" },
-                .{ .steps = lang_steps_all, .label = ".language_builds" },
-            };
-            for (gated_sets) |set| {
-                for (set.steps) |step| {
-                    if (!plugin_build_steps.stepAllowsPlatform(step, cfg.platform)) {
-                        const list = try std.mem.join(allocator, ", ", step.platforms);
-                        defer allocator.free(list);
-                        std.debug.print(
-                            "labelle: plugin '{s}' {s} step '{s}' does not support platform '{s}' (declared platforms: {s})\n",
-                            .{ plugin.name, set.label, step.name, @tagName(cfg.platform), list },
-                        );
-                        return error.PluginBuildUnsupportedPlatform;
-                    }
+            // UNfiltered — a step that demands a platform this project
+            // doesn't build is an error no matter which OS it is scoped to.
+            for (build_steps_all) |step| {
+                if (!plugin_build_steps.stepAllowsPlatform(step, cfg.platform)) {
+                    const list = try std.mem.join(allocator, ", ", step.platforms);
+                    defer allocator.free(list);
+                    std.debug.print(
+                        "labelle: plugin '{s}' .build step '{s}' does not support platform '{s}' (declared platforms: {s})\n",
+                        .{ plugin.name, step.name, @tagName(cfg.platform), list },
+                    );
+                    return error.PluginBuildUnsupportedPlatform;
                 }
             }
 
-            // ── Per-OS step selection (labelle-engine#741 crystal) ─────
+            // ── Per-OS step selection (labelle-engine#741) ─────────────
             // Emit only the steps whose `.os` allowlist matches the target
-            // OS (host, unless the test seam overrides): the crystal entry
-            // declares one main-localization step per OS and exactly one
-            // may run. `.build` blocks filter silently (a fully OS-gated
-            // block is a declared per-OS no-op); the SELECTED language
-            // entry is gated below — a Windows crystal generate must fail
-            // up front, not select an artifact-less chain (codex, PR #19).
+            // OS (host, unless the test seam overrides). A fully OS-gated
+            // block is a declared per-OS no-op.
             const step_os: std.Target.Os.Tag = opts.plugin_build_os orelse builtin.target.os.tag;
             const build_steps_slice: []const plugin_build_steps.Step = blk: {
                 if (try filterStepsByOs(allocator, build_steps_all, step_os)) |f| {
@@ -1885,103 +1356,13 @@ pub fn generate(
                 }
                 break :blk build_steps_all;
             };
-            const lang_steps_slice: []const plugin_build_steps.Step = blk: {
-                if (try filterStepsByOs(allocator, lang_steps_all, step_os)) |f| {
-                    plugin_build_concat.appendAssumeCapacity(f);
-                    break :blk f;
-                }
-                break :blk lang_steps_all;
-            };
-            // Captured, not `.?`-unwrapped (gemini #644): `maybe_lang` is only
-            // ever set when the project declared a language (the loop above),
-            // so this capture is total — but binding it keeps the diagnostics
-            // and the csharp probe off a `.?` a future logic change could
-            // panic through.
-            if (maybe_lang != null) if (declared_language) |dl| {
-                const declared_os_union = blk: {
-                    var list: std.ArrayList([]const u8) = .empty;
-                    errdefer list.deinit(allocator);
-                    for (lang_steps_all) |step| {
-                        for (step.os) |o| {
-                            const dup = for (list.items) |seen| {
-                                if (std.mem.eql(u8, seen, o)) break true;
-                            } else false;
-                            if (!dup) try list.append(allocator, o);
-                        }
-                    }
-                    break :blk try list.toOwnedSlice(allocator);
-                };
-                defer allocator.free(declared_os_union);
-                const os_list = try std.mem.join(allocator, ", ", declared_os_union);
-                defer allocator.free(os_list);
-
-                if (lang_steps_slice.len == 0) {
-                    std.debug.print(
-                        "labelle: plugin '{s}' .language_builds entry \"{s}\" has no build steps for OS '{s}' (steps declare .os: {s})\n" ++
-                            "  {s} games build on those OSes only today — generate on one of them, or switch script language.\n",
-                        .{ plugin.name, dl, @tagName(step_os), os_list, dl },
-                    );
-                    return error.PluginBuildNoStepsForOs;
-                }
-                var had_artifact = false;
-                for (lang_steps_all) |step| {
-                    if (step.link != .none) had_artifact = true;
-                }
-                var has_artifact = false;
-                for (lang_steps_slice) |step| {
-                    if (step.link != .none) has_artifact = true;
-                }
-                if (had_artifact and !has_artifact) {
-                    std.debug.print(
-                        "labelle: plugin '{s}' .language_builds entry \"{s}\" produces no linked artifact on OS '{s}' (artifact steps declare .os: {s})\n" ++
-                            "  the {s} scripts object would never link — generate on a supported OS, or switch script language.\n",
-                        .{ plugin.name, dl, @tagName(step_os), os_list, dl },
-                    );
-                    return error.PluginBuildNoArtifactForOs;
-                }
-
-                // Toolchain probe (labelle-assembler#617): the C# publish
-                // step runs inside the user's next `zig build` — a missing
-                // .NET SDK there surfaces as an opaque child-spawn failure
-                // far from the cause. Probe the emitted step's argv[0] on
-                // PATH NOW and fail pointedly (tool + install hint) — a
-                // csharp generate without dotnet dies here, not mid-build.
-                // Same up-front posture as the platform/cwd gates around
-                // this block. Gated on the `probe_tools` CAPABILITY now
-                // (labelle-assembler#619, migrated from #644's `dl ==
-                // "csharp"`): the resolved language row's `.probe_tools`, OR
-                // the frozen csharp fallback (`frozenProbeTools`). rust/
-                // crystal deliberately opt out — their steps predate the
-                // probe and the cross-generate `.os` seam can legitimately
-                // select a tool absent from the HOST PATH (linux `objcopy`
-                // on a macOS host). A future language opts in via its row.
-                if (if (maybe_scripting) |s| s.probe_tools else false) {
-                    try scripting_csharp.ensureStepToolsOnPath(allocator, plugin.name, dl, lang_steps_slice);
-                }
-            };
-
-            // ONE wiring entry per plugin: `.build` steps first, the
-            // matched language's steps AFTER them (documented ordering —
-            // the emitter chains a plugin's steps sequentially in slice
-            // order, so language builds always run after plain builds).
-            const combined: []const plugin_build_steps.Step = blk: {
-                if (lang_steps_slice.len == 0) break :blk build_steps_slice;
-                if (build_steps_slice.len == 0) break :blk lang_steps_slice;
-                const c = try allocator.alloc(plugin_build_steps.Step, build_steps_slice.len + lang_steps_slice.len);
-                @memcpy(c[0..build_steps_slice.len], build_steps_slice);
-                @memcpy(c[build_steps_slice.len..], lang_steps_slice);
-                plugin_build_concat.appendAssumeCapacity(c);
-                break :blk c;
-            };
+            const combined = build_steps_slice;
             if (combined.len == 0) {
-                // Every step OS-filtered away and no language entry (the
-                // gates above own THAT case): a per-OS `.build` no-op.
-                // Explicit deinits — `continue` is a normal exit, so the
-                // errdefers won't fire.
+                // Every step OS-filtered away: a per-OS `.build` no-op.
+                // Explicit deinit — `continue` is a normal exit, so the
+                // errdefer won't fire.
                 if (maybe_build) |*l| l.deinit();
                 maybe_build = null;
-                if (maybe_lang) |*l| l.deinit();
-                maybe_lang = null;
                 continue;
             }
 
@@ -2058,8 +1439,7 @@ pub fn generate(
 
             // Every declared cwd must exist in the staged package NOW — a
             // pointed generate error beats the child-spawn failure the user
-            // would otherwise hit mid-`zig build`. Walks the COMBINED steps
-            // so `.language_builds` cwds are held to the same rule.
+            // would otherwise hit mid-`zig build`.
             for (combined) |step| {
                 const c = step.cwd orelse continue;
                 const step_cwd = try std.fs.path.join(allocator, &.{ package_abs, c });
@@ -2088,30 +1468,6 @@ pub fn generate(
                 .cache_rel = cache_rel,
                 .steps = combined,
                 .library_paths = lib_paths_owned,
-                // Runtime-output staging (labelle-assembler#617, decision
-                // row-ified in #619): a language whose link-less
-                // `.language_builds` outputs ARE the runtime payload (the
-                // managed assembly the hostfxr vm loads) stages `{cache}`
-                // beside the binary + points the run step's env at it. Keyed
-                // on the resolved `runtime_output` CAPABILITY (the language
-                // row's `.runtime_output` ∪ frozen csharp fallback) AND on
-                // this being the SCRIPTING plugin (codex #644 round 2): a
-                // non-scripting plugin with a link-less runtime
-                // `.language_builds`, ordered before scripting, must not
-                // capture the staging / LABELLE_CS_ASSEMBLY_DIR — the runtime
-                // payload is the scripting plugin's published DLL. False for
-                // every non-runtime language/plugin — byte-identity.
-                // Captured, not `.?` (gemini #644): false unless BOTH a
-                // language entry loaded AND the project declared a language.
-                .stage_runtime_outputs = if (maybe_lang != null and declared_language != null)
-                    scripting_csharp.stagesRuntimeOutputs(
-                        if (maybe_scripting) |s| s.runtime_output else false,
-                        plugin.name,
-                        if (maybe_scripting) |s| s.plugin_name else null,
-                        lang_steps_slice,
-                    )
-                else
-                    false,
             });
             // Hand the parse trees over to their lifetime lists and disarm
             // the errdefers (assume-capacity appends cannot fail between
@@ -2119,10 +1475,6 @@ pub fn generate(
             if (maybe_build) |l| {
                 plugin_build_loaded.appendAssumeCapacity(l);
                 maybe_build = null;
-            }
-            if (maybe_lang) |l| {
-                plugin_langbuild_loaded.appendAssumeCapacity(l);
-                maybe_lang = null;
             }
         }
     }
@@ -2151,15 +1503,6 @@ pub fn generate(
     // modules (`pack__<prefix>_mod`, #498 PR 2) ride `pack_modules`
     // instead — a third wiring category driven by `pack_scans`, never by
     // `cfg.plugins`.
-    // Plugins that take the assembler-provided `ios_sdk_path` option
-    // (#776): manifest `.build_options` opt-in, or a build.zig that declares
-    // it. Only an iOS generate passes the option at all.
-    const ios_sdk_path_plugins: []const []const u8 = if (cfg_modules.platform == .ios)
-        try plugin_build_options.pluginsTakingOption(allocator, cfg_modules, game_dir, plugin_build_options.ios_sdk_path)
-    else
-        &.{};
-    defer if (cfg_modules.platform == .ios) allocator.free(ios_sdk_path_plugins);
-
     const build_zig = try build_files.generateBuildZig(allocator, cfg_modules, .{
         .materials = material_names,
         .material_toolchain = material_toolchain,
@@ -2170,7 +1513,6 @@ pub fn generate(
         .promoted_scripts = promoted_scripts,
         .pack_modules = pack_modules.items,
         .plugin_hooks = plugin_hooks,
-        .ios_sdk_path_plugins = ios_sdk_path_plugins,
         // Declarative plugin build steps (#586): system-command + artifact
         // link wiring emitted after the game artifact is assembled. Empty
         // when no plugin declares `.build` — byte-identical build.zig.
@@ -2183,20 +1525,6 @@ pub fn generate(
         // byte-unchanged). When a v2 manifest is present this routes the
         // backend-dep + link sections to the v2 codegen (`manifest_v2_splice`).
         .backend_manifest_name = backend_manifest_name,
-        // Scripting splice (labelle-assembler#593): thread the declared
-        // language into the scripting plugin's `b.dependency` args
-        // (`-Dlanguage`). Null → byte-identical dep args. Dev-mode hot
-        // reload (#637): `.hot_reload` additionally passes the plugin's
-        // `-Dhot_reload` as `optimize == .Debug` — gate set audited in
-        // `scripting_splice.buildDepHotReload` (embed family + capability
-        // probe + NEVER the tests target + desktop only; the tests target
-        // must not compile the watcher in, the same explicit pin
-        // `testsTargetConfig` carries for gamepad/backend).
-        .scripting = if (maybe_scripting) |s| .{
-            .plugin_name = s.plugin_name,
-            .language = s.language,
-            .hot_reload = scripting_splice.buildDepHotReload(s, is_tests_target, cfg.platform),
-        } else null,
         // Schema-declared plugin params (#591): each entry emits the
         // `plugin_<name>_params_mod` createModule + the `overrideImport`
         // that injects it into the plugin as `@import("plugin_params")`.
@@ -2242,19 +1570,7 @@ pub fn generate(
     var plugin_events = try main_zig.discoverPluginEvents(allocator, cfg_modules, game_dir);
     defer plugin_events.deinit();
 
-    // Script-DECLARED events (labelle-engine#772) were gated against the
-    // game/pack event namespaces inside the declare phase — but plugin
-    // `Events` discovery only happens NOW, so a declared name that spells
-    // a plugin's qualified tag (`box2d__collision_begin`) would sail
-    // through `checkEventCollisions` and only explode later inside the
-    // generated main.zig's `MergeHookPayloads` comptime duplicate-field
-    // check — a terrible error for a user mistake. Gate it here, right
-    // after discovery, with the declare phase's pointed collision voice.
-    if (maybe_scripting) |s| {
-        try scripting_declare.checkEventPluginCollisions(s.declared_events, plugin_events.entries);
-    }
-
-    // Same gate for Zig/pack GAME events whose generated variant name
+    // Gate Zig/pack GAME events whose generated variant name
     // spells a plugin tag (`events/box2d__collision_begin.zig` vs
     // box2d's `collision_begin` — #631 codex). Must run BEFORE the
     // consumption filter below, on the FULL discovery list: pre-#630
@@ -2264,7 +1580,7 @@ pub fn generate(
     // plugin's `@hasField` emit gate turns on against the game's
     // same-named payload. Collision behavior must be
     // consumption-independent.
-    try scripting_declare.checkGameEventPluginCollisions(event_names, pack_scans.items, plugin_events.entries);
+    try plugin_event_collisions.checkGameEventPluginCollisions(event_names, pack_scans.items, plugin_events.entries);
 
     // Two providers whose sanitized names collide on the same event
     // (`foo-bar` + `foo_bar`, both declaring `hit` → `foo_bar__hit`
@@ -2275,7 +1591,7 @@ pub fn generate(
     // Gate on the FULL list before the filter, in every mode (`.all`
     // included — the pointed message beats the raw duplicate-field
     // compile error it replaces).
-    try scripting_declare.checkDuplicatePluginTags(plugin_events.entries);
+    try plugin_event_collisions.checkDuplicatePluginTags(plugin_events.entries);
 
     // Consumption filter (labelle-assembler#630): fold only CONSUMED
     // events into the generated `PluginEvents` union. Runs AFTER the
@@ -2397,6 +1713,12 @@ pub fn generate(
     //   panels. Every other engine event (input/lifecycle families) is
     //   delivered to authored hooks/flows/scripts and stays under the
     //   text scan.
+    //
+    //   labelle-studio and labelle-scripting were removed (labelle-
+    //   assembler#915/#916), so nothing in labelle dispatches through it
+    //   any more. It stays force-kept while the pinned engines still
+    //   `emitSync` the variant; it goes with the engine's
+    //   `editor_plugin_command` bridge (labelle-engine#950).
     const static_force_consumed_tags = [_][]const u8{
         "engine__editor_plugin_command",
     };
@@ -2524,29 +1846,12 @@ pub fn generate(
 
     const packs_target = try std.fs.path.join(allocator, &.{ target_dir, "packs" });
     defer allocator.free(packs_target);
-    // The active splice's script extensions join the consumption scan
-    // (#619): the comptime `scanned_extensions` list covers only the
-    // FROZEN built-in languages, so a manifest-row language's sources
-    // (the litmus `.py`) would otherwise be invisible and their
-    // subscriptions silently elided. Frozen-language splices contribute
-    // duplicates of already-scanned extensions — harmless.
-    var script_ext_buf: [2][]const u8 = undefined;
-    var script_ext_len: usize = 0;
-    if (maybe_scripting) |s| {
-        script_ext_buf[script_ext_len] = s.extension;
-        script_ext_len += 1;
-        if (s.transpile) |t| {
-            script_ext_buf[script_ext_len] = t.source_extension;
-            script_ext_len += 1;
-        }
-    }
     var event_consumption = try main_zig.filterConsumedEvents(
         allocator,
         plugin_events.entries,
         &.{ game_dir, scripts_target, packs_target },
         excluded_dep_roots.items,
         force_consumed_tags.items,
-        script_ext_buf[0..script_ext_len],
         cfg.plugin_events,
     );
     defer event_consumption.deinit();
@@ -2667,14 +1972,6 @@ pub fn generate(
             labelle_dir,
             target_dir,
             component_names,
-            // Script-declared components (#585) — registered into the same
-            // game-root namespace as components/*.zig, so the sidecar's game
-            // realm must list them too. Empty for declaration-less projects.
-            if (maybe_scripting) |s| s.declared_components else &.{},
-            // Script-declared events (labelle-engine#772) — one GameEvents
-            // union variant each, exactly like events/*.zig; the sidecar's
-            // game realm lists them the same way.
-            if (maybe_scripting) |s| s.declared_events else &.{},
             prefab_names,
             enum_names,
             event_names,
@@ -2704,10 +2001,10 @@ pub fn generate(
         // Manifest-driven run-loop splice (assembler#378): when the manifest
         // path is enabled (desktop + a backend that ships a manifest), resolve
         // the lifecycle style (callback vs loop) from the backend manifest and
-        // stash it where `generateMainZigFromTemplate` reads it — instead of the
-        // `cfg.backend == .sokol` enum branch inside that function. Scoped to this
-        // one call; cleared right after. Null override = enum path (bgfx-android,
-        // sokol-wasm, etc. unchanged).
+        // stash it where `generateMainZigFromTemplate` reads it — instead of a
+        // `cfg.backend` enum branch inside that function. Scoped to this
+        // one call; cleared right after. Null override = the wasm fall-through
+        // (Emscripten owns the main loop).
         //
         // manifest-v2 cutover (epic #453): a v2-detected backend reads the
         // PER-PLATFORM `.platforms[<platform>].loop_style` (bgfx-desktop is `.loop`,
@@ -2723,6 +2020,12 @@ pub fn generate(
         // pattern; null keeps the built-in enum-predicate shape.
         defer main_zig.main_template.lifecycle_override = null;
         main_zig.main_template.lifecycle_override = try resolveLifecycleOverride(allocator, cfg, game_dir, backend_manifest_name);
+
+        // Loop-path preview readback (assembler#943) — resolved from the SAME
+        // v2 manifest's `.platforms.<platform>.preview_readback`. Same scoped-
+        // threadlocal pattern; `.none` emits no readback (control plane only).
+        defer main_zig.main_template.preview_readback_override = .none;
+        main_zig.main_template.preview_readback_override = resolvePreviewReadbackOverride(allocator, cfg, game_dir, backend_manifest_name);
 
         // Pack dir-scan results (Packs RFC §4, #439) — same module-level-var
         // pattern as loop_style_override, so the ~19-arg generator signature
@@ -2742,13 +2045,6 @@ pub fn generate(
         // pattern. False for locale-less projects: byte-identical main.zig.
         defer main_zig.main_template.i18n_enabled = false;
         main_zig.main_template.i18n_enabled = has_i18n;
-
-        // Scripting splice (labelle-assembler#593) — same scoped pattern.
-        // Carries the plugin import name + language + the sorted script
-        // stems scanned by the `<language>/` copy above. Null for projects
-        // without the scripting plugin, so their main.zig is byte-identical.
-        defer main_zig.main_template.scripting_splice = null;
-        main_zig.main_template.scripting_splice = maybe_scripting;
 
         // Elided plugin events (#630) — same scoped pattern. The
         // positional `plugin_events` arg below carries only the CONSUMED
@@ -2846,7 +2142,6 @@ pub fn generate(
             .pack_scans = pack_scans.items,
             .script_entries = merged_entries,
             .event_names = event_names,
-            .declared_events = if (maybe_scripting) |s| s.declared_events else &.{},
             // The CONSUMED subset plus the two annotated remainders, so
             // "elided" and "no listener" stay distinguishable (#630).
             .plugin_events = event_consumption.kept,
@@ -2903,7 +2198,7 @@ pub fn generateTestsTarget(
 fn testsTargetConfig(cfg_in: ProjectConfig) ProjectConfig {
     var cfg = cfg_in;
     cfg.backend = .null;
-    // Force the host platform too. For wasm/ios/android projects, leaving
+    // Force the host platform too. For wasm/android projects, leaving
     // cfg.platform as-is would route the tests target through the
     // cross-compile build template (which omits the test step entirely),
     // producing a build.zig that builds cleanly but never runs tests. The
@@ -2917,7 +2212,7 @@ fn testsTargetConfig(cfg_in: ProjectConfig) ProjectConfig {
     // for its GAME targets, but the tests target sees backend `.null` → `.auto`
     // → the staged backend dep gets `gamepad_enabled = true` and links SDL2 —
     // failing `zig build test` on any host without libsdl2 (bit FP's CI).
-    // Applies to every backend: raylib/sokol tests shouldn't link SDL either.
+    // Applies to every backend: sdl tests shouldn't link SDL either.
     cfg.gamepad = .none;
     return cfg;
 }
@@ -2938,9 +2233,9 @@ test "tests target must take the GAME's material toolchain, not its own (.null b
 }
 
 test "testsTargetConfig: never resolves gamepad .auto — tests must not link SDL (any backend)" {
-    // bgfx (defaults .none) AND raylib/sokol (default .auto) all pin to .none
+    // bgfx (defaults .none) AND sdl (default .auto) all pin to .none
     // for the tests target; an explicit project-level .auto is overridden too.
-    const backends = [_]config.Backend{ .bgfx, .raylib, .sokol };
+    const backends = [_]config.Backend{ .bgfx, .sdl };
     for (backends) |b| {
         const implicit = testsTargetConfig(.{ .name = "g", .backend = b });
         try std.testing.expectEqual(config.GamepadSource.none, implicit.effectiveGamepad());
@@ -2949,7 +2244,7 @@ test "testsTargetConfig: never resolves gamepad .auto — tests must not link SD
     }
     // And the other overrides hold: null backend, host platform.
     const c = testsTargetConfig(.{ .name = "g", .backend = .bgfx, .platform = .android });
-    try std.testing.expectEqual(config.Backend.null, c.effectiveBackend());
+    try std.testing.expectEqual(config.Backend.null, c.effectiveBackend().?);
     try std.testing.expectEqual(config.Platform.desktop, c.platform);
 }
 

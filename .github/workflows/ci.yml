@@ -11,10 +11,10 @@ on:
 jobs:
   build-and-test:
     strategy:
-      # One OS failing must not cancel the other mid-run: while the sokol
-      # step below fails on Zig 0.17 (see its comment), ubuntu fails first
-      # and fail-fast cancelled macOS inside its Test step, so the macOS
-      # suite never reported.
+      # One OS failing must not cancel the other mid-run: when a backend
+      # step failed on Zig 0.17 (fixed in #893), ubuntu failed first and
+      # fail-fast cancelled macOS inside its Test step, so the macOS suite
+      # never reported.
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
@@ -63,13 +63,11 @@ jobs:
         with:
           version: 0.17.1
 
-      - name: Install sokol + SDL2 system libs (Linux)
+      - name: Install SDL2 system libs (Linux)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y \
-            libasound2-dev libgl1-mesa-dev libx11-dev libxi-dev libxcursor-dev \
-            libsdl2-dev libsdl2-mixer-dev
+          sudo apt-get install -y libsdl2-dev libsdl2-mixer-dev
 
       - name: Install SDL2 system libs (macOS)
         if: runner.os == 'macOS'
@@ -105,20 +103,11 @@ jobs:
           test ! -e "$d/home"
           test ! -e "$d/.labelle"
 
-      # LAST on purpose, not skipped: the bundled sokol backend pins
-      # labelle-toolkit/sokol-zig 2114f00, whose build.zig does not configure
-      # on Zig 0.17 (`LazyPath.getPath` is gone). sokol-zig's Zig 0.17 port is
-      # unmerged and labelle-sokol has no Zig 0.17 release, so this step FAILS
-      # until they land and the pin moves. It runs after every other step so
-      # the rest of the job still reports.
-      - name: sokol backend unit tests + audio.zig compile-check
-        run: cd backends/sokol && zig build test
-
   # Windows gate for the local-slot cache machinery (#688 review).
   #
   # Why a dedicated job rather than `windows-latest` in the matrix above:
-  # that job installs SDL2/sokol system libs, builds the sokol + raylib +
-  # bgfx backends and the zig-ecs adapter, and verifies the binary through
+  # that job installs SDL2 system libs, builds the zig-ecs adapter and
+  # the debug plugin, and verifies the binary through
   # a POSIX `./zig-out/bin/...` path. None of that ports to a Windows
   # runner as written, so widening the matrix would go red for reasons
   # that have nothing to do with the cache.
@@ -161,7 +150,7 @@ jobs:
   #
   # Still NOT covered here (deliberately): the backends. Unlike the
   # `build-and-test` matrix this job does not install SDL2 or build the
-  # sokol/raylib/bgfx backends or the zig-ecs adapter — none of that ports
+  # zig-ecs adapter — none of that ports
   # to a Windows runner as written. This job covers the assembler and its
   # test suite, which is where the portability defects live.
   cache-windows:

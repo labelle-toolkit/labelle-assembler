@@ -13,7 +13,7 @@ const cache = @import("cache.zig");
 const cache_env = @import("cache/env.zig");
 const config = @import("config.zig");
 
-const repo = "git+https://github.com/labelle-toolkit/labelle-sokol";
+const repo = "git+https://github.com/labelle-toolkit/labelle-bgfx";
 
 const Fixture = struct {
     tmp: testing.TmpDir,
@@ -36,8 +36,8 @@ const Fixture = struct {
 
     fn cfg(f: *Fixture) !config.ProjectConfig {
         const a = f.arena_state.allocator();
-        const v = config.ProjectConfig.builtinProvider(.sokol).?.version;
-        const src = try std.fmt.allocPrintSentinel(a, ".{{ .name = \"g\", .backend = .sokol, .backend_package = .{{ .name = \"sokol\", .repo = \"{s}\", .version = \"{s}\" }} }}", .{ repo, v }, 0);
+        const v = config.ProjectConfig.builtinProvider(.bgfx).?.version;
+        const src = try std.fmt.allocPrintSentinel(a, ".{{ .name = \"g\", .backend = .bgfx, .backend_package = .{{ .name = \"bgfx\", .repo = \"{s}\", .version = \"{s}\" }} }}", .{ repo, v }, 0);
         return @import("plugin_params.zig").parseProjectConfig(a, src);
     }
 };
@@ -58,7 +58,7 @@ test "describe (real probe): a git+https backend repo is an error on Windows, no
         try testing.expect(!d.supported);
         try testing.expectEqualStrings("UnusableCachePath", d.package_access_error.?);
         try testing.expect(std.mem.indexOf(u8, d.reason.?, "contains ':'") != null);
-        try testing.expect(std.mem.indexOf(u8, d.reason.?, "Spell it 'github.com/labelle-toolkit/labelle-sokol'") != null);
+        try testing.expect(std.mem.indexOf(u8, d.reason.?, "Spell it 'github.com/labelle-toolkit/labelle-bgfx'") != null);
     } else {
         // POSIX names the verbatim path; it is just not installed.
         const p = try backend_registry.resolveBackendPackage(a, c, f.dir);
@@ -70,7 +70,7 @@ test "describe (real probe): a git+https backend repo is an error on Windows, no
 test "isPluginCached (real probe): an unnameable repo errors on Windows instead of panicking (#782)" {
     var f = try Fixture.init();
     defer f.deinit();
-    const plugin: config.PluginDep = .{ .name = "sokol", .repo = repo, .version = "1.0.0" };
+    const plugin: config.PluginDep = .{ .name = "bgfx", .repo = repo, .version = "1.0.0" };
     if (builtin.target.os.tag == .windows) {
         try testing.expectError(error.UnusableCachePath, cache.isPluginCached(testing.allocator, plugin));
     } else {

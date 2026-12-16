@@ -237,8 +237,9 @@ const Scope = enum {
     array_entities,
     /// Any other array — payload/unknown lists. Elements are opaque.
     array_other,
-    /// The document object of a legacy `"root"`-wrapper file. Only
-    /// `sourceUsesKeyFeature` produces it (#805). Its members are opaque
+    /// The document object of a legacy `"root"`-wrapper file. Both
+    /// `sourceUsesKeyFeature` (#805) and `collectComponentRefs` (#877)
+    /// produce it. Its members are opaque
     /// except `children`/`entities`, which the engine still reads as
     /// entity lists. Mirrors `pass2.Scope.file_container`.
     file_container,
@@ -256,7 +257,11 @@ fn childScope(parent: ?Scope, pending_key: ?[]const u8) Scope {
                 if (std.mem.eql(u8, k, "components") or std.mem.eql(u8, k, "overrides")) {
                     break :blk .component_map;
                 }
-                if (std.mem.eql(u8, k, "root")) break :blk .entity;
+                // No `"root"` case: the engine applies `rootObject` to the
+                // document object only, so a nested entity's `root` field
+                // is opaque payload (labelle-assembler#864). Both walkers
+                // route the real wrapper by byte offset
+                // (`pack_refs_common.rootWrapperValueOpen`) instead.
                 // A flat `@` target's value is a component map
                 // (labelle-engine#801).
                 if (isTargetKey(k)) break :blk .component_map;
@@ -344,6 +349,10 @@ pub fn collectComponentRefs(arena: std.mem.Allocator, src: []const u8) ![]CompRe
     defer scope_stack.deinit(arena);
 
     var pending_key: ?[]const u8 = null;
+    // The legacy root wrapper's entity value, located by the engine's
+    // first-match probe (#864). Only this one `{` walks as an entity on
+    // the strength of a `"root"` key.
+    const root_open = pack_refs_common.rootWrapperValueOpen(src);
 
     const topScope = struct {
         fn f(stack: []const Scope) ?Scope {
@@ -366,7 +375,19 @@ pub fn collectComponentRefs(arena: std.mem.Allocator, src: []const u8) ![]CompRe
             continue;
         }
         if (c == '{') {
-            try scope_stack.append(arena, childScope(topScope(scope_stack.items), pending_key));
+            const scope: Scope = blk: {
+                if (root_open) |ro| {
+                    // THE root binding (first match); a later duplicate
+                    // `"root"` falls through to `.payload` below.
+                    if (i == ro) break :blk .entity;
+                    // The document object of a wrapped file: keys beside
+                    // the wrapper are dead data, not component refs
+                    // (#877, mirrors `sourceUsesKeyFeature` / #805).
+                    if (scope_stack.items.len == 0) break :blk .file_container;
+                }
+                break :blk childScope(topScope(scope_stack.items), pending_key);
+            };
+            try scope_stack.append(arena, scope);
             pending_key = null;
             i += 1;
             continue;
@@ -903,4 +924,60 @@ test "collectComponentRefs: flat @ target contents are refs (labelle-engine#801)
     const refs = try collectComponentRefs(arena, src);
     try std.testing.expectEqual(@as(usize, 1), refs.len);
     try std.testing.expectEqualStrings("Worker", refs[0].name);
+}
+
+test "collectComponentRefs: only the document's root wrapper walks as an entity (#864)" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    // The legacy wrapper's entity is still found…
+    const wrapped = try collectComponentRefs(arena,
+        \\{ "name": "x", "root": { "Worker": {}, "children": [ { "Seat": {} } ] } }
+    );
+    try std.testing.expectEqual(@as(usize, 2), wrapped.len);
+    try std.testing.expectEqualStrings("Worker", wrapped[0].name);
+    try std.testing.expectEqualStrings("Seat", wrapped[1].name);
+
+    // …but a `root` field on a nested entity is payload.
+    const nested = try collectComponentRefs(arena,
+        \\{ "children": [ { "root": { "Worker": {} } } ] }
+    );
+    try std.testing.expectEqual(@as(usize, 0), nested.len);
+
+    // A duplicate later `root` is dead data (first match wins).
+    const dup = try collectComponentRefs(arena,
+        \\{ "root": { "Worker": {} }, "root": { "Seat": {} } }
+    );
+    try std.testing.expectEqual(@as(usize, 1), dup.len);
+    try std.testing.expectEqualStrings("Worker", dup[0].name);
+}
+
+test "collectComponentRefs: keys beside the root wrapper are dead data (#877)" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    // A PascalCase sibling of the wrapper is not a ref…
+    const sibling = try collectComponentRefs(arena,
+        \\{ "root": { "Worker": {} }, "Seat": {} }
+    );
+    try std.testing.expectEqual(@as(usize, 1), sibling.len);
+    try std.testing.expectEqualStrings("Worker", sibling[0].name);
+
+    // …nor a sibling before it, or a sibling `components` map.
+    const before = try collectComponentRefs(arena,
+        \\{ "Seat": {}, "components": { "Desk": {} }, "root": { "Worker": {} } }
+    );
+    try std.testing.expectEqual(@as(usize, 1), before.len);
+    try std.testing.expectEqualStrings("Worker", before[0].name);
+
+    // A top-level `children` list beside the wrapper is still entities,
+    // as in `sourceUsesKeyFeature` (pass2's file_container).
+    const kids = try collectComponentRefs(arena,
+        \\{ "root": { "Worker": {} }, "children": [ { "Seat": {} } ] }
+    );
+    try std.testing.expectEqual(@as(usize, 2), kids.len);
+    try std.testing.expectEqualStrings("Worker", kids[0].name);
+    try std.testing.expectEqualStrings("Seat", kids[1].name);
 }

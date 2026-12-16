@@ -17,7 +17,7 @@ const generate = @import("generator");
 const h = @import("helpers.zig");
 
 const engine_template = h.engine_template;
-const raylib_lifecycle = h.raylib_lifecycle;
+const loop_lifecycle = h.loop_lifecycle;
 const empty_names = h.empty_names;
 const empty_entries = h.empty_entries;
 const empty_scene_manifests = h.empty_scene_manifests;
@@ -365,7 +365,7 @@ pub const SCAN_PACK = struct {
 const cfg_with_pack: generate.ProjectConfig = .{
     .y_axis = .up,
     .name = "test-game",
-    .backend = .raylib,
+    .backend = .bgfx,
     .ecs = .mock,
     .plugins = &.{.{ .name = "citizens", .repo = "@packs/citizens" }},
 };
@@ -383,7 +383,7 @@ fn genWithPack(tmpl: []const u8, cfg: generate.ProjectConfig, pack: generate.Pac
         std.testing.allocator,
         tmpl,
         cfg,
-        raylib_lifecycle,
+        loop_lifecycle,
         empty_entries,
         empty_names, // prefab_names (game root)
         empty_names, // jsonc_scene_names
@@ -531,7 +531,7 @@ pub const PACK_EMISSION = struct {
         const cfg: generate.ProjectConfig = .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = &.{.{ .name = "my-pack", .repo = "@packs/my-pack" }},
         };
@@ -567,8 +567,8 @@ pub const PACK_EMISSION = struct {
         const main_zig = try generate.generateMainZigFromTemplate(
             std.testing.allocator,
             component_tmpl,
-            .{ .y_axis = .up, .name = "test-game", .backend = .raylib, .ecs = .mock },
-            raylib_lifecycle,
+            .{ .y_axis = .up, .name = "test-game", .backend = .bgfx, .ecs = .mock },
+            loop_lifecycle,
             empty_entries,
             empty_names,
             empty_names,
@@ -684,7 +684,7 @@ pub const LIGHT_PACK_BUILDS_END_TO_END = struct {
         const cfg: generate.ProjectConfig = .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .raylib,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = module_plugins, // light pack already filtered out
         };
@@ -711,9 +711,9 @@ pub const LIGHT_PACK_BUILDS_END_TO_END = struct {
         const module_plugins = try generate.declModulePlugins(std.testing.allocator, &declared_plugins, &pack_names);
         defer std.testing.allocator.free(module_plugins);
 
-        const build_zig = try h.genSokolBuildZigV2(std.testing.allocator, .{
+        const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .sokol,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = module_plugins, // light pack already filtered out
         }, .{});
@@ -831,8 +831,8 @@ pub const PACK_SCRIPTS = struct {
         const main_zig = try generate.generateMainZigFromTemplate(
             std.testing.allocator,
             engine_template,
-            .{ .y_axis = .up, .name = "test-game", .backend = .raylib, .ecs = .mock },
-            raylib_lifecycle,
+            .{ .y_axis = .up, .name = "test-game", .backend = .bgfx, .ecs = .mock },
+            loop_lifecycle,
             entries,
             empty_names,
             empty_names,
@@ -879,8 +879,8 @@ pub const PACK_SCRIPTS = struct {
         const main_zig = try generate.generateMainZigFromTemplate(
             std.testing.allocator,
             engine_template,
-            .{ .y_axis = .up, .name = "test-game", .backend = .raylib, .ecs = .mock },
-            raylib_lifecycle,
+            .{ .y_axis = .up, .name = "test-game", .backend = .bgfx, .ecs = .mock },
+            loop_lifecycle,
             entries,
             empty_names,
             empty_names,
@@ -1012,8 +1012,8 @@ pub const PACK_SCRIPTS = struct {
         const main_zig = try generate.generateMainZigFromTemplate(
             std.testing.allocator,
             engine_template,
-            .{ .y_axis = .up, .name = "test-game", .backend = .raylib, .ecs = .mock },
-            raylib_lifecycle,
+            .{ .y_axis = .up, .name = "test-game", .backend = .bgfx, .ecs = .mock },
+            loop_lifecycle,
             entries,
             empty_names,
             empty_names,
@@ -1142,9 +1142,9 @@ pub const PACK_MODULE_BUILD = struct {
     }
 
     test "each pack gets a createModule rooted at its __pack_root.zig, imported by exe AND test_root" {
-        const build_zig = try h.genSokolBuildZigV2(std.testing.allocator, .{
+        const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .sokol,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = &.{.{ .name = "physics", .repo = "github:x/physics" }},
         }, .{ .pack_modules = &pack_modules });
@@ -1161,9 +1161,9 @@ pub const PACK_MODULE_BUILD = struct {
     }
 
     test "the pack module's import table is the wall: engine/core/plugins in, game + sibling packs OUT" {
-        const build_zig = try h.genSokolBuildZigV2(std.testing.allocator, .{
+        const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .sokol,
+            .backend = .bgfx,
             .ecs = .mock,
             .plugins = &.{.{ .name = "physics", .repo = "github:x/physics" }},
         }, .{ .pack_modules = &pack_modules });
@@ -1184,9 +1184,9 @@ pub const PACK_MODULE_BUILD = struct {
             .{ .name = "citizens", .prefix = "citizens" },
             .{ .name = "contracts", .prefix = "contracts" },
         };
-        const build_zig = try h.genSokolBuildZigV2(std.testing.allocator, .{
+        const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .sokol,
+            .backend = .bgfx,
             .ecs = .mock,
         }, .{ .pack_modules = &with_contracts });
         defer std.testing.allocator.free(build_zig);
@@ -1201,9 +1201,9 @@ pub const PACK_MODULE_BUILD = struct {
     }
 
     test "no packs → build.zig has zero pack-module wiring (byte-identity invariant)" {
-        const build_zig = try h.genSokolBuildZigV2(std.testing.allocator, .{
+        const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .sokol,
+            .backend = .bgfx,
             .ecs = .mock,
         }, .{});
         defer std.testing.allocator.free(build_zig);
@@ -1238,8 +1238,8 @@ pub const FLOW_HANDLER_ROUTING = struct {
         return generate.generateMainZigFromTemplate(
             std.testing.allocator,
             hooks_tmpl,
-            .{ .y_axis = .up, .name = "test-game", .backend = .raylib, .ecs = .mock },
-            raylib_lifecycle,
+            .{ .y_axis = .up, .name = "test-game", .backend = .bgfx, .ecs = .mock },
+            loop_lifecycle,
             entries,
             empty_names,
             empty_names,
@@ -1358,9 +1358,9 @@ pub const PACK_SURFACE = struct {
             .{ .name = "citizens", .prefix = "citizens" },
             .{ .name = "production", .prefix = "production", .depends_on = &.{"citizens"} },
         };
-        const build_zig = try h.genSokolBuildZigV2(std.testing.allocator, .{
+        const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .sokol,
+            .backend = .bgfx,
             .ecs = .mock,
         }, .{ .pack_modules = &pack_modules });
         defer std.testing.allocator.free(build_zig);

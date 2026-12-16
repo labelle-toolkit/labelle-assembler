@@ -65,7 +65,7 @@ jobs:
         with:
           version: 0.17.1
 
-      - name: Install sokol + SDL2 system libs (Linux)
+      - name: Install GL/X11 + SDL2 system libs (Linux)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
@@ -90,16 +90,14 @@ jobs:
   # zig-ecs + deps_linker pipeline produces a project that actually
   # compiles, not just resolves paths.
   #
-  # The pure-raylib and pure-sokol examples were migrated into their
-  # backend packages (labelle-raylib#7 / labelle-sokol#5), which now
-  # own their own generate+build CI, so the assembler no longer owns
-  # them. The assembler tests its generate→build path against the
-  # backend-AGNOSTIC null backend (the `null` / `plugin-controllers`
-  # steps below) plus the still-in-tree feature smokes.
+  # The pure-raylib examples once moved into labelle-raylib (#7); the raylib
+  # backend has since been removed from labelle (#942). The assembler tests
+  # its generate→build path against the backend-AGNOSTIC null backend (the
+  # `null` / `plugin-controllers` steps below) plus the still-in-tree
+  # feature smokes. The bgfx showcase games are only GENERATED here; the
+  # `bgfx-examples-pinned` job builds them.
   #
-  # Linux only for now — raylib-zig's transitive hexops/xcode-frameworks
-  # dep doesn't fetch cleanly from the macos GitHub runner (see the
-  # slot-allocator gate above for context).
+  # Linux only.
   examples-integration:
     # NAMED for what it actually resolves (#732 half 2). This lane clones
     # labelle-core / labelle-engine / labelle-gfx / labelle-null at `main` as
@@ -194,18 +192,11 @@ jobs:
           || git clone --depth 1 --branch main \
             https://github.com/labelle-toolkit/labelle-engine.git labelle-engine-727
 
-      # Sibling checkout for the scripting-smoke example: its explicit
-      # `backend_package` pins `local:../../../labelle-null` so the generated
-      # main carries the `script_contract.bind` touchpoint from labelle-null's
-      # `templates/headless.txt` (labelle-engine#749 / #739) — the registry-
-      # resolved null release predates it. Branch fallback, same pattern as
-      # core/engine above: try the touchpoint branch first, fall back to main
-      # once it merges/is deleted.
-      - name: Checkout labelle-null (scripting-touchpoint branch first)
+      # Sibling labelle-null checkout at `main` (the lane's integration
+      # signal — see the job comment above).
+      - name: Checkout labelle-null
         run: |
-          git clone --depth 1 --branch feat/scripting-touchpoint \
-            https://github.com/labelle-toolkit/labelle-null.git labelle-null \
-          || git clone --depth 1 --branch main \
+          git clone --depth 1 --branch main \
             https://github.com/labelle-toolkit/labelle-null.git labelle-null
 
       - uses: actions/checkout@v4
@@ -248,14 +239,14 @@ jobs:
         with:
           version: 0.17.1
 
-      - name: Install raylib + sokol system libs
+      # SDL2 for the gamepad-sim harness below (it links the system SDL2).
+      # Nothing else in this lane builds a windowed backend: every example
+      # built here runs on the headless null backend, and the bgfx showcase
+      # games are generate-only (built in `bgfx-examples-pinned`).
+      - name: Install SDL2 system libs (gamepad-sim harness)
         run: |
           sudo apt-get update
-          sudo apt-get install -y \
-            libgl1-mesa-dev libx11-dev libxcursor-dev libxrandr-dev \
-            libxinerama-dev libxi-dev libxext-dev libxfixes-dev \
-            libwayland-dev libxkbcommon-dev libasound2-dev \
-            libsdl2-dev
+          sudo apt-get install -y libsdl2-dev
 
       - name: Build labelle-assembler
         run: cd labelle-assembler && zig build
@@ -357,9 +348,8 @@ jobs:
       # (backends/sdl_gamepad/sim — see its README). Attaches an
       # in-process SDL2 virtual gamecontroller, drives every button and
       # axis, and asserts the toolkit Source reports each one back with
-      # the correct canonical mapping. The gamepad example (now in
-      # labelle-raylib) only proves the source COMPILES; this proves
-      # connect detection,
+      # the correct canonical mapping. A build only proves the source
+      # COMPILES; this proves connect detection,
       # button routing, axis scaling/sign, and the synthesized
       # analog-trigger button actually behave — headless, no window, no
       # input devices on the runner needed.
@@ -376,7 +366,7 @@ jobs:
       # canonical lines. Catches "headless main compiles but doesn't
       # behave" regressions that the codegen-snapshot tests in tests.zig
       # can't surface — e.g. a future refactor accidentally routing null
-      # through the sokol-callback branch, or the frame counter going
+      # through a callback branch, or the frame counter going
       # unbounded.
       # THE #727 INTEGRATION PROOF. The unit tests show the assembler emits
       # an index-aligned `hook_receiver_ids` table, and the engine harnesses
@@ -506,124 +496,6 @@ jobs:
           fi
           echo "PASS: null headless example ran 5 frames and exited cleanly"
 
-      # Lua scripting end-to-end smoke (labelle-assembler#593 splice;
-      # Phase-1 proof for labelle-engine#739, epic labelle-engine#237).
-      # The REAL consumer chain, nothing mocked:
-      #
-      #   project.labelle `.params.language = "lua"` on the labelle-scripting
-      #   plugin (fetched from GitHub at v0.2.1) → splice embeds
-      #   scripts/behavior.lua (the scripts/ convention — labelle-engine#237)
-      #   + registers it pre-VM-boot → labelle-null's
-      #   headless template binds `engine.script_contract` → per-frame
-      #   `scripting.Controller.tick` runs the VM → `drainEvents` taps the
-      #   engine event bus → the behavior creates an entity, moves its
-      #   Position, emits a custom `lua_ping` event AND receives it back,
-      #   plus the engine's own `engine__tick`.
-      #
-      # v0.2.1 also ships the declare tool, so this run exercises DECLARE
-      # MODE (#585/#598) end-to-end against the real thing: generate builds
-      # `labelle-declare` from the resolved dep (`zig build labelle-declare`),
-      # runs it over the collected scripts/ sources, and codegens the behavior's chunk-scope
-      # `labelle.component("Hunger", ...)` into `scripting_components.zig` +
-      # the registry — and the running game then writes/reads the declared
-      # component through the contract (the LUA_DECLARED_LEVEL_0.875 token,
-      # derived from the read-back value, pins the round-trip).
-      #
-      # Runs bounded (LABELLE_NULL_FRAMES=5) and pins the exact ordered
-      # LUA_* milestone sequence — this run doubles as the Script Runtime
-      # Contract's end-to-end integration test (labelle-engine#749).
-      - name: Generate + build + run the scripting-smoke example (Lua end-to-end)
-        run: |
-          cd labelle-assembler/examples/scripting-smoke
-          ASM=$GITHUB_WORKSPACE/labelle-assembler/zig-out/bin/labelle-assembler
-
-          # Fetch the scripting plugin (GitHub, v0.2.1) into the package
-          # cache. The backend needs no fetch — `backend_package` pins the
-          # sibling labelle-null checkout (see the clone step above).
-          # generate then ALSO builds + runs the dep's real declare tool
-          # (fetching its Lua dep -- the GitHub-hosted mirror since v0.2.1 -- on first build) — see the step
-          # comment above.
-          $ASM install --project-root .
-          $ASM generate --project-root .
-
-          # Codegen assertions — each is one link of the chain; fail loudly
-          # if a regression drops it.
-          M=.labelle/null_desktop/main.zig
-          # Splice: embedded script registered before the VM boots.
-          grep -qF 'scripting.registerScript("behavior", @embedFile("scripts/behavior.lua"));' $M
-          # Splice: the generated flag half of the templates' double-gate.
-          grep -qF 'const scripting_enabled = true;' $M
-          # labelle-null template: the bind touchpoint (proves the sibling
-          # checkout — not a stale registry release — was staged).
-          grep -qF 'engine.script_contract.bind(&g);' $M
-          # Splice: the VM tick that actually advances the scripts.
-          grep -qF 'scripting.Controller.tick(&g, scaled_dt);' $M
-          # Splice: the event tap between plugin ticks and dispatchEvents.
-          grep -qF 'engine.script_contract.drainEvents(&g);' $M
-          # Build wiring: the plugin's -Dlanguage option.
-          grep -qF '.language = .lua' .labelle/null_desktop/build.zig
-          # Declare mode (#585/#598): the REAL labelle-declare tool ran from
-          # the resolved v0.2.1 dep and codegened the script-declared
-          # component into the target...
-          C=.labelle/null_desktop/scripting_components.zig
-          grep -qF 'pub const Hunger = struct' $C
-          # ...with the declared f32 default intact (0.875 = 7/8, exact)...
-          grep -qF 'level: f32 = 0.875,' $C
-          # ...and the registry wires it under its declared name, so the
-          # contract's by-name dispatch (and scenes, saves, queries) see it
-          # like any components/*.zig file.
-          grep -qF '.Hunger = @import("scripting_components.zig").Hunger,' $M
-
-          cd .labelle/null_desktop
-
-          # labelle-cli-equivalent fixFingerprint dance (see the null step
-          # above) — the assembler emits a placeholder fingerprint.
-          set +e
-          ERR=$(zig build 2>&1)
-          set -e
-          BAD=$(printf '%s\n' "$ERR" | grep -oE 'invalid fingerprint: 0x[0-9a-f]+' | head -1 | awk '{print $3}')
-          GOOD=$(printf '%s\n' "$ERR" | grep -oE 'use this value: 0x[0-9a-f]+' | head -1 | awk '{print $4}')
-          if [ -n "$BAD" ] && [ -n "$GOOD" ]; then
-            echo "labelle-cli-equivalent fixFingerprint: ${BAD} -> ${GOOD}"
-            sed -i "s/${BAD}/${GOOD}/" build.zig.zon
-          fi
-          zig build
-
-          # Headless bounded run: no window, no GL — the binary runs to
-          # completion (rc=0) or crashes.
-          LABELLE_NULL_FRAMES=5 ./zig-out/bin/scripting_smoke > run.log 2>&1
-
-          # Pin the exact ordered milestone sequence. Payload facts are
-          # encoded IN the tokens (LUA_EVENT_SEEN_N_2 = the emitted payload
-          # round-tripped bit-exact; LUA_MOVED_X_30 = Position reached x=30
-          # on tick 3; LUA_DECLARED_LEVEL_0.875 = the DECLARED default of
-          # the script-declared Hunger component read back through the real
-          # ECS — the char class includes '.' for exactly that token), so
-          # token extraction pins behavior, not just liveness. See
-          # scripts/behavior.lua for the frame-by-frame timeline.
-          grep -oE 'LUA_[A-Z0-9_.]+' run.log > actual.txt || true
-          cat > expected.txt <<'END'
-          LUA_INIT
-          LUA_DECLARED_LEVEL_0.875
-          LUA_TICK_1
-          LUA_TICK_2
-          LUA_EMIT_OK
-          LUA_ENGINE_TICK_SEEN
-          LUA_EVENT_SEEN_N_2
-          LUA_TICK_3
-          LUA_MOVED_X_30
-          LUA_TICK_4
-          LUA_TICK_5
-          END
-          sed -i 's/^          //' expected.txt
-          if ! diff -u expected.txt actual.txt; then
-            echo "E: scripting-smoke LUA milestone sequence mismatch"
-            echo "--- full captured output ---"
-            cat run.log
-            exit 1
-          fi
-          echo "PASS: Lua behavior drove the real engine — entity + Position + emit/subscribe + declared-component (declare-mode) round-trips over 5 headless frames"
-
       # Smoke test for the Flows end-to-end compile loop
       # (labelle-gui#96). Exercises the full pipeline shipped by
       # labelle-gui#94/#101/#102 + labelle-engine#541 + labelle-assembler
@@ -714,7 +586,7 @@ jobs:
       # Backend: `.null` (see project.labelle). The null backend has no
       # graphics context, no window, no input — runs the engine's tick
       # loop for `LABELLE_NULL_FRAMES` (default 5) frames and exits.
-      # That removes the xvfb-on-Linux dance the raylib backend
+      # That removes the xvfb-on-Linux dance the old raylib backend
       # required and lets the loop exit cleanly so `defer
       # PluginControllers.deinit(&g)` actually runs (which is the whole
       # point of asserting `[demo-plugin] deinit` in the canonical log).
@@ -916,41 +788,24 @@ jobs:
       # gfx 1.28.1 / cli 1.58.0) + released backends, and — like every sibling
       # example — pin the ASSEMBLER at `local:../../` (in-tree source). So this
       # step fetches the published runtime tarballs (`install`) and generates
-      # against them with the in-tree assembler binary, which (a) carries the
-      # #611 sokol backend_gfx core-unify fix that released 0.94.0 lacks, and
-      # (b) provides the bundled `ecs/zig-ecs` adapter a numbered assembler pin
+      # against them with the in-tree assembler binary, which provides the
+      # bundled `ecs/zig-ecs` adapter a numbered assembler pin
       # would instead stage from ~/.labelle/packages/assembler/<ver>/ (only a
       # released `labelle` populates that; this CI does not). On the
-      # fully-released `labelle` path the bgfx/raylib games build on assembler
-      # 0.94.0 and the sokol game needs >= 0.95.0 (post-#611) — see the READMEs.
+      # fully-released `labelle` path the bgfx games take the generic desktop
+      # codegen — see the READMEs.
       #
-      # generate is run for all four (the released-runtime codegen path); zig
-      # build is run for the raylib + sokol games (their system libs are
-      # installed above, and sprite-runner is the regression guard for the #611
-      # sokol-desktop material-seam fix). The two bgfx games (pack-city,
-      # material-demo) stay generate-only IN THIS LANE on purpose: here their
-      # pins are overridden by the sibling `main` checkouts, so a build would
-      # be a moving target. They are BUILT — not just generated — against their
-      # DECLARED pins in the `bgfx examples (PINNED resolution)` job below
-      # (#732). Screenshots are NOT part of CI: each game ships a committed
+      # All four games are bgfx (sprite-runner and tile-explorer moved off
+      # raylib in #942) and stay generate-only IN THIS LANE on purpose: here
+      # their pins are overridden by the sibling `main` checkouts, so a build
+      # would be a moving target. They are BUILT — not just generated —
+      # against their DECLARED pins in the `bgfx examples (PINNED resolution)`
+      # job below (#732). Screenshots are NOT part of CI: each game ships a committed
       # deterministic preview.png and documents manual `--screenshot` capture
       # (windowed backends need a GUI session / xvfb). See each game's README.
-      - name: Generate + build the #611 showcase games (released runtime pins)
+      - name: Generate the #611 showcase games (released runtime pins)
         run: |
           ASM=$GITHUB_WORKSPACE/labelle-assembler/zig-out/bin/labelle-assembler
-
-          fix_and_build () {
-            # labelle-cli-equivalent fixFingerprint dance, then build.
-            set +e
-            ERR=$(zig build 2>&1)
-            set -e
-            BAD=$(printf '%s\n' "$ERR" | grep -oE 'invalid fingerprint: 0x[0-9a-f]+' | head -1 | awk '{print $3}')
-            GOOD=$(printf '%s\n' "$ERR" | grep -oE 'use this value: 0x[0-9a-f]+' | head -1 | awk '{print $4}')
-            if [ -n "$BAD" ] && [ -n "$GOOD" ]; then
-              sed -i "s/${BAD}/${GOOD}/" build.zig.zon
-            fi
-            zig build
-          }
 
           # generate-only for all four (released-pin codegen path).
           for g in tile-explorer sprite-runner pack-city material-demo; do
@@ -960,36 +815,8 @@ jobs:
               $ASM generate --project-root . )
           done
 
-          # Full build for the raylib + sokol games (libs present above).
-          echo "== tile-explorer: zig build (raylib) =="
-          ( cd labelle-assembler/examples/tile-explorer/.labelle/raylib_desktop && fix_and_build )
+          echo "PASS: #611 showcase games — 4 generated on released pins (built in bgfx-examples-pinned)"
 
-          echo "== sprite-runner: zig build (sokol; #611 backend_gfx fix regression guard) =="
-          ( cd labelle-assembler/examples/sprite-runner/.labelle/sokol_desktop && fix_and_build )
-
-          echo "PASS: #611 showcase games — 4 generated on released pins, raylib+sokol built"
-
-  # C# EMBED-path end-to-end (labelle-assembler#617). The csharp
-  # counterpart of the rust/crystal native-language splices: proves THIS
-  # assembler compiles a csharp game's scripts/*.cs into the managed
-  # assembly at generate/build and stages it where hostfxr loads it — with
-  # NO manual dotnet step and NO manual LABELLE_CS_ASSEMBLY_DIR export.
-  #
-  # It drives labelle-scripting's real `examples/csharp-game` (its plugin
-  # pin `local:../..` resolves to the sibling checkout, backend
-  # `local:../../../labelle-null` to the null sibling) through the
-  # assembler binary built from THIS checkout — so the splice, the
-  # `.language_builds` dotnet-publish wiring, the runtime-output InstallDir
-  # staging and the run-step env injection under review are exactly what
-  # runs. Unlike labelle-scripting's own csharp-example job (which pins a
-  # RELEASED assembler and therefore hand-locates the published DLL +
-  # exports the env), this job does NEITHER: the assembly must arrive
-  # beside the installed binary and `zig build run` must point the CoreCLR
-  # host at it on its own. That delta IS the #617 acceptance.
-  #
-  # Linux only (the examples-integration lane's constraint) + setup-dotnet
-  # 7.0.x (the example's net7.0 target — the SDK builds it and provides the
-  # runtime hostfxr loads).
   curated-set:
     name: Curated version set (init -> generate -> build)
     runs-on: ubuntu-latest
@@ -1226,155 +1053,11 @@ jobs:
           zig build
           ls -l zig-out/bin/default-check
 
-  csharp-example:
-    name: C# example (EMBED path) end-to-end
-    runs-on: ubuntu-latest
-    # Cold toolkit fetch + one engine compile + one dotnet publish; 30
-    # bounds a wedged runner far under GitHub's 6h default.
-    timeout-minutes: 15
-
-    steps:
-      - name: Checkout labelle-assembler
-        uses: actions/checkout@v4
-        with:
-          path: labelle-assembler
-
-      - name: Checkout labelle-gui (flow_codegen)
-        uses: actions/checkout@v4
-        with:
-          repository: labelle-toolkit/labelle-gui
-          ref: main
-          path: labelle-gui
-
-      # The scripting plugin under test — its `examples/csharp-game` is the
-      # fixture, its `native-csharp/` crate + `src/csharp/vm.zig` are what
-      # dotnet publishes and hostfxr loads. Track main (the csharp row +
-      # native-csharp crate are unreleased at the assembler floor here).
-      - uses: actions/checkout@v4
-        with:
-          repository: labelle-toolkit/labelle-scripting
-          ref: main
-          path: labelle-scripting
-
-      # The null backend — the example pins it `local:` and needs the
-      # `script_contract.bind` touchpoint that lives on main (unreleased),
-      # same reason the scripting rust/crystal/csharp jobs clone it.
-      - name: Checkout labelle-null (bind touchpoint is unreleased)
-        run: |
-          git clone --depth 1 --branch main \
-            https://github.com/labelle-toolkit/labelle-null.git labelle-null
-
-      - uses: mlugg/setup-zig@v2
-        with:
-          version: 0.17.1
-
-      # The .NET SDK must exist before GENERATE (the declare phase runs
-      # labelle-declare-csharp, a `dotnet build` probe) AND build (the
-      # `.language_builds` `dotnet publish`). >= 7 for the [LibraryImport]
-      # source generator (Glue.cs); it also provides the runtime hostfxr
-      # loads (framework-dependent publish).
-      - name: Setup .NET SDK
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: "7.0.x"
-
-      - name: Install sokol/null system libs
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libgl1-mesa-dev libx11-dev libxcursor-dev libxrandr-dev \
-            libxinerama-dev libxi-dev libxext-dev libxfixes-dev \
-            libwayland-dev libxkbcommon-dev libasound2-dev
-
-      - name: Build labelle-assembler
-        run: cd labelle-assembler && zig build
-
-      - name: Generate + build + run examples/csharp-game (no manual dotnet step)
-        run: |
-          set -o pipefail
-          # Fresh HOME so the assembler's ~/.labelle cache + NuGet caches
-          # never leak the runner's real one.
-          export HOME="$RUNNER_TEMP/labelle-home"
-          mkdir -p "$HOME"
-
-          ASM="$GITHUB_WORKSPACE/labelle-assembler/zig-out/bin/labelle-assembler"
-          cd labelle-scripting/examples/csharp-game
-
-          "$ASM" install --project-root . || true   # engine/core/gfx fetch
-          "$ASM" generate --project-root . 2>&1 | tee generate.log
-          if grep -q 'generate failed' generate.log; then
-            echo "E: generate reported failure"; exit 1
-          fi
-
-          B=.labelle/null_desktop/build.zig
-          # THE #617 wiring: the link-less dotnet-publish step…
-          grep -qF 'b.addSystemCommand(&.{ "dotnet", "publish"' "$B"
-          # …no addObjectFile (a CoreCLR host LOADS the assembly)…
-          if grep -q 'addObjectFile(plugin_scripting_build_artifact' "$B"; then
-            echo "E: a link artifact was wired for a runtime-loaded language"; exit 1
-          fi
-          # …the runtime-output InstallDir staging beside the exe…
-          grep -qF 'const plugin_scripting_runtime_outputs = b.addInstallDirectory(.{' "$B"
-          grep -qF 'b.getInstallStep().dependOn(&plugin_scripting_runtime_outputs.step);' "$B"
-          # …and the run-step env pointing at the publish dir.
-          grep -qF 'run_cmd.setEnvironmentVariable("LABELLE_CS_ASSEMBLY_DIR", plugin_scripting_build_cache);' "$B"
-
-          cd .labelle/null_desktop
-          # labelle-cli-equivalent fixFingerprint dance; `zig build` also
-          # runs the plugin's dotnet-publish step + stages the assembly.
-          set +e
-          ERR=$(zig build 2>&1)
-          set -e
-          BAD=$(printf '%s\n' "$ERR" | grep -oE 'invalid fingerprint: 0x[0-9a-f]+' | head -1 | awk '{print $3}' || true)
-          GOOD=$(printf '%s\n' "$ERR" | grep -oE 'use this value: 0x[0-9a-f]+' | head -1 | awk '{print $4}' || true)
-          if [ -n "$BAD" ] && [ -n "$GOOD" ]; then
-            sed -i "s/${BAD}/${GOOD}/" build.zig.zon
-          fi
-          zig build
-
-          # THE ACCEPTANCE: `zig build` alone put the managed assembly
-          # BESIDE the binary — no manual dotnet, no manual copy.
-          test -f zig-out/bin/labelle_csharp_scripts.dll
-          test -f zig-out/bin/labelle_csharp_scripts.runtimeconfig.json
-          test -f zig-out/bin/labelle_csharp_scripts.deps.json
-
-          # `zig build run` (what `labelle run` invokes) runs the CACHED
-          # binary and auto-sets LABELLE_CS_ASSEMBLY_DIR — hostfxr resolves
-          # the assembly with NO env exported by hand. Pin the exact ordered
-          # transcript (token-for-token the rust/crystal shape).
-          LABELLE_NULL_FRAMES=5 zig build run > run.log 2>&1
-          grep -oE 'CS_[A-Z0-9_.]+' run.log > actual.txt || true
-          cat > expected.txt <<'END'
-          CS_INIT
-          CS_CTRL_READY
-          CS_LEVEL_0.625
-          CS_FEED_SENT
-          CS_LEVEL_0.375
-          CS_ENGINE_TICK_SEEN
-          CS_FED_LEVEL_0.875
-          CS_WATCHER_SAW_0.5
-          CS_LEVEL_0.625
-          CS_LEVEL_0.375
-          CS_LEVEL_0.125
-          CS_STARVING
-          CS_BATCH_OK_3_13.5
-          CS_CTRL_DONE
-          CS_DEINIT
-          END
-          sed -i 's/^          //' expected.txt
-          if ! diff -u expected.txt actual.txt; then
-            echo "E: csharp-example milestone sequence mismatch"
-            echo "--- full captured output ---"; cat run.log
-            exit 1
-          fi
-          echo "PASS: C# scripts compiled by zig build (dotnet publish), staged beside the binary + loaded through hostfxr with NO manual dotnet step or env export — 15 ordered milestones over 5 headless frames"
-
   # Windows gate for the local-slot cache machinery (#688 review).
   #
   # Why a dedicated job rather than `windows-latest` in the matrix above:
-  # that job installs SDL2/sokol system libs, builds the sokol + raylib +
-  # bgfx backends and the zig-ecs adapter, and verifies the binary through
-  # a POSIX `./zig-out/bin/...` path. None of that ports to a Windows
+  # that job installs SDL2 system libs, builds the zig-ecs adapter, and
+  # verifies the binary through a POSIX `./zig-out/bin/...` path. None of that ports to a Windows
   # runner as written, so widening the matrix would go red for reasons
   # that have nothing to do with the cache.
   #
@@ -1416,7 +1099,7 @@ jobs:
   #
   # Still NOT covered here (deliberately): the backends. Unlike the
   # `build-and-test` matrix this job does not install SDL2 or build the
-  # sokol/raylib/bgfx backends or the zig-ecs adapter — none of that ports
+  # zig-ecs adapter — none of that ports
   # to a Windows runner as written. This job covers the assembler and its
   # test suite, which is where the portability defects live.
 
@@ -1431,7 +1114,7 @@ jobs:
   #    pinned a bgfx whose exhaustive switches had no arm for it. Both were
   #    broken and CI said nothing, because `generate` succeeds — the error is
   #    in backend source that only a real build compiles. The signal read as
-  #    "one backend (sokol) is broken" rather than "three examples are broken,
+  #    "one backend is broken" rather than "three examples are broken,
   #    two of them untested" (#731).
   #
   # 2. The examples lane clones core/engine/gfx/null at `main` as SIBLINGS,
@@ -1443,8 +1126,8 @@ jobs:
   #
   # This job fixes both: it checks out NOTHING but the assembler (+ the
   # labelle-gui path-dep that `build.zig.zon` needs), points LABELLE_HOME at a
-  # scratch dir so nothing is inherited from a warm cache, and BUILDS both
-  # bgfx examples against the exact `project.labelle` pins. It then ASSERTS the
+  # scratch dir so nothing is inherited from a warm cache, and BUILDS every
+  # bgfx example against the exact `project.labelle` pins. It then ASSERTS the
   # pins are what got used, rather than trusting a green build: the assembler
   # warns `is built from LOCAL sources, not the pinned <v>` whenever
   # auto-discovery wins, and this job fails on that string.
@@ -1460,12 +1143,13 @@ jobs:
   #     would have skipped the job on every PR while main stayed broken. A
   #     check that skips exactly when the break lands is the same class of
   #     defect as the one being fixed here.
-  #   * Cost is bounded by sharing one zig cache between the two examples —
-  #     the bgfx C++ objects compile once and pack-city links against them.
+  #   * Cost is bounded by sharing one zig cache between the examples — the
+  #     bgfx C++ objects compile once and the later examples link against
+  #     them.
   bgfx-examples-pinned:
     name: bgfx examples (PINNED resolution)
     runs-on: ubuntu-latest
-    # The first example pays a cold bgfx C++ compile; the second reuses it.
+    # The first example pays a cold bgfx C++ compile; the rest reuse it.
     # 45 bounds a wedged runner far under GitHub's 6h default while leaving
     # room for a cold package fetch on top.
     timeout-minutes: 15
@@ -1531,7 +1215,7 @@ jobs:
           ASM="$GITHUB_WORKSPACE/labelle-assembler/zig-out/bin/labelle-assembler"
           mkdir -p "$LABELLE_HOME"
 
-          for g in material-demo pack-city; do
+          for g in material-demo pack-city sprite-runner tile-explorer; do
             echo "::group::$g — declared pins"
             grep -E '_version|backend_package' \
               "$GITHUB_WORKSPACE/labelle-assembler/examples/$g/project.labelle" \
@@ -1594,7 +1278,7 @@ jobs:
             echo "PASS: $g BUILT against its declared pins"
           done
 
-          echo "PASS: both bgfx examples built from the registry-resolved pins"
+          echo "PASS: all four bgfx examples built from the registry-resolved pins"
 
   # ── The shader BUILD pipeline, end to end, with a real shaderc (#735) ─
   #
@@ -1609,12 +1293,13 @@ jobs:
   # never ran anywhere. This job provisions one and un-gates it. Nobody passes
   # a flag by hand: the job DERIVES all three from the repo's own pins.
   #
-  # The toolchain is REUSED, not duplicated: labelle-bgfx already builds
-  # shaderc from its pinned `zbgfx` for the golden harnesses, so this job reads
-  # the builtin bgfx provider version out of `src/config.zig`, reads that
-  # release's `zbgfx` archive URL out of its `build.zig.zon`, and builds
-  # `shaderc` from exactly that source. No second toolchain, and no separate
-  # pin to drift.
+  # The toolchain is the one the assembler itself compiles materials with:
+  # `src/material_schema.zig`'s `toolchain_api161.url` (zbgfx v0.13.0, bgfx
+  # API 161, GLSL 330). This job reads that URL and builds `shaderc` from
+  # exactly that source, so the compiler under test is the production one and
+  # there is no separate pin to drift. It used to follow the builtin bgfx
+  # provider's zbgfx pin instead, but labelle-bgfx >= 0.46.0 pins a zbgfx at
+  # bgfx API 175 while the assembler (and the fixture) stay on API 161 (#938).
   #
   # Independent of `examples/condenser` by construction — the python driver
   # synthesizes its own three-material fixture (shared includes, an escaping
@@ -1662,27 +1347,21 @@ jobs:
             libxinerama-dev libxcursor-dev libxi-dev \
             libwayland-dev libxkbcommon-dev libvulkan-dev
 
-      # Resolve the shaderc SOURCE from this repo's own pins, so the compiler
-      # under test is the one the builtin bgfx provider actually ships with.
-      # Chain: src/config.zig builtinProvider(.bgfx).version
-      #     -> labelle-bgfx@v<that>/build.zig.zon .zbgfx.url
+      # Resolve the shaderc SOURCE from the assembler's own material
+      # toolchain, so the compiler under test is the one `generate` uses.
+      # Chain: src/material_schema.zig toolchain_api161.url
       #     -> that archive, built with -Dwith_shaderc=true.
-      - name: Resolve the pinned zbgfx (shaderc source)
+      # (Not the builtin bgfx provider's zbgfx pin: from labelle-bgfx 0.46.0
+      # that is bgfx API 175, and the fixture compiles for API 161; #938.)
+      - name: Resolve the material toolchain zbgfx (shaderc source)
         id: zbgfx
         run: |
           set -euo pipefail
           cd "$GITHUB_WORKSPACE"
-          BGFX_VER=$(sed -n 's/.*\.bgfx => .*\.repo = "github\.com\/labelle-toolkit\/labelle-bgfx".*\.version = "\([^"]*\)".*/\1/p' \
-            labelle-assembler/src/config.zig | head -1)
-          test -n "$BGFX_VER" || { echo "::error::could not read the builtin bgfx provider version from src/config.zig"; exit 1; }
-          echo "builtin bgfx provider: $BGFX_VER"
-
-          git clone --quiet --depth 1 --branch "v$BGFX_VER" \
-            https://github.com/labelle-toolkit/labelle-bgfx.git labelle-bgfx
-          ZBGFX_URL=$(sed -n 's#.*\.url = "\(https://[^"]*zbgfx/archive/[^"]*\)".*#\1#p' \
-            labelle-bgfx/build.zig.zon | head -1)
-          test -n "$ZBGFX_URL" || { echo "::error::labelle-bgfx v$BGFX_VER declares no zbgfx archive url"; exit 1; }
-          echo "pinned zbgfx: $ZBGFX_URL"
+          ZBGFX_URL=$(awk '/pub const toolchain_api161/{f=1} f && /\.url = /{print; exit}' \
+            labelle-assembler/src/material_schema.zig | sed -n 's#.*\.url = "\(https://[^"]*zbgfx/archive/[^"]*\)".*#\1#p')
+          test -n "$ZBGFX_URL" || { echo "::error::could not read toolchain_api161.url from src/material_schema.zig"; exit 1; }
+          echo "material toolchain zbgfx: $ZBGFX_URL"
 
           mkdir -p zbgfx
           curl -sSfL "$ZBGFX_URL" -o zbgfx.tar.gz
@@ -1702,7 +1381,7 @@ jobs:
             zbgfx/.zig-cache
           key: shaderc-${{ runner.os }}-zig0.17.1-${{ steps.zbgfx.outputs.key }}
 
-      - name: Build shaderc from the pinned zbgfx
+      - name: Build shaderc from the material toolchain zbgfx
         run: |
           set -euo pipefail
           cd "$GITHUB_WORKSPACE/zbgfx"

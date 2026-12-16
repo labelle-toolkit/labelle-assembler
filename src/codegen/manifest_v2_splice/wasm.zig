@@ -1,5 +1,5 @@
 //! WASM manifest-v2 codegen (behavior-preserving split of `manifest_v2_splice.zig`,
-//! PR 7, golden cell). wasm is the emcc residual (design §2 (c)). Unlike ios/android
+//! PR 7, golden cell). wasm is the emcc residual (design §2 (c)). Unlike android
 //! it has NO `resolve_target`: its target is the STATIC `.triple`
 //! "wasm32-emscripten" (design §3), resolved directly in the generated build.zig.
 //! Its `post_wire` supplies residual (c) — the emcc `emLinkStep`, reconstructed
@@ -8,11 +8,10 @@
 //! route packaging through `renderPackageV2(.web)`; post_wire owns it. The manifest
 //! declares `.root_build_deps = emsdk`, which the assembler emits into the generated
 //! build.zig.zon so the hook's `b.dependency("emsdk", .{})` resolves (design §3
-//! `RootBuildDep`, review #459 finding 2). Like android/ios this is a GOLDEN cell
+//! `RootBuildDep`, review #459 finding 2). Like android this is a GOLDEN cell
 //! (§7): the residual moved into the imported hook and the unrolled core-diamond
 //! overrides became the generic `unifyCoreDiamond` loop, so the text legitimately
-//! DIFFERS from the enum
-//! `header_wasm`/`backend_sokol_wasm`/`link_sokol_wasm`/`wasm_footer` path.
+//! DIFFERS from the deleted enum wasm path.
 
 const std = @import("std");
 const manifest_v2 = @import("../manifest_v2.zig");
@@ -177,7 +176,8 @@ pub fn renderWasmLinkV2(m: BackendManifestV2, cfg: ProjectConfig, w: anytype) !v
 
     // GENERATED (H-post): the emcc residual (design §2 (c)) — delegated to the
     // backend hook's `post_wire`. wasm carries no SDK context (`ios_sdk_path` /
-    // `android_target_sdk` are null); the hook resolves emsdk via
+    // `android_target_sdk` are null; `ios_sdk_path` is reserved in the hook
+    // ABI, no backend implements ios); the hook resolves emsdk via
     // `b.dependency("emsdk", .{})`, declared by the manifest's `.root_build_deps`.
     try w.print(
         \\
@@ -194,31 +194,16 @@ pub fn renderWasmLinkV2(m: BackendManifestV2, cfg: ProjectConfig, w: anytype) !v
         \\        .android_target_sdk = null,
         \\
     , .{manifest_v2.HOOK_ABI_VERSION});
-    // Editor preview (labelle-studio Play mode): tell the hook's emcc arm to
-    // keep the `editor_*` exports alive (-sEXPORTED_FUNCTIONS / _RUNTIME_
-    // METHODS). Emitted ONLY on an editor-preview generation so a normal
-    // build's post_wire call stays byte-identical AND keeps compiling against
-    // older hooks whose HookContext predates the field (the field defaults to
-    // false in the hook). A preview build against a too-old hook fails with a
-    // "no field named 'editor_preview'" error naming this line — the intended
-    // upgrade signal (labelle-bgfx >= 0.6.1).
-    // Threaded web build: tell the hook's emcc arm to link pthreads. Same
-    // emit-only-when-set rule as editor_preview (needs a hook whose
-    // HookContext declares `wasm_threads`: labelle-bgfx#199).
+    // Threaded web build: tell the hook's emcc arm to link pthreads.
+    // Emitted ONLY on a threaded generation so a normal build's post_wire
+    // call stays byte-identical AND keeps compiling against older hooks
+    // whose HookContext predates the field (it needs a hook that declares
+    // `wasm_threads`: labelle-bgfx#199).
     if (cfg.wasm_threads) {
         try w.writeAll(
             \\        // Threaded web build (labelle-web#24): emcc links pthreads
             \\        // unless built with -Dwasm_threads=false (the fallback).
             \\        .wasm_threads = wasm_threads,
-            \\
-        );
-    }
-    if (cfg.editor_preview) {
-        try w.writeAll(
-            \\        // Editor preview (labelle-studio Play mode): keep the `_editor_*`
-            \\        // exports alive in the emcc link. Requires a backend hook whose
-            \\        // HookContext declares `editor_preview` (labelle-bgfx >= 0.6.1).
-            \\        .editor_preview = true,
             \\
         );
     }
@@ -253,23 +238,23 @@ pub const wasm_threads_walk =
     \\
 ;
 
-/// v2 wasm FOOTER — the build-fn close + the `overrideImport`/`unifyGfxSubpackageCore`
-/// helper defs (byte-identical to the enum `wasm_footer`/`android_footer` tails),
+/// v2 wasm FOOTER — the build-fn close + the `overrideImport` helper def
+/// (byte-identical to the enum `wasm_footer`/`android_footer` tails),
 /// WITHOUT the enum `wasm_footer`'s install/run block (post_wire owns install/run
 /// on the wasm v2 path). The generic `unifyCoreDiamond` def is appended after this
-/// by `emitCoreDiamondWalk`, exactly as on the android/ios paths.
+/// by `emitCoreDiamondWalk`, exactly as on the android path.
 pub fn renderWasmFooterV2(w: anytype) !void {
     try w.writeAll(wasm_footer_helpers);
 }
 
 // ──────────────────────────────────────────────────────────────────────────
-// wasm v2 footer helpers (PR 7). The build-fn close + the `overrideImport` /
-// `unifyGfxSubpackageCore` helper defs — byte-identical to the enum
+// wasm v2 footer helpers (PR 7). The build-fn close + the `overrideImport`
+// helper def — byte-identical to the enum
 // `wasm_footer`/`android_footer` tails, but WITHOUT the install/run block (the
 // wasm v2 path's `post_wire` owns install/run; the enum `wasm_footer`'s
 // `emcc_step` local cannot escape a void hook). Ends with a trailing blank line
 // so the appended `emitCoreDiamondWalk` sits two blank lines below, matching the
-// android/ios footer→walk spacing. The drift-guard test below locks this to the
+// android footer→walk spacing. The drift-guard test below locks this to the
 // live `android_footer` section (its tail) so an edit to one representation but
 // not the other fails loudly. Deleted with the enum sections in PR 12.
 // ──────────────────────────────────────────────────────────────────────────
@@ -285,22 +270,6 @@ const wasm_footer_helpers =
     \\        gop.key_ptr.* = name;
     \\    }
     \\    gop.value_ptr.* = module;
-    \\}
-    \\
-    \\/// Unify `labelle-core` onto gfx's sub-packages (`camera`, `spatial_grid`,
-    \\/// `tilemap`) so a `core.YAxis` (and any other core type) produced inside the
-    \\/// `labelle-gfx` module unifies with the type the sub-package expects. gfx#276
-    \\/// crosses this boundary by passing the project `y_axis` into
-    \\/// `camera.CameraWith(...)`. Only override sub-packages that actually import
-    \\/// core (a no-op otherwise — keeps this resilient if gfx restructures).
-    \\fn unifyGfxSubpackageCore(gfx_mod: *std.Build.Module, core_mod: *std.Build.Module) void {
-    \\    const sub_names = [_][]const u8{ "camera", "spatial_grid", "tilemap" };
-    \\    for (sub_names) |sub_name| {
-    \\        const sub = gfx_mod.import_table.get(sub_name) orelse continue;
-    \\        if (sub.import_table.get("labelle-core") != null) {
-    \\            overrideImport(sub, "labelle-core", core_mod);
-    \\        }
-    \\    }
     \\}
     \\
     \\

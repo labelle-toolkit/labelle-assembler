@@ -43,31 +43,24 @@ pub fn globalEnviron() std.process.Environ {
     return _global_environ;
 }
 
-/// Interpret the `LABELLE_EDITOR_PREVIEW` env-var value (labelle-studio Play
-/// mode). Documented spelling is `LABELLE_EDITOR_PREVIEW=1`; `true` is
-/// accepted as a courtesy alias. Anything else — including `0`, `false`, and
-/// the empty string — is OFF, so `LABELLE_EDITOR_PREVIEW=0` explicitly
-/// disables preview even when a wrapper exported the var. Pure so the parsing
-/// rule is unit-testable without touching the process environment.
-/// Interpret the `LABELLE_WASM_THREADS` env-var value (labelle-web#24): the
-/// same spelling rules as `LABELLE_EDITOR_PREVIEW` (`1`/`true` on, anything
-/// else off).
+/// Interpret the `LABELLE_WASM_THREADS` env-var value (labelle-web#24).
+/// Documented spelling is `LABELLE_WASM_THREADS=1`; `true` is accepted as a
+/// courtesy alias. Anything else, including `0`, `false` and the empty
+/// string, is OFF, so `LABELLE_WASM_THREADS=0` explicitly disables it even
+/// when a wrapper exported the var. Pure so the parsing rule is unit-testable
+/// without touching the process environment.
 pub fn wasmThreadsEnvEnabled(value: []const u8) bool {
-    return editorPreviewEnvEnabled(value);
-}
-
-pub fn editorPreviewEnvEnabled(value: []const u8) bool {
     return std.mem.eql(u8, value, "1") or std.mem.eql(u8, value, "true");
 }
 
-test "editorPreviewEnvEnabled: '1'/'true' enable; '0'/'false'/empty/garbage don't" {
-    try std.testing.expect(editorPreviewEnvEnabled("1"));
-    try std.testing.expect(editorPreviewEnvEnabled("true"));
-    try std.testing.expect(!editorPreviewEnvEnabled("0"));
-    try std.testing.expect(!editorPreviewEnvEnabled("false"));
-    try std.testing.expect(!editorPreviewEnvEnabled(""));
-    try std.testing.expect(!editorPreviewEnvEnabled("yes"));
-    try std.testing.expect(!editorPreviewEnvEnabled("TRUE"));
+test "wasmThreadsEnvEnabled: '1'/'true' enable; '0'/'false'/empty/garbage don't" {
+    try std.testing.expect(wasmThreadsEnvEnabled("1"));
+    try std.testing.expect(wasmThreadsEnvEnabled("true"));
+    try std.testing.expect(!wasmThreadsEnvEnabled("0"));
+    try std.testing.expect(!wasmThreadsEnvEnabled("false"));
+    try std.testing.expect(!wasmThreadsEnvEnabled(""));
+    try std.testing.expect(!wasmThreadsEnvEnabled("yes"));
+    try std.testing.expect(!wasmThreadsEnvEnabled("TRUE"));
 }
 
 /// Graphics / windowing backend selection. `null` is a headless backend
@@ -76,8 +69,15 @@ test "editorPreviewEnvEnabled: '1'/'true' enable; '0'/'false'/empty/garbage don'
 /// lifecycle / determinism / integration tests that don't exercise
 /// rendering. Extracted out-of-tree — see the labelle-null package for the
 /// no-op implementations (resolved via builtinProvider, #386 Phase 6c).
-pub const Backend = enum { raylib, sokol, sdl, bgfx, wgpu, null };
-pub const Platform = enum { desktop, ios, android, wasm };
+///
+/// `sokol` (labelle-assembler#914) and `raylib` (labelle-assembler#941) were
+/// removed: a project that still names one fails with a "removed" hint
+/// (`removed_backends.zig`), not an enum error.
+pub const Backend = enum { sdl, bgfx, wgpu, null };
+/// The targets this assembler generates for. `ios` was removed
+/// (labelle-assembler#951): a project or command line that still names it
+/// fails with a "removed" hint (`removed_targets.zig`), not an enum error.
+pub const Platform = enum { desktop, android, wasm };
 
 /// A capability a backend provider may declare it supports (and a project may
 /// require). This is the DECLARATIVE MIRROR of the `@hasDecl`-gated optional
@@ -97,7 +97,7 @@ pub const Platform = enum { desktop, ios, android, wasm };
 ///   - `raw_gui_adapter`     — in-backend imgui adapter (not just the C++ bridge).
 ///   - `headless`            — can run with no window surface.
 ///   - `surface_loss`        — implements `surfaceLost` / `surfaceRestored` (mobile).
-///   - `wasm` / `android` / `ios` — the provider supports building for that platform.
+///   - `wasm` / `android` — the provider supports building for that platform.
 ///   - `audio_ogg`           — the provider decodes OGG/Vorbis audio.
 ///
 /// Shared by the manifest parser (`BackendManifest.capabilities`) and the
@@ -115,7 +115,6 @@ pub const Capability = enum {
     surface_loss,
     wasm,
     android,
-    ios,
     audio_ogg,
 };
 
@@ -160,7 +159,7 @@ pub const AstcBlockSize = enum {
 };
 
 /// Per-target `AssetFormat` selection. ASTC support is mandatory on
-/// Android/iOS GLES/Metal and desktop GLES/Metal/Vulkan, but spotty on the web
+/// Android GLES and desktop GLES/Metal/Vulkan, but spotty on the web
 /// (Safari yes, desktop browsers via extensions) — so the default is `.png`
 /// everywhere and each target opts into `.astc` explicitly.
 ///
@@ -173,7 +172,6 @@ pub const AstcBlockSize = enum {
 pub const AssetCompression = struct {
     desktop: AssetFormat = .png,
     android: AssetFormat = .png,
-    ios: AssetFormat = .png,
     wasm: ?AssetFormat = null,
     /// Alias for `wasm`. Optional so an absent key is distinguishable from
     /// an explicit `.png`: an explicit `.wasm` always wins over it.
@@ -184,7 +182,6 @@ pub const AssetCompression = struct {
         return switch (platform) {
             .desktop => self.desktop,
             .android => self.android,
-            .ios => self.ios,
             .wasm => self.wasm orelse self.web orelse .png,
         };
     }
@@ -193,19 +190,18 @@ pub const AssetCompression = struct {
 /// Desktop gamepad source selection (core#28 slice 5).
 ///
 /// The DEFAULT when `.gamepad` is omitted is backend-aware — see
-/// `ProjectConfig.effectiveGamepad()`: raylib/sokol default to `.auto`, bgfx
-/// and wgpu default to `.none` (assembler#533; both are renderers with no
-/// native gamepad input, so they should not pull SDL unless the project opts
-/// in explicitly).
+/// `ProjectConfig.effectiveGamepad()`: bgfx and wgpu default to `.none`
+/// (assembler#533; both are renderers with no native gamepad input, so they
+/// should not pull SDL unless the project opts in explicitly); the other
+/// backends default to `.auto`.
 ///
 /// - `.auto`: the shared windowless-SDL desktop gamepad source
-///   (`backends/sdl_gamepad/`) is staged, SDL2 is linked, and the raylib /
-///   sokol / bgfx desktop backends route their gamepad queries through it — on
-///   ALL desktop OSes including Linux.
+///   (`backends/sdl_gamepad/`) is staged, SDL2 is linked, and the desktop
+///   backends route their gamepad queries through it — on ALL desktop OSes
+///   including Linux.
 /// - `.none`: opt out entirely. `sdl_gamepad` is NOT staged, SDL2 is NOT
 ///   linked, and both backends' desktop gamepad queries resolve to a
-///   truly-disabled path (return false/0/empty). For raylib this means NO
-///   GLFW-native fallback — gamepad input is off. No SDL anywhere in the
+///   truly-disabled path (return false/0/empty). No SDL anywhere in the
 ///   generated build.
 ///
 /// NOTE: a Linux→udev native path (so `.auto` could avoid SDL on Linux) is
@@ -283,11 +279,14 @@ pub const PluginDep = struct {
     /// design review). Plugin options deliberately do NOT become bespoke
     /// `PluginDep` fields; they ride this one nested literal:
     ///
-    ///     .{ .name = "scripting", .repo = "github.com/labelle-toolkit/labelle-scripting",
-    ///        .version = "…", .params = .{ .language = "lua" } },
+    ///     .{ .name = "pathfinder", .repo = "github.com/acme/pathfinder",
+    ///        .version = "…", .params = .{ .grid_size = 32 } },
     ///
-    /// `Params` below is the v1 slice of the mechanism. `null` = the plugin
-    /// takes no parameters (every entry before #584) → byte-identical default.
+    /// The tolerant parse (`plugin_params.parseProjectConfig`) blanks the
+    /// literal to `.{}` before the typed parse, so this is only the
+    /// present-or-absent marker; the keys and values ride `params_bag`
+    /// below. `null` = the entry spells no `.params` → byte-identical
+    /// default.
     params: ?Params = null,
 
     /// The GENERIC params bag (#591): every `.params` key/value pair as the
@@ -304,56 +303,14 @@ pub const PluginDep = struct {
     /// frees the bag with it.
     params_bag: ?[]const @import("plugin_params.zig").Param = null,
 
-    /// The typed FAST-PATH slice of the params mechanism (#589): `language`
-    /// is the one natively recognized param — a schema-less plugin (every
-    /// published scripting pin predating #591's `.params_schema`) may set it
-    /// and nothing else. Kept closed deliberately: an unknown key here is a
-    /// hard parse error BY CONSTRUCTION for any caller on the plain typed
-    /// parse (`ignore_unknown_fields = false`), so nothing silently drops if
-    /// the tolerant `plugin_params.parseProjectConfig` path is bypassed.
-    /// Schema-declared params (#591) ride `params_bag` above and SUPERSEDE
-    /// this fast path the moment the plugin publishes a schema.
-    pub const Params = struct {
-        /// Script language this plugin provides (RFC-LANGUAGE-PLUGINS revs
-        /// 8–9, epic labelle-engine#237, assembler#584). Set on the ONE
-        /// scripting plugin entry (`labelle-scripting`):
-        /// `.params = .{ .language = "lua" }`. Deliberately SINGULAR — one
-        /// script language per project; mixing is unrepresentable in config.
-        /// Validated at generate time (`language_policy`): the value must be
-        /// a supported language and at most one `.plugins` entry may set it.
-        /// Parse + validate only for now — no codegen consumes it yet (the
-        /// scripting plugin that does lands separately).
-        language: ?[]const u8 = null,
-    };
-
-    /// The entry's declared script language, whichever spelling carried it:
-    /// the typed `.params.language` fast path (#589 — in-code literals and
-    /// the closed typed parse) or a `language` entry in the generic
-    /// `params_bag` (#591 — the tolerant parse extracts every `.params` key
-    /// there), spelled EITHER as the legacy string (`.language = "lua"`) or
-    /// as the enum literal (`.language = .lua`) a schema-declared enum param
-    /// accepts. The single accessor `language_policy` and the scripting
-    /// splice resolve through — and they run BEFORE param resolution, so a
-    /// spelling missed here would silently skip the one-language checks and
-    /// the whole splice (#591 review P2). When both the typed field and the
-    /// bag are set (only possible on a hand-built config) the typed field
-    /// wins; the parse path never populates both.
-    pub fn declaredLanguage(self: PluginDep) ?[]const u8 {
-        if (self.params) |p| {
-            if (p.language) |lang| return lang;
-        }
-        if (self.params_bag) |bag| {
-            for (bag) |param| {
-                if (std.mem.eql(u8, param.name, "language")) {
-                    return switch (param.value) {
-                        .str, .enum_tag => |s| s,
-                        else => null,
-                    };
-                }
-            }
-        }
-        return null;
-    }
+    /// The typed slot `.params` parses into. Deliberately EMPTY: every key
+    /// is plugin-declared and rides `params_bag`, so a key spelled here by
+    /// a caller on the plain typed parse is a hard parse error by
+    /// construction (`ignore_unknown_fields = false`) — nothing silently
+    /// drops if the tolerant `plugin_params.parseProjectConfig` path is
+    /// bypassed. (Its one former field, the script `language`, went with
+    /// labelle-scripting, labelle-assembler#915.)
+    pub const Params = struct {};
 
     /// Returns true if this plugin uses a local path.
     /// Supports `local:../path` (relative to project) and `@libs/path` (inside project).
@@ -372,17 +329,6 @@ pub const PluginDep = struct {
         return self.repo;
     }
 };
-
-// ── iOS Configuration ──────────────────────────────────────────────
-
-/// The project.labelle `.ios` block — DEPRECATED, and empty on purpose
-/// (labelle-cli#471, item I4). The assembler's codegen never read it; its
-/// former keys (`app_name`, `bundle_id`, `team_id`, `minimum_ios`,
-/// `orientation`, `device_family`) configured the CLI's legacy iOS packaging,
-/// which moved to the labelle-ios provider (`providers/ios.json`). A strict
-/// parse that meets one fails with a "move it" hint (`ios_moved_keys.zig`);
-/// `.ios = .{}` still parses so an emptied block is not an error.
-pub const IosConfig = struct {};
 
 // ── Android Configuration ──────────────────────────────────────────
 
@@ -1062,7 +1008,7 @@ pub const ResolvedGui = struct {
     plugin_dir: []const u8,
     /// Absolute path to bridge directory (raw_backend only).
     bridge_dir: ?[]const u8 = null,
-    /// Bridge artifact name (e.g., "rlimgui_bridge", "nuklear_raylib_bridge").
+    /// Bridge artifact name (e.g., "rlimgui_bridge").
     bridge_artifact: []const u8 = "",
 };
 
@@ -1207,7 +1153,7 @@ pub const ProjectConfig = struct {
     /// distinguishable from an explicit one: read it through
     /// `effectiveBackend()`, never directly. An absent `.backend` (and no
     /// `.backend_package`) resolves to `default_backend` — bgfx since
-    /// 2026-09-27; it was raylib before. See `effectiveBackend`.
+    /// 2026-09-27. See `effectiveBackend`.
     backend: ?Backend = null,
     /// External graphics backend declared by NAME + package (epic #386 Phase 5,
     /// the open-config seam). When set, the backend is *external*: it is named
@@ -1244,7 +1190,7 @@ pub const ProjectConfig = struct {
     y_axis: ?YAxis = null,
     ecs: EcsChoice = .mock,
     /// Desktop gamepad source. `.auto` stages + links + routes the shared SDL
-    /// desktop gamepad source for raylib/sokol/bgfx desktop; `.none` opts out
+    /// desktop gamepad source for the desktop backends; `.none` opts out
     /// entirely (no SDL, truly-disabled gamepad). See `GamepadSource`.
     ///
     /// OPTIONAL so an ABSENT key (`null`) is distinguishable from an explicit
@@ -1254,7 +1200,7 @@ pub const ProjectConfig = struct {
     /// → `.auto`). See that method for the rationale.
     gamepad: ?GamepadSource = null,
     /// Opt into SDL's HIDAPI raw-HID driver for the desktop gamepad source.
-    /// HIDAPI decodes Nintendo/8BitDo Switch-mode pads that GLFW/sokol can't,
+    /// HIDAPI decodes Nintendo/8BitDo Switch-mode pads that GLFW can't,
     /// but its per-connect device init blocks the render thread for ~2-3s on
     /// some platforms (notably macOS Bluetooth Xbox pads). OFF by default — the
     /// OS-native controller driver handles Xbox/PlayStation/standard pads with
@@ -1361,12 +1307,6 @@ pub const ProjectConfig = struct {
     /// Defaults to a single "running" state when omitted.
     states: []const []const u8 = &.{"running"},
 
-    /// DEPRECATED `.ios` block — kept only so an emptied `.ios = .{}` parses;
-    /// every former key moved to `providers/ios.json` (labelle-ios provider,
-    /// labelle-cli#471 I4) and fails with a hint (`ios_moved_keys.zig`).
-    /// Codegen never reads it.
-    ios: ?IosConfig = null,
-
     /// Android configuration — parsed from project.labelle `.android` section.
     android: ?AndroidConfig = null,
 
@@ -1386,22 +1326,8 @@ pub const ProjectConfig = struct {
     /// NOT parsed from ZON. Generators check this field, not `gui`.
     resolved_gui: ?ResolvedGui = null,
 
-    /// Editor-preview build (labelle-studio Play mode, wasm only). Not meant
-    /// to be set in `project.labelle` — activated per-generation by the
-    /// `LABELLE_EDITOR_PREVIEW=1` env var (read in `generate`; the studio
-    /// spawns `labelle build --platform=wasm` with it set and the env
-    /// propagates through the CLI into the assembler child) or by the
-    /// assembler's own `--editor-preview` flag. When true AND the platform is
-    /// wasm, the generated wasm main.zig binds the engine's `editor_api`
-    /// (bind / shouldTick sim gate / per-frame editor sync) and the generated
-    /// build.zig threads `.editor_preview = true` into the backend hook's
-    /// `post_wire` so the emcc link keeps the `editor_*` exports alive.
-    /// `generate` normalizes this OFF for every non-wasm platform, so a
-    /// stray env var can never perturb a desktop/android/ios build.
-    editor_preview: bool = false,
-
-    /// Threaded web build (Emscripten pthreads, labelle-web#24). Like
-    /// `editor_preview`, NOT meant to be set in `project.labelle`: activated
+    /// Threaded web build (Emscripten pthreads, labelle-web#24). NOT meant
+    /// to be set in `project.labelle`: activated
     /// per-generation by `LABELLE_WASM_THREADS=1` (the web provider runs its
     /// threaded build with it set, next to a single-threaded fallback build)
     /// or by the assembler's own `--wasm-threads` flag, and normalized OFF for
@@ -1448,10 +1374,10 @@ pub const ProjectConfig = struct {
             // Extracted out-of-tree (#386 Phase 6c) — `.backend = .<tag>` resolves
             // to the provider package, not a bundled slot.
             // 0.6.x ships the editor-preview wasm template holes + hook field
-            // (labelle-bgfx#25, comment fix in 0.6.2) — paired with this
-            // assembler's LABELLE_EDITOR_PREVIEW support so a preview build
-            // resolves a hole-bearing backend. 0.6.3 grows the emcc export
-            // list with `_editor_set_state` (editor contract v1.1). 0.6.4
+            // (labelle-bgfx#25, comment fix in 0.6.2) for labelle-studio's
+            // Play mode, since removed (labelle-assembler#916); the assembler
+            // still fills the holes empty. 0.6.3 grew the emcc export list
+            // with `_editor_set_state` (editor contract v1.1). 0.6.4
             // declares the bgfx-Android callback lifecycle SHAPE in its v2
             // manifest (#461), so the assembler selects it from data instead of
             // the `is_bgfx_android` enum branch. The hole-bearing wasm template
@@ -1501,48 +1427,32 @@ pub const ProjectConfig = struct {
             // HAS a Zig 0.17 release moved to it together with the scaffold
             // trio (core 3.0.0 / engine 5.0.0 / gfx 3.0.0): null 0.4.0, sdl
             // 0.5.0, raylib 0.4.0.
-            .bgfx => .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.43.0" },
+            //
+            // 0.52.0 is the post-removal release (sokol, labelle-studio and
+            // labelle-scripting removed, Epic #913; #935): its templates drop
+            // the editor-preview holes and `script_contract` blocks this
+            // assembler no longer fills. It still pins core 3.0.0 and gfx
+            // 3.0.0, the same as the scaffold trio, which moved to engine
+            // 6.0.0 (engine 6.0.0 pins gfx 3.0.0 and floors core >= 3.0.0) in
+            // the same change. The other defaults moved to their
+            // post-removal releases with it: wgpu 0.8.0, null 0.5.0, sdl
+            // 0.6.0, and raylib to its latest release, 0.4.2. Each pins core
+            // 3.0.0. (raylib was removed after that, labelle-assembler#941.)
+            //
+            // 0.53.0 adds the bgfx desktop editor-preview readback
+            // (labelle-bgfx#290; `.preview_readback = .window_preview_pbo`,
+            // labelle-assembler#946). Same core/gfx pins as 0.52.0.
+            .bgfx => .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.53.0" },
             // 0.4.0 was the first labelle-wgpu on Zig 0.17.1 (core 3.0.0, the
             // labelle-toolkit/wgpu_native_zig fork). 0.6.0 adds screenshots,
             // miniaudio output with OGG/MP3, TTF fonts and the SDL gamepad
             // source (an unset `.gamepad` resolves to `.none` for wgpu). 0.7.0
             // adds the browser build (`.wasm`, emdawnwebgpu; needs emcc >=
-            // 4.0.10, i.e. the 4.0.23 emsdk pin).
-            .wgpu => .{ .name = "wgpu", .repo = "github.com/labelle-toolkit/labelle-wgpu", .version = "0.7.0" },
-            .null => .{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.4.0" },
-            .sdl => .{ .name = "sdl", .repo = "github.com/labelle-toolkit/labelle-sdl", .version = "0.5.0" },
-            .raylib => .{ .name = "raylib", .repo = "github.com/labelle-toolkit/labelle-raylib", .version = "0.4.0" },
-            // 0.2.1 declares the sokol callback lifecycle SHAPE in its v2
-            // manifest (#461) — the assembler selects it from data instead of
-            // the `cfg.backend == .sokol` enum branch.
-            //
-            // 0.6.0 is the LOWEST sokol release that survives labelle-core
-            // v1.32.0, which appended `MaterialEffect.pixel_water`: every sokol
-            // up to and including 0.5.0 switches EXHAUSTIVELY over that enum
-            // with no arm for the new tag, so a project on core >= 1.32.0
-            // resolving the old default fails sema with "switch must handle all
-            // possibilities". 0.6.0 DECLINES the effect (no sokol water shader)
-            // behind `@hasField(MaterialEffect, "pixel_water")` /
-            // `@hasDecl(backend_contract, "pixel_water_fn_decl")` probes.
-            //
-            // No floor raise: sokol's material seam is gated on
-            // `@hasDecl(core.backend_contract, "MaterialEffect")` (core >=
-            // v1.25.0) and everything it needs from a LATER core carries its own
-            // comptime probe, so 0.6.0 compiles against old and new core alike —
-            // labelle-sokol's own examples still pin core 1.24.0.
-            //
-            // 0.7.0 adds only the Android launch-intent `LABELLE_*` extras
-            // (labelle-sokol#26); same core/gfx pins as 0.6.x.
-            //
-            // 0.8.0 adopts labelle-android v0.2.0 (shared AAudio + launch
-            // intent) and the `android` provider flow; its build hook links ONE
-            // `labelle_android` when the project lists the `android` plugin
-            // (cli#405 D11). Same core (1.32.0) / gfx (1.28.1) pins as 0.7.0,
-            // so no `version_floors` entry. Needs assembler >= 0.116.1.
-            //
-            // NO Zig 0.17 release yet (sokol-zig's Zig 0.17 port is unmerged):
-            // this default does not build under this assembler's output.
-            .sokol => .{ .name = "sokol", .repo = "github.com/labelle-toolkit/labelle-sokol", .version = "0.8.0" },
+            // 4.0.10, i.e. the 4.0.23 emsdk pin). 0.8.0 drops the
+            // editor-preview holes and `script_contract` blocks (#913).
+            .wgpu => .{ .name = "wgpu", .repo = "github.com/labelle-toolkit/labelle-wgpu", .version = "0.8.0" },
+            .null => .{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.5.0" },
+            .sdl => .{ .name = "sdl", .repo = "github.com/labelle-toolkit/labelle-sdl", .version = "0.6.0" },
         };
     }
 
@@ -1554,30 +1464,29 @@ pub const ProjectConfig = struct {
     /// `backend_registry.resolveBackendPackage` all agree on whether a backend
     /// is external and which package it is.
     pub fn effectiveBackendPackage(self: ProjectConfig) ?PluginDep {
-        return self.backend_package orelse builtinProvider(self.effectiveBackend());
+        if (self.backend_package) |bp| return bp;
+        return builtinProvider(self.effectiveBackend() orelse return null);
     }
 
     /// The backend a project with NO `.backend` key (and no
     /// `.backend_package`) gets: desktop + bgfx, the same default
-    /// `labelle-assembler init` scaffolds. BREAKING vs. the old implicit
-    /// raylib default — a project that relied on it must add
-    /// `.backend = .raylib`.
+    /// `labelle-assembler init` scaffolds.
     pub const default_backend: Backend = .bgfx;
 
-    /// The enum tag this config selects. THE accessor for `.backend` —
-    /// every reader goes through it:
+    /// The enum tag this config selects, or null for none. THE accessor for
+    /// `.backend` — every reader goes through it:
     ///
     ///   * an explicit `.backend = .<tag>` wins;
-    ///   * absent, with an explicit `.backend_package`: the tag is IGNORED
-    ///     (the package names the backend, #386 Phase 5) and reads as the
-    ///     legacy `.raylib` sentinel, exactly as it did before the default
-    ///     moved — so a third-party provider's `effectiveGamepad` /
-    ///     `isEnumTagBacked` / `material_pipeline.requireBackend` behaviour
-    ///     is unchanged by the default flip;
+    ///   * absent, with an explicit `.backend_package`: null. The package
+    ///     names the backend (#386 Phase 5), so no built-in tag applies. (It
+    ///     used to read as a `.raylib` sentinel; raylib was removed in
+    ///     labelle-assembler#941.) `effectiveGamepad` keeps such a project's
+    ///     `.auto` default, `isEnumTagBacked` is false and
+    ///     `material_pipeline.requireBackend` rejects it, as before;
     ///   * absent, with no package: `default_backend` (bgfx).
-    pub fn effectiveBackend(self: ProjectConfig) Backend {
+    pub fn effectiveBackend(self: ProjectConfig) ?Backend {
         if (self.backend) |b| return b;
-        if (self.backend_package != null) return .raylib;
+        if (self.backend_package != null) return null;
         return default_backend;
     }
 
@@ -1591,7 +1500,8 @@ pub const ProjectConfig = struct {
     /// enum tag that resolves to a provider) it's the provider name.
     pub fn backendName(self: ProjectConfig) []const u8 {
         if (self.effectiveBackendPackage()) |bp| return bp.name;
-        return @tagName(self.effectiveBackend());
+        // Without a package the tag is never null (see `effectiveBackend`).
+        return @tagName(self.effectiveBackend().?);
     }
 
     /// Resolve the effective desktop gamepad source, applying the backend-aware
@@ -1607,8 +1517,9 @@ pub const ProjectConfig = struct {
     ///     Such a project should build with zero system deps by default and opt
     ///     into gamepad explicitly. wgpu joined bgfx when it gained the SDL
     ///     gamepad source (labelle-wgpu#17).
-    ///   - every other desktop backend (raylib/sokol/sdl/…) → `.auto`, the
-    ///     historical default (unchanged).
+    ///   - every other desktop backend (sdl/…) → `.auto`, the historical
+    ///     default (unchanged). That includes a third-party backend named only
+    ///     by `.backend_package` (no tag, see `effectiveBackend`).
     ///
     /// We key off the ENUM TAG, not `backendName()` (assembler#534
     /// review evaluated + rejected the name/capability alternatives):
@@ -1633,8 +1544,8 @@ pub const ProjectConfig = struct {
     ///     deliberately out of scope for this change.
     ///
     /// LIMITATION (conscious + documented): a genuine THIRD-PARTY renderer-only
-    /// backend selected purely via `.backend_package` (with `.backend` left at
-    /// its default) therefore falls back to `.auto`. Such a project opts out
+    /// backend selected purely via `.backend_package` (with `.backend` left
+    /// unset) therefore falls back to `.auto`. Such a project opts out
     /// explicitly with `.gamepad = .none`.
     ///
     /// This is the SINGLE source of truth for the gamepad decision — every reader
@@ -1642,7 +1553,8 @@ pub const ProjectConfig = struct {
     /// routes through here so they can never disagree. Never read `.gamepad`
     /// directly.
     pub fn effectiveGamepad(self: ProjectConfig) GamepadSource {
-        return self.gamepad orelse switch (self.effectiveBackend()) {
+        const tag = self.effectiveBackend() orelse return self.gamepad orelse .auto;
+        return self.gamepad orelse switch (tag) {
             .bgfx, .wgpu => .none,
             else => .auto,
         };
@@ -1671,13 +1583,14 @@ pub const ProjectConfig = struct {
     ///
     /// It returns FALSE for a genuine THIRD-PARTY backend named only by string
     /// (`.backend_package = .{ .name = "acme_foo", .. }`), whose `cfg.backend`
-    /// sits at the meaningless `.raylib` default. Such a backend must therefore
-    /// route ENTIRELY through `backend_registry` + its (v2) manifest and MUST
-    /// NOT reach the enum `switch (cfg.backend)` codegen — which would mis-emit
-    /// raylib-shaped wiring. This is the ONE remaining place the enum tag is read
-    /// as an *identity*; a non-enum name never consults it.
+    /// has no tag at all (`effectiveBackend()` is null). Such a backend must
+    /// therefore route ENTIRELY through `backend_registry` + its (v2) manifest
+    /// and MUST NOT reach the enum `switch (cfg.backend)` codegen. This is the
+    /// ONE remaining place the enum tag is read as an *identity*; a non-enum
+    /// name never consults it.
     pub fn isEnumTagBacked(self: ProjectConfig) bool {
-        return std.mem.eql(u8, self.backendName(), @tagName(self.effectiveBackend()));
+        const tag = self.effectiveBackend() orelse return false;
+        return std.mem.eql(u8, self.backendName(), @tagName(tag));
     }
 
     /// The unset-`.y_axis` build guard (RFC-Y-AXIS-CONVENTION Migration §,
@@ -1729,60 +1642,41 @@ pub const ProjectConfig = struct {
 
 test "AssetCompression.formatFor maps platforms; default is png everywhere" {
     const def = AssetCompression{};
-    inline for (.{ Platform.desktop, .android, .ios, .wasm }) |p| {
+    inline for (.{ Platform.desktop, .android, .wasm }) |p| {
         try std.testing.expectEqual(AssetFormat.png, def.formatFor(p));
     }
-    const mixed = AssetCompression{ .android = .astc, .ios = .astc, .desktop = .astc, .web = .png };
+    const mixed = AssetCompression{ .android = .astc, .desktop = .astc, .web = .png };
     try std.testing.expectEqual(AssetFormat.astc, mixed.formatFor(.android));
-    try std.testing.expectEqual(AssetFormat.astc, mixed.formatFor(.ios));
     try std.testing.expectEqual(AssetFormat.astc, mixed.formatFor(.desktop));
     try std.testing.expectEqual(AssetFormat.png, mixed.formatFor(.wasm)); // web -> wasm
 }
 
-test "PluginDep: `.params = .{ .language = … }` parses from ZON and defaults to null (#584)" {
-    // The project.labelle `.plugins` entries parse through the same typed ZON
-    // path `main.zig` uses; `.params` is additive — an entry that omits it
-    // must land on the byte-identical `null` default.
+test "PluginDep: an EMPTY `.params` parses present; an omitted one defaults to null (#584)" {
+    // `.params = .{}` is what the tolerant parse leaves for the typed parse
+    // (every key rides `params_bag`); an entry that omits it must land on
+    // the byte-identical `null` default.
     const alloc = std.testing.allocator;
     const src: [:0]const u8 =
         \\.{
-        \\    .{ .name = "labelle-scripting", .version = "0.1.0", .params = .{ .language = "lua" } },
+        \\    .{ .name = "pathfinder", .version = "4.0.1", .params = .{} },
         \\    .{ .name = "pathfinding", .version = "4.0.1" },
         \\}
     ;
     const parsed = try zon_owned.fromSliceAlloc([]const PluginDep, alloc, src, null, .{});
     defer zon_owned.free(alloc, parsed);
-    try std.testing.expectEqual(@as(usize, 2), parsed.len);
-    try std.testing.expectEqualStrings("lua", parsed[0].params.?.language.?);
+    try std.testing.expect(parsed[0].params != null);
     try std.testing.expect(parsed[1].params == null);
 }
 
-test "PluginDep: an EMPTY `.params` bag parses — every param stays null (#584)" {
-    // `.params = .{}` is legal: the bag is present, no parameter is set. The
-    // policy layer treats it exactly like an absent bag (no script language
-    // declared).
-    const alloc = std.testing.allocator;
-    const src: [:0]const u8 =
-        \\.{
-        \\    .{ .name = "labelle-scripting", .version = "0.1.0", .params = .{} },
-        \\}
-    ;
-    const parsed = try zon_owned.fromSliceAlloc([]const PluginDep, alloc, src, null, .{});
-    defer zon_owned.free(alloc, parsed);
-    try std.testing.expect(parsed[0].params != null);
-    try std.testing.expect(parsed[0].params.?.language == null);
-}
-
-test "PluginDep: an unknown key inside `.params` is a hard parse error (#584)" {
+test "PluginDep: a key inside `.params` on the plain typed parse is a hard parse error (#584)" {
     // BY CONSTRUCTION: the project.labelle parse uses the default
-    // `ignore_unknown_fields = false`, so a key `Params` doesn't declare
-    // fails the parse — nothing silently drops. Schema-declared params (a
-    // plugin publishing its own accepted keys) are the plugin params
-    // follow-up ticket.
+    // `ignore_unknown_fields = false` and `Params` declares nothing, so a
+    // caller that bypasses the tolerant parse cannot silently drop a param.
+    // That includes the removed script `language` (labelle-assembler#915).
     const alloc = std.testing.allocator;
     const src: [:0]const u8 =
         \\.{
-        \\    .{ .name = "labelle-scripting", .version = "0.1.0", .params = .{ .lenguage = "lua" } },
+        \\    .{ .name = "pathfinder", .version = "4.0.1", .params = .{ .language = "lua" } },
         \\}
     ;
     // Diagnostics rather than `null`: (a) the parser's owned
@@ -1796,45 +1690,14 @@ test "PluginDep: an unknown key inside `.params` is a hard parse error (#584)" {
     );
     const rendered = try alloc.print("{f}", .{&diag});
     defer alloc.free(rendered);
-    try std.testing.expect(std.mem.indexOf(u8, rendered, "unexpected field 'lenguage'") != null);
-    try std.testing.expect(std.mem.indexOf(u8, rendered, "supported: 'language'") != null);
-}
-
-test "PluginDep.declaredLanguage: typed field, bag string, AND bag enum literal all resolve (#591 P2)" {
-    const Param = @import("plugin_params.zig").Param;
-
-    // Typed fast path (#589 in-code literals).
-    const typed = PluginDep{ .name = "s", .params = .{ .language = "lua" } };
-    try std.testing.expectEqualStrings("lua", typed.declaredLanguage().?);
-
-    // Bag, legacy string spelling.
-    const str_bag = [_]Param{.{ .name = "language", .value = .{ .str = "lua" } }};
-    const via_str = PluginDep{ .name = "s", .params_bag = &str_bag };
-    try std.testing.expectEqualStrings("lua", via_str.declaredLanguage().?);
-
-    // Bag, ENUM-LITERAL spelling (`.language = .lua` against a schema that
-    // declares `language` as an enum). The policy gate and the scripting
-    // splice read this accessor BEFORE param resolution — before the fix a
-    // null here silently skipped the one-language checks and the splice.
-    const enum_bag = [_]Param{.{ .name = "language", .value = .{ .enum_tag = "lua" } }};
-    const via_enum = PluginDep{ .name = "s", .params_bag = &enum_bag };
-    try std.testing.expectEqualStrings("lua", via_enum.declaredLanguage().?);
-
-    // A `language` of any other shape is no declaration (resolution rejects
-    // it against a schema; the schema-less path errors on it loudly).
-    const int_bag = [_]Param{.{ .name = "language", .value = .{ .int = 1 } }};
-    const via_int = PluginDep{ .name = "s", .params_bag = &int_bag };
-    try std.testing.expect(via_int.declaredLanguage() == null);
-
-    // No params at all.
-    try std.testing.expect((PluginDep{ .name = "s" }).declaredLanguage() == null);
+    try std.testing.expect(std.mem.indexOf(u8, rendered, "unexpected field 'language'") != null);
 }
 
 test "effectiveGamepad: bgfx/wgpu default to .none, other backends to .auto, explicit honored (assembler#533)" {
     // ABSENT `.gamepad` (null): backend-aware default.
     try std.testing.expectEqual(GamepadSource.none, (ProjectConfig{ .name = "g", .backend = .bgfx }).effectiveGamepad());
     try std.testing.expectEqual(GamepadSource.none, (ProjectConfig{ .name = "g", .backend = .wgpu }).effectiveGamepad());
-    inline for (.{ Backend.raylib, .sokol, .sdl, .null }) |b| {
+    inline for (.{ Backend.sdl, .null }) |b| {
         try std.testing.expectEqual(GamepadSource.auto, (ProjectConfig{ .name = "g", .backend = b }).effectiveGamepad());
     }
 
@@ -1855,14 +1718,20 @@ test "effectiveGamepad: bgfx/wgpu default to .none, other backends to .auto, exp
         .backend_package = .{ .name = "wgpu", .repo = "local:../labelle-wgpu" },
     }).effectiveGamepad());
     // Documented limitation (assembler#534): a THIRD-PARTY renderer-only backend
-    // selected purely via `.backend_package`, with `.backend` left at its
-    // default, falls back to `.auto` — no capability signal marks it as needing
+    // selected purely via `.backend_package`, with `.backend` left unset (no
+    // tag: `effectiveBackend()` is null, #941), falls back to `.auto` — no capability signal marks it as needing
     // SDL for gamepad (`.gamepad_polling` is declared even by bgfx). It opts out
     // with an explicit `.gamepad = .none`.
     try std.testing.expectEqual(GamepadSource.auto, (ProjectConfig{
         .name = "g",
         .backend_package = .{ .name = "acme_vulkan", .repo = "local:../v" },
     }).effectiveGamepad());
+    // That name-only config carries no tag at all (#941): it is not
+    // enum-tag-backed, and its package is the one it named.
+    const acme = ProjectConfig{ .name = "g", .backend_package = .{ .name = "acme_vulkan", .repo = "local:../v" } };
+    try std.testing.expectEqual(@as(?Backend, null), acme.effectiveBackend());
+    try std.testing.expect(!acme.isEnumTagBacked());
+    try std.testing.expectEqualStrings("acme_vulkan", acme.backendName());
     try std.testing.expectEqual(GamepadSource.none, (ProjectConfig{
         .name = "g",
         .backend_package = .{ .name = "acme_vulkan", .repo = "local:../v" },
@@ -1871,7 +1740,7 @@ test "effectiveGamepad: bgfx/wgpu default to .none, other backends to .auto, exp
 
     // EXPLICIT `.gamepad` is honored verbatim on EVERY backend — an explicit
     // `.auto` on bgfx still enables gamepad (opts back into SDL), and an explicit
-    // `.none` on raylib still opts out.
+    // `.none` on sdl still opts out.
     inline for (@typeInfo(Backend).@"enum".field_names) |f_name| {
         const tag = @field(Backend, f_name);
         try std.testing.expectEqual(GamepadSource.auto, (ProjectConfig{ .name = "g", .backend = tag, .gamepad = .auto }).effectiveGamepad());
