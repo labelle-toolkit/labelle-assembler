@@ -397,7 +397,7 @@ pub const FlowScanner = struct {
         try std.testing.expect(std.mem.indexOf(u8, move, "gamepad") == null);
     }
 
-    test "a gamepad flow in a project without labelle-gamepad is MissingPlugin, with a hint (#1001)" {
+    test "a gamepad flow in a project without labelle-gamepad is MissingPlugin, with a generic hint (#1001)" {
         const allocator = std.testing.allocator;
         var tmp = std.testing.tmpDir(.{});
         defer tmp.cleanup();
@@ -408,8 +408,10 @@ pub const FlowScanner = struct {
 
         try std.testing.expectError(error.MissingPlugin, flow_scanner.scanAndEmitFor(allocator, fx.game_dir, fx.target_dir, &.{}, &.{"box2d"}));
         const hint = flow_scanner.flowErrorHint(error.MissingPlugin).?;
-        try std.testing.expect(std.mem.indexOf(u8, hint, "labelle-gamepad") != null);
-        try std.testing.expect(std.mem.indexOf(u8, hint, ".name = \"gamepad\"") != null);
+        try std.testing.expect(std.mem.indexOf(u8, hint, "`.plugins`") != null);
+        // The assembler names no particular plugin (#1001).
+        try std.testing.expect(std.mem.indexOf(u8, hint, "gamepad") == null);
+        try std.testing.expect(std.mem.indexOf(u8, flow_scanner.flowErrorHint(error.UnsupportedFlowNode).?, "gamepad") == null);
         try std.testing.expect(flow_scanner.flowErrorHint(error.DuplicateNodeId) == null);
     }
 

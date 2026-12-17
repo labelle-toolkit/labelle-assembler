@@ -88,8 +88,8 @@ pub fn scanAndEmit(
 
 /// `scanAndEmit` with the plugin names the project declares in `.plugins`
 /// (labelle-assembler#1001). flow-codegen checks nodes that lower to a
-/// plugin's API against them: a gamepad node in a project without the
-/// `gamepad` plugin fails with `MissingPlugin` (flow-codegen#57). `null`
+/// plugin's API against them: such a node in a project that does not
+/// declare its plugin fails with `MissingPlugin` (flow-codegen#57). `null`
 /// checks nothing.
 pub fn scanAndEmitFor(
     allocator: std.mem.Allocator,
@@ -545,12 +545,12 @@ fn reportFlowError(rel_path: []const u8, err: anyerror) void {
 }
 
 /// A second line for flow-codegen errors whose name alone does not say
-/// what to do (labelle-assembler#1001).
+/// what to do (labelle-assembler#1001). Generic on purpose: the assembler
+/// knows no particular plugin, so the hints name none.
 pub fn flowErrorHint(err: anyerror) ?[]const u8 {
     return switch (err) {
-        error.MissingPlugin => "a node in this flow needs a plugin the project does not declare: gamepad nodes need labelle-gamepad in `.plugins`, " ++
-            "`.{ .name = \"gamepad\", .repo = \"github.com/labelle-toolkit/labelle-gamepad\", .version = \"...\" }`",
-        error.UnsupportedFlowNode => "a node in this flow has nothing to lower to yet: `IsGamepadButtonReleased` waits for labelle-gamepad's `isButtonReleased` (labelle-gamepad#45)",
+        error.MissingPlugin => "a node in this flow needs a plugin the project does not declare: add that plugin to `.plugins` in project.labelle",
+        error.UnsupportedFlowNode => "a node in this flow has nothing to lower to in this flow-codegen version: remove the node or update flow-codegen",
         else => null,
     };
 }

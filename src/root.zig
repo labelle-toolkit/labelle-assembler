@@ -1222,8 +1222,8 @@ pub fn generate(
     // scanner can build the `CustomNodeRegistry` for `CustomNode`
     // lowering (#238).
     // The declared plugin names let flow-codegen reject a node whose
-    // plugin is missing (a gamepad node without labelle-gamepad) with a
-    // clear error instead of a "no module named" at game compile (#1001).
+    // plugin is missing with a clear error instead of a "no module
+    // named" at game compile (#1001).
     const flow_plugin_names = try allocator.alloc([]const u8, cfg.plugins.len);
     defer allocator.free(flow_plugin_names);
     for (cfg.plugins, flow_plugin_names) |p, *n| n.* = p.name;
