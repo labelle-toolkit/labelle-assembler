@@ -75,10 +75,10 @@ pub const BackendManifestV2 = struct {
     /// dropped. Feeds `capabilities.validate` (the resolve-time negotiation
     /// seam). Dropping it from v2 would let a backend opt into v2 and thereby
     /// bypass the check third-party providers are gated on. Same nominal type
-    /// and back-compat rule as v1: an empty set only warns; a non-empty set
-    /// opts into enforcement. Defaulted so a v2 manifest predating a given
-    /// capability still parses.
-    capabilities: []const config.Capability = &.{},
+    /// and back-compat rule as v1: a manifest WITHOUT the field (null) only
+    /// warns; any declared set, an explicit empty `.{}` included, opts into
+    /// enforcement.
+    capabilities: ?[]const config.Capability = null,
 
     /// Curated post-fx passes this backend implements (labelle-gfx#305 P2/P3) —
     /// the DATA mirror of `core.postFxCapabilities(...)`, carried on the v2
@@ -630,8 +630,8 @@ test "BackendManifestV2: a synthetic v2 manifest parses with the right fields" {
     try testing.expectEqualStrings("labelle.demo", m.id.?);
 
     // capabilities carried forward (v1 negotiation retained in v2)
-    try testing.expectEqual(@as(usize, 3), m.capabilities.len);
-    try testing.expectEqual(config.Capability.screenshots, m.capabilities[0]);
+    try testing.expectEqual(@as(usize, 3), m.capabilities.?.len);
+    try testing.expectEqual(config.Capability.screenshots, m.capabilities.?[0]);
 
     // modules + default root_alias (null → assembler derives backend_<name>)
     try testing.expectEqual(@as(usize, 2), m.modules.len);

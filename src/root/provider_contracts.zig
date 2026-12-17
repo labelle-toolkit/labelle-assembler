@@ -130,7 +130,7 @@ pub fn checkProvider(
         v.id = try validatedId(arena, cfg, if (pm) |x| x.id else null);
         if (try contractProblem(arena, cfg, .{
             .manifest_id = if (pm) |x| x.id else null,
-            .declared = if (pm) |x| x.capabilities else &.{},
+            .declared = if (pm) |x| x.capabilities else null,
             .declares_privileged = false,
             .post_fx = if (pm) |x| x.post_fx_passes else null,
         }, opts)) |p| {
@@ -284,7 +284,7 @@ fn exists(path: []const u8) bool {
 /// The identity/capability slice of a resolved manifest (v2 or legacy).
 const ContractInput = struct {
     manifest_id: ?[]const u8,
-    declared: []const config.Capability,
+    declared: ?[]const config.Capability,
     declares_privileged: bool,
     post_fx: ?[]const config.PostFxKind,
 };
@@ -368,7 +368,7 @@ pub fn validateProviderContracts(
 
     const maybe_pm = try manifest_splice.loadProviderManifest(allocator, cfg, game_dir);
     const manifest_id: ?[]const u8 = if (maybe_pm) |pm| pm.id else null;
-    const declared: []const config.Capability = if (maybe_pm) |pm| pm.capabilities else &.{};
+    const declared: ?[]const config.Capability = if (maybe_pm) |pm| pm.capabilities else null;
     // Post-fx passes the backend advertises — OPTIONAL: null = no manifest, or an
     // older manifest with no `.post_fx_passes` field, in which case the resolve-
     // time check skips silently. See `capabilities.warnUnsupportedPostFx`.
@@ -385,7 +385,7 @@ fn validateProviderContractsInner(
     allocator: std.mem.Allocator,
     cfg: ProjectConfig,
     manifest_id: ?[]const u8,
-    declared: []const config.Capability,
+    declared: ?[]const config.Capability,
     declares_privileged: bool,
     backend_post_fx: ?[]const config.PostFxKind,
     is_tests_target: bool,
