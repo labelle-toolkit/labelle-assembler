@@ -164,14 +164,19 @@ fn ensureEmsdkActivated(b: *std.Build) void {
     // may live under `EM_CACHE` or still be cold, and the backend fills it
     // at configure time. Anything less falls through to the zig-pkg check,
     // as the backend falls back to the package then.
+    // A Windows emsdk installs `emcc.bat` (and `.py`/`.ps1`), never an
+    // extensionless `emcc`; a newer one may ship `emcc.exe` instead. Both
+    // probes below accept any of the host's names.
+    const emcc_names: []const []const u8 = if (@import("builtin").os.tag == .windows) &.{ "emcc.bat", "emcc.exe" } else &.{"emcc"};
     if (b.graph.environ_map.get("EMSDK")) |emsdk_root| {
         if (emsdk_root.len != 0) {
-            const emcc_name = if (@import("builtin").os.tag == .windows) "emcc.bat" else "emcc";
-            const managed_emcc = b.pathJoin(&.{ emsdk_root, "upstream", "emscripten", emcc_name });
             const em_config = b.pathJoin(&.{ emsdk_root, ".emscripten" });
-            if (std.Io.Dir.cwd().access(io, managed_emcc, .{})) |_| {
-                if (std.Io.Dir.cwd().access(io, em_config, .{})) |_| return else |_| {}
-            } else |_| {}
+            for (emcc_names) |emcc_name| {
+                const managed_emcc = b.pathJoin(&.{ emsdk_root, "upstream", "emscripten", emcc_name });
+                if (std.Io.Dir.cwd().access(io, managed_emcc, .{})) |_| {
+                    if (std.Io.Dir.cwd().access(io, em_config, .{})) |_| return else |_| {}
+                } else |_| {}
+            }
         }
     }
     // `lazyDependency`, not `dependency`: the root zon may declare emsdk
@@ -183,7 +188,10 @@ fn ensureEmsdkActivated(b: *std.Build) void {
     // path), not a string: probe through it so the answer does not
     // depend on the directory `zig build` was started from.
     const root = emsdk_dep.builder.root;
-    root.access(io, b.pathJoin(&.{ "upstream", "emscripten", "emcc" }), .{}) catch {
+    const activated = for (emcc_names) |emcc_name| {
+        if (root.access(io, b.pathJoin(&.{ "upstream", "emscripten", emcc_name }), .{})) |_| break true else |_| {}
+    } else false;
+    if (!activated) {
         std.debug.print(
             \\
             \\[labelle] Emscripten (emsdk) is fetched but not activated — the wasm
@@ -196,5 +204,5 @@ fn ensureEmsdkActivated(b: *std.Build) void {
             \\
         , .{root});
         std.process.exit(1);
-    };
+    }
 }

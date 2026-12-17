@@ -85,7 +85,8 @@ class Run:
         # A copy outside the checkout: a binary inside a toolkit checkout finds
         # sibling repositories and builds them instead of the declared releases
         # (cache.local.findRepoRoot), as test/clean_home_install_e2e.py notes.
-        binary = root / 'bin/labelle-assembler'
+        # Windows runs only a file named .exe (CreateProcess appends it).
+        binary = root / ('bin/labelle-assembler.exe' if os.name == 'nt' else 'bin/labelle-assembler')
         binary.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(Path(args.assembler).resolve(), binary)
         self.assembler = str(binary)
@@ -167,8 +168,11 @@ class Run:
                 zon = d / 'build.zig.zon'
                 zon.write_text(zon.read_text().replace(bad.group(1), good.group(1)))
             elif emsdk:
+                sdk = d / emsdk.group(1)
+                # Windows ships the launcher as emsdk.bat; `./emsdk` is the POSIX script.
+                launcher = [str(sdk / 'emsdk.bat')] if os.name == 'nt' else ['./emsdk']
                 for step in ('install', 'activate'):
-                    self.sh(['./emsdk', step, 'latest'], d / emsdk.group(1), env)
+                    self.sh([*launcher, step, 'latest'], sdk, env)
             elif 'needs an activated Emscripten SDK' in out and not env.get('EMSDK'):
                 # labelle-web's bridge compiles against an activated EMSDK (the
                 # CLI's `web/toolchain` hook sets it). Use the package just activated.
@@ -295,7 +299,9 @@ class Run:
         shutil.copytree(d / '.labelle/deps/labelle-web', local)
         (local / 'LOCAL_OVERRIDE_997').write_text('marker\n')
         env3 = self.env('wasm-local')
-        d3 = self.project('wasm-local', BGFX, [('web', f'local:{local}', WEB)])
+        # as_posix: a Windows path's backslashes are escapes inside a ZON string
+        # (`D:\wasm\web-local` does not parse); forward slashes work on every host.
+        d3 = self.project('wasm-local', BGFX, [('web', f'local:{local.as_posix()}', WEB)])
         self.generate(d3, env3, '--platform', 'wasm')
         check((d3 / '.labelle/deps/labelle-web/LOCAL_OVERRIDE_997').exists(), 'wasm: a local: Web override is the provider')
         check(not self.fetched('wasm-local', 'labelle_web'), 'wasm: the override fetched no remote labelle-web')
@@ -361,7 +367,7 @@ class Run:
         shutil.copytree(src, local)
         (local / 'LOCAL_OVERRIDE_997').write_text('marker\n')
         env = self.env('a-local')
-        d = self.project('a-local', BGFX, [('android', f'local:{local}', ANDROID)])
+        d = self.project('a-local', BGFX, [('android', f'local:{local.as_posix()}', ANDROID)])
         self.generate(d, env, '--platform', 'android')
         check((d / '.labelle/deps/labelle-android/LOCAL_OVERRIDE_997').exists(), 'android: a local: override is the provider')
         check(not self.fetched('a-local', 'labelle_android'), 'android: the override fetched no remote labelle-android')
@@ -398,7 +404,9 @@ class Run:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--assembler', default='zig-out/bin/labelle-assembler')
+    # `zig build` names the binary labelle-assembler.exe on Windows; an explicit
+    # --assembler is used as given.
+    parser.add_argument('--assembler', default='zig-out/bin/labelle-assembler' + ('.exe' if os.name == 'nt' else ''))
     parser.add_argument('--assembler-version', required=True,
                         help='released assembler the projects pin (its bundled packages are fetched)')
     parser.add_argument('--core', default=CORE, help=f'core pin under test (default {CORE})')
