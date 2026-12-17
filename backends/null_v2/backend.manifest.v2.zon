@@ -35,7 +35,7 @@
         .{ .name = "window", .source = "src/window.zig" },
     },
 
-    // No dep_options: the null backend-dep takes no gamepad/gui/imgui toggles.
+    // No dep_options: the null backend-dep takes no gui/imgui toggles.
     // No system_libs / frameworks: null links nothing native.
 
     .platforms = .{

@@ -58,6 +58,11 @@ pub fn manifestReadMessage(arena: std.mem.Allocator, err: anyerror, backend: []c
             "(`.platforms.ios`, `.frameworks.ios`, `.system_libs.ios`, the `.ios` capability).",
         .{ backend, file, pkg_dir },
     );
+    if (err == error.BackendManifestPredatesGamepadPlugin) {
+        var out: std.Io.Writer.Allocating = .init(arena);
+        try @import("../removed_gamepad.zig").writeManifestMessage(&out.writer, backend, file, pkg_dir);
+        return out.written();
+    }
     return arena.print("labelle-assembler: backend '{s}': {s} at '{s}' could not be read ({s}).", .{ backend, file, pkg_dir, @errorName(err) });
 }
 
@@ -130,7 +135,7 @@ pub fn checkProvider(
         v.id = try validatedId(arena, cfg, if (pm) |x| x.id else null);
         if (try contractProblem(arena, cfg, .{
             .manifest_id = if (pm) |x| x.id else null,
-            .declared = if (pm) |x| x.capabilities else &.{},
+            .declared = if (pm) |x| x.capabilities else null,
             .declares_privileged = false,
             .post_fx = if (pm) |x| x.post_fx_passes else null,
         }, opts)) |p| {
@@ -284,7 +289,7 @@ fn exists(path: []const u8) bool {
 /// The identity/capability slice of a resolved manifest (v2 or legacy).
 const ContractInput = struct {
     manifest_id: ?[]const u8,
-    declared: []const config.Capability,
+    declared: ?[]const config.Capability,
     declares_privileged: bool,
     post_fx: ?[]const config.PostFxKind,
 };
@@ -337,9 +342,9 @@ fn contractProblem(arena: std.mem.Allocator, cfg: ProjectConfig, in: ContractInp
 /// headless test HARNESS while keeping the rest of the project config (e.g.
 /// `resolved_gui = imgui`), so `requiredCapabilities(cfg)` still derives the
 /// REAL backend's needs (`.raw_gui_adapter`, …). The forced-null harness never
-/// builds the real GUI/gamepad, so requiring it to satisfy those capabilities
+/// builds the real GUI, so requiring it to satisfy those capabilities
 /// is wrong — and now that null ships a v2 manifest declaring only `.headless`,
-/// the opted-in gate would hard-fail `zig build test` for any GUI/gamepad
+/// the opted-in gate would hard-fail `zig build test` for any GUI
 /// project. Identity + id-collision checks stay ON for the tests target (cheap
 /// and still valid); only the capability REQUIREMENT check is skipped. The real
 /// exe target (`is_tests_target = false`) is unaffected — a GUI project whose
@@ -368,7 +373,7 @@ pub fn validateProviderContracts(
 
     const maybe_pm = try manifest_splice.loadProviderManifest(allocator, cfg, game_dir);
     const manifest_id: ?[]const u8 = if (maybe_pm) |pm| pm.id else null;
-    const declared: []const config.Capability = if (maybe_pm) |pm| pm.capabilities else &.{};
+    const declared: ?[]const config.Capability = if (maybe_pm) |pm| pm.capabilities else null;
     // Post-fx passes the backend advertises — OPTIONAL: null = no manifest, or an
     // older manifest with no `.post_fx_passes` field, in which case the resolve-
     // time check skips silently. See `capabilities.warnUnsupportedPostFx`.
@@ -385,7 +390,7 @@ fn validateProviderContractsInner(
     allocator: std.mem.Allocator,
     cfg: ProjectConfig,
     manifest_id: ?[]const u8,
-    declared: []const config.Capability,
+    declared: ?[]const config.Capability,
     declares_privileged: bool,
     backend_post_fx: ?[]const config.PostFxKind,
     is_tests_target: bool,

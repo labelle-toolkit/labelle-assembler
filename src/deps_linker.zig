@@ -20,51 +20,6 @@ pub const DepEntry = struct {
     abs_path: []const u8,
 };
 
-/// Whether the shared SDL desktop-gamepad sub-package (`backends/sdl_gamepad`)
-/// is staged for `cfg`. Built-in-specific: bgfx whose EFFECTIVE
-/// gamepad source resolves to `.auto` (via `cfg.effectiveGamepad()` — so bgfx
-/// with an absent `.gamepad` resolves to `.none` and stages nothing, per
-/// assembler#533). An EXTERNAL backend is self-contained — it stages none of these
-/// sub-packages (it declares its own gamepad source in its staged zon), so the
-/// gate is OFF regardless of the enum. This is the exact predicate the
-/// `if (!cfg.isExternal()) switch (cfg.effectiveBackend())` site below uses, factored out
-/// so it's unit-testable without disk I/O.
-///
-/// DEFENSIVE DEAD CODE (post-#386 Phase 6c): every `Backend` tag now resolves to
-/// an external provider via `builtinProvider`, so `isExternal()` is true for
-/// EVERY config and the `.bgfx` arm below is unreachable —
-/// pinned by the "stagesSdlGamepad: every built-in is now external" test. Kept
-/// (not deleted) for a future bundled backend; do NOT add new tags here
-/// (assembler#501 forbids enum growth).
-pub fn stagesSdlGamepad(cfg: ProjectConfig) bool {
-    if (cfg.isExternal()) return false;
-    return switch (cfg.effectiveBackend() orelse return false) {
-        // Route through the resolver (never read `cfg.gamepad` directly): a bgfx
-        // project with an ABSENT `.gamepad` resolves to `.none` (assembler#533),
-        // so it stages no SDL.
-        .bgfx => cfg.effectiveGamepad() == .auto,
-        else => false,
-    };
-}
-
-/// Whether the shared Android gamepad sub-package (`backends/android_gamepad`)
-/// is staged for `cfg`. Built-in-specific: bgfx. OFF for an external
-/// backend (self-contained). Mirrors the gated `switch (cfg.effectiveBackend())` site below.
-///
-/// DEFENSIVE DEAD CODE (post-#386 Phase 6c): every `Backend` tag now resolves to
-/// an external provider via `builtinProvider`, so `isExternal()` is true for
-/// EVERY config and the `.bgfx` arm below is unreachable — pinned by the
-/// "stagesAndroidGamepad: every built-in is now external" test. Kept (not
-/// deleted) for a future bundled backend; do NOT add new tags here
-/// (assembler#501 forbids enum growth).
-pub fn stagesAndroidGamepad(cfg: ProjectConfig) bool {
-    if (cfg.isExternal()) return false;
-    return switch (cfg.effectiveBackend() orelse return false) {
-        .bgfx => true,
-        else => false,
-    };
-}
-
 pub const DepsLinkOptions = struct {
     /// True (default) removes top-level `deps/` entries this pass did not
     /// stage (a dropped plugin, a switched backend) — except `keep`. Every
@@ -146,7 +101,7 @@ pub fn createDepsLinks(
         // freeDepEntries). The errdefers cover only the allocate→append window —
         // on success this inner block exits normally so they don't fire; on any
         // error up to and including the append they free the not-yet-moved
-        // allocations. Scoped tightly so the later gamepad appends (also failable)
+        // allocations. Scoped tightly so a later append (also failable)
         // can't re-trigger them into a double-free. `subpath` is never moved, so
         // it's a plain `defer`.
         {
@@ -168,59 +123,6 @@ pub fn createDepsLinks(
                 if (!bp.isLocal()) cache.warnIfLocallySourced(allocator, bp.name, bp.version, backend_path);
             }
             try deps.append(allocator, .{ .zon_name = backend_info.zon_name, .link_name = backend_info.link_name, .abs_path = backend_path });
-        }
-
-        // Backend-owned transitive sub-package: the shared windowless-SDL
-        // desktop gamepad source (`backends/sdl_gamepad/`, core#28). A
-        // desktop backend declares it as a relative-path dep
-        // (`.labelle_sdl_gamepad = .{ .path = "../sdl_gamepad" }`) in its own
-        // build.zig.zon. The backend zon is staged verbatim into
-        // .labelle/deps/labelle-<backend>/ (its `.path` is NOT rewritten — only
-        // local plugins/gui are), so `../sdl_gamepad` resolves to
-        // .labelle/deps/sdl_gamepad. Stage the sub-package there under exactly
-        // that link name so the path resolves. Other backends don't depend on
-        // it, so only register it for bgfx. Gated on
-        // `cfg.effectiveGamepad() == .auto`: the opt-out (`.none`, core#28 slice
-        // 5 — and the assembler#533 bgfx default when `.gamepad` is absent) does
-        // NOT stage the sub-package at all, so no SDL ends up in the build. (bgfx
-        // desktop reads gamepads through GLFW by default (#315) but GLFW can't
-        // decode Switch-mode Nintendo pads; routing the desktop getters through
-        // the SDL HIDAPI source fixes that.)
-        // Built-in-specific sub-package: skipped entirely for an EXTERNAL
-        // backend, which is self-contained — its staged `build.zig.zon`
-        // declares whatever gamepad source it needs. (`switch (cfg.effectiveBackend())` is
-        // meaningless for an external backend with no enum tag.)
-        if (stagesSdlGamepad(cfg)) {
-            const gp_path = try cache.resolveBundledPackage(allocator, cfg.labelle_version, cfg.assembler_version, project_dir, "backends/sdl_gamepad");
-            try deps.append(allocator, .{
-                .zon_name = try allocator.dupe(u8, "labelle_sdl_gamepad"),
-                .link_name = try allocator.dupe(u8, "sdl_gamepad"),
-                .abs_path = gp_path,
-            });
-        }
-
-        // Backend-owned transitive sub-package: the shared Android gamepad
-        // source (`backends/android_gamepad/`, #310 Stage 4 — the #250 state
-        // machine + #248 InputManager JNI glue). The bgfx
-        // backend declares it as a relative-path dep
-        // (`.labelle_android_gamepad = .{ .path = "../android_gamepad" }`) in
-        // its own build.zig.zon. The backend zon is staged verbatim into
-        // .labelle/deps/labelle-<backend>/ (its `.path` is NOT rewritten), so
-        // `../android_gamepad` resolves to .labelle/deps/android_gamepad —
-        // stage the sub-package there under exactly that link name. The
-        // backend imports the `android_gamepad` MODULE on every target (its
-        // Android-only symbols are internally gated), so this is staged
-        // unconditionally for it — NOT gated on `cfg.gamepad` (unlike SDL,
-        // it pulls no system library and is a no-op off Android).
-        // Built-in-specific sub-package: skipped for an external backend (self-
-        // contained; its staged zon declares its own Android gamepad source).
-        if (stagesAndroidGamepad(cfg)) {
-            const agp_path = try cache.resolveBundledPackage(allocator, cfg.labelle_version, cfg.assembler_version, project_dir, "backends/android_gamepad");
-            try deps.append(allocator, .{
-                .zon_name = try allocator.dupe(u8, "labelle_android_gamepad"),
-                .link_name = try allocator.dupe(u8, "android_gamepad"),
-                .abs_path = agp_path,
-            });
         }
     }
 
@@ -867,45 +769,3 @@ test "rewriteZonPaths: a package file named 'build.zig.zon.tmp' survives the rew
 }
 
 // syncTree (the staging primitive) is tested in deps_sync.zig.
-
-// ── External-backend gating (open-config, epic #386 Phase 5) ─────────
-
-test "stagesSdlGamepad: every built-in is now external → stages NOTHING" {
-    // As of #386 Phase 6c ALL built-ins
-    // resolve to external provider packages, so `isExternal()` is true for every
-    // bare `.backend = .<tag>` config and the behavioral switch is gated OFF: an
-    // external backend is self-contained and carries its own gamepad source, so
-    // the assembler never stages the sibling sub-package — even with
-    // `.gamepad = .auto`. (The `.bgfx` switch arm is now
-    // defensive dead code, reachable only if a future backend ships bundled.)
-    inline for (@typeInfo(config.Backend).@"enum".field_names) |f_name| {
-        const tag = @field(config.Backend, f_name);
-        try std.testing.expect(!stagesSdlGamepad(.{ .name = "g", .backend = tag, .gamepad = .auto }));
-        try std.testing.expect(!stagesSdlGamepad(.{ .name = "g", .backend = tag, .gamepad = .none }));
-    }
-}
-
-test "stagesSdlGamepad/AndroidGamepad: an external backend stages NEITHER" {
-    // The behavioral switches are skipped for an external backend: it is
-    // self-contained, so no built-in gamepad sub-package is staged — even
-    // though `.gamepad = .auto` (default) and `.backend` is whatever (ignored).
-    const cfg = config.ProjectConfig{
-        .name = "stubgame",
-        .backend_package = .{ .name = "stubbackend", .repo = "local:../stub" },
-        .gamepad = .auto,
-    };
-    try std.testing.expect(cfg.isExternal());
-    try std.testing.expect(!stagesSdlGamepad(cfg));
-    try std.testing.expect(!stagesAndroidGamepad(cfg));
-}
-
-test "stagesAndroidGamepad: every built-in is now external → stages NOTHING" {
-    // Same as the SDL case: post-#386 every built-in resolves to an external
-    // provider, so the android-gamepad staging switch is gated OFF for them all
-    // Each external backend carries its own android gamepad
-    // source; the `.bgfx` switch arm is now defensive dead code.
-    inline for (@typeInfo(config.Backend).@"enum".field_names) |f_name| {
-        const tag = @field(config.Backend, f_name);
-        try std.testing.expect(!stagesAndroidGamepad(.{ .name = "g", .backend = tag }));
-    }
-}

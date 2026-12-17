@@ -18,8 +18,8 @@
 //!       .repo, .version }` naming the SAME first-party package is inserted
 //!       next to `.backend` (and `.backend = .<default>` is inserted too when
 //!       the project had none: an explicit package with no `.backend` would
-//!       otherwise leave `effectiveBackend()` with no tag and change e.g.
-//!       the gamepad default). To go back to the
+//!       otherwise leave `effectiveBackend()` with no tag and change every
+//!       tag-keyed default). To go back to the
 //!       tracking shorthand, delete `.backend_package`.
 //!
 //! ## What it refuses or leaves alone
@@ -238,7 +238,6 @@ fn roundTrips(a: std.mem.Allocator, before: ProjectConfig, new_content: []const 
         std.mem.eql(u8, bp.repo, want.repo) and
         std.mem.eql(u8, after.backendName(), before.backendName()) and
         after.effectiveBackend() == before.effectiveBackend() and
-        after.effectiveGamepad() == before.effectiveGamepad() and
         std.mem.eql(u8, after.core_version, before.core_version) and
         std.mem.eql(u8, after.engine_version, before.engine_version) and
         std.mem.eql(u8, after.gfx_version, before.gfx_version) and
@@ -642,7 +641,7 @@ test "upgrade backend: shorthand-only with a version writes an explicit .backend
     try testing.expect(cfg.isEnumTagBacked());
 }
 
-test "upgrade backend: no .backend at all inserts .backend = .bgfx with the package, so effectiveBackend and the gamepad default do not move" {
+test "upgrade backend: no .backend at all inserts .backend = .bgfx with the package, so effectiveBackend does not move" {
     var ar = Arena.init();
     defer ar.deinit();
     const src = ".{ .name = \"g\", .core_version = \"2.1.0\", .engine_version = \"3.4.1\", .gfx_version = \"2.2.0\" }";
@@ -655,7 +654,7 @@ test "upgrade backend: no .backend at all inserts .backend = .bgfx with the pack
     );
     const after = try parse(ar.a(), out.content);
     try testing.expectEqual(config.Backend.bgfx, after.effectiveBackend().?);
-    try testing.expectEqual(before.effectiveGamepad(), after.effectiveGamepad());
+    try testing.expectEqual(before.effectiveBackend(), after.effectiveBackend());
     try testing.expectEqualStrings("0.31.0", after.backend_package.?.version);
 }
 
@@ -755,7 +754,7 @@ test "upgrade backend: a pairing below the backend's core floor is refused with 
     var ar = Arena.init();
     defer ar.deinit();
     // bgfx 0.21.0 on the core 2.0.0 line is coherent; the default bgfx
-    // (>= 0.26.0) needs core >= 2.1.0 — a compile break.
+    // (>= 0.55.0) needs core >= 3.2.0 — a compile break.
     const explicit = ".{ .name = \"g\", .backend = .bgfx, .core_version = \"2.0.0\", .engine_version = \"3.0.0\", .gfx_version = \"2.0.0\", .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.21.0\" } }";
     const r = try plan(ar.a(), explicit, null);
     try testing.expectEqual(Outcome.Kind.refuse, r.kind);
@@ -769,8 +768,8 @@ test "upgrade backend: a pairing below the backend's core floor is refused with 
     })).?;
     var buf: [512]u8 = undefined;
     try testing.expect(std.mem.startsWith(u8, r.message, v.describe(&buf)));
-    try testing.expect(std.mem.indexOf(u8, r.message, "requires labelle-core >= 2.1.0") != null);
-    try testing.expect(std.mem.indexOf(u8, r.message, "upgrade core 2.1.0") != null);
+    try testing.expect(std.mem.indexOf(u8, r.message, "requires labelle-core >= 3.2.0") != null);
+    try testing.expect(std.mem.indexOf(u8, r.message, "upgrade core 3.2.0") != null);
 
     // The shorthand path runs the same gate on the package it would write.
     const shorthand = ".{ .name = \"g\", .backend = .bgfx, .core_version = \"2.0.0\", .engine_version = \"3.0.0\", .gfx_version = \"2.0.0\" }";
@@ -790,7 +789,7 @@ test "upgrade backend: a no-op still reports a pairing that is already below a f
     try testing.expectEqual(Outcome.Kind.noop, out.kind);
     try testing.expectEqual(@as(usize, 1), out.warnings.len);
     try testing.expect(std.mem.indexOf(u8, out.warnings[0], "already trips a floor") != null);
-    try testing.expect(std.mem.indexOf(u8, out.warnings[0], "requires labelle-core >= 2.1.0") != null);
+    try testing.expect(std.mem.indexOf(u8, out.warnings[0], "requires labelle-core >= 3.2.0") != null);
     // A coherent project's no-op is silent.
     const ok = try plan(ar.a(), ".{ .name = \"g\", .backend = .null }", null);
     try testing.expectEqual(@as(usize, 0), ok.warnings.len);
@@ -813,7 +812,7 @@ test "upgrade backend: idempotent — a second run is a no-op and leaves the byt
     const inputs = [_][]const u8{
         ".{\n    .name = \"g\",\n    .backend = .null,\n}\n",
         ".{ .name = \"g\", .backend = .null, .backend_package = .{ .name = \"null\", .repo = \"github.com/labelle-toolkit/labelle-null\", .version = \"0.6.0\" } }",
-        ".{ .name = \"g\", .core_version = \"2.1.0\", .engine_version = \"3.4.1\", .gfx_version = \"2.2.0\" }",
+        ".{ .name = \"g\", .core_version = \"3.2.0\", .engine_version = \"6.2.2\", .gfx_version = \"3.0.0\" }",
     };
     for (inputs) |src| {
         for ([_]?[]const u8{ null, "0.99.0" }) |req| {
@@ -882,19 +881,19 @@ test "upgrade backend: versions are strict semver — 1.2.3.4, 1.2, v1.2.3 inval
 test "upgrade backend: a no-op judges a pre-release pin already in the file by its MAJOR.MINOR.PATCH" {
     var ar = Arena.init();
     defer ar.deinit();
-    // A hand-edited bgfx 0.55.0-rc.1 (newer than the default, so a bare run
-    // is a no-op) on core 2.0.0. As 0.55.0 it trips bgfx >= 0.26.0's
-    // core >= 2.1.0 floor; unnormalised, the floor table would skip it.
-    const src = ".{ .name = \"g\", .backend = .bgfx, .core_version = \"2.0.0\", .engine_version = \"3.0.0\", .gfx_version = \"2.0.0\", .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.55.0-rc.1\" } }";
+    // A hand-edited bgfx 0.57.0-rc.1 (newer than the default, so a bare run
+    // is a no-op) on core 2.0.0. As 0.57.0 it trips bgfx >= 0.55.0's
+    // core >= 3.2.0 floor; unnormalised, the floor table would skip it.
+    const src = ".{ .name = \"g\", .backend = .bgfx, .core_version = \"2.0.0\", .engine_version = \"3.0.0\", .gfx_version = \"2.0.0\", .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.57.0-rc.1\" } }";
     const out = try plan(ar.a(), src, null);
     try testing.expectEqual(Outcome.Kind.noop, out.kind);
     try testing.expectEqual(@as(usize, 1), out.warnings.len);
     try testing.expect(std.mem.indexOf(u8, out.warnings[0], "already trips a floor") != null);
-    try testing.expect(std.mem.indexOf(u8, out.warnings[0], "requires labelle-core >= 2.1.0") != null);
+    try testing.expect(std.mem.indexOf(u8, out.warnings[0], "requires labelle-core >= 3.2.0") != null);
     // Mechanism: the floor table itself judges the raw pin (the same verdict
     // `generate` reaches), quoting it as written.
     const fv = (try version_floors.configBackendCoreFloorViolation(try parse(ar.a(), src))).?;
-    try testing.expectEqualStrings("0.55.0-rc.1", fv.backend_version);
+    try testing.expectEqualStrings("0.57.0-rc.1", fv.backend_version);
 }
 
 test "upgrade backend: .backend sharing a line with a later last field keeps valid separators" {

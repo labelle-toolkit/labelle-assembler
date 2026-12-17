@@ -239,15 +239,6 @@ jobs:
         with:
           version: 0.17.1
 
-      # SDL2 for the gamepad-sim harness below (it links the system SDL2).
-      # Nothing else in this lane builds a windowed backend: every example
-      # built here runs on the headless null backend, and the bgfx showcase
-      # games are generate-only (built in `bgfx-examples-pinned`).
-      - name: Install SDL2 system libs (gamepad-sim harness)
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libsdl2-dev
-
       - name: Build labelle-assembler
         run: cd labelle-assembler && zig build
 
@@ -343,20 +334,6 @@ jobs:
           zig build
           test -x zig-out/bin/example_external_null
           echo "PASS: external backend fetched + staged self-contained + codegen + build OK"
-
-      # Hardware-free RUNTIME check of the shared sdl_gamepad source
-      # (backends/sdl_gamepad/sim — see its README). Attaches an
-      # in-process SDL2 virtual gamecontroller, drives every button and
-      # axis, and asserts the toolkit Source reports each one back with
-      # the correct canonical mapping. A build only proves the source
-      # COMPILES; this proves connect detection,
-      # button routing, axis scaling/sign, and the synthesized
-      # analog-trigger button actually behave — headless, no window, no
-      # input devices on the runner needed.
-      - name: Run the gamepad-sim harness
-        run: |
-          cd labelle-assembler/backends/sdl_gamepad/sim
-          zig build run
 
       # The labelle-gamepad plugin in a generated game, at runtime
       # (labelle-assembler#953, gamepad Epic labelle-gamepad#1 Phase C).

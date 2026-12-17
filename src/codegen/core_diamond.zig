@@ -5,7 +5,7 @@
 //! the behavior of the ~8 hand-written `overrideImport` sites in
 //! `src/templates/build_zig.txt` EXACTLY, and the bug it prevents is invisible to
 //! `zig build test` — it only surfaces as a `@compileError`/type-mismatch during
-//! a cross-compile link in CI (two distinct `GamepadEvent`/`YAxis` types across
+//! a cross-compile link in CI (two distinct core types, `YAxis` say, across
 //! the engine↔backend seam).
 //!
 //! ## What this replaces (the current hand-written override sites)
@@ -23,11 +23,12 @@
 //!            tilemap}` sub-packages ← `labelle-core`
 //!   * `:71`  raylib `backend_input` ← `labelle-core`   (hyphen key; raylib
 //!            was removed since, labelle-assembler#941)
-//!   * `:85`  raylib transitive `sdl_gamepad` ← `labelle_core` (underscore,
-//!            guard; gone with raylib, #941)
+//!   * `:85`  raylib transitive SDL input sub-package ← `labelle_core`
+//!            (underscore, guard; gone with raylib, #941)
 //!   * `:141` sdl `backend_input` ← `labelle_core`  (UNDERSCORE — SDL spells it
 //!            differently, #258)
-//!   * `:162` bgfx transitive `sdl_gamepad` ← `labelle_core` (underscore, guard)
+//!   * `:162` bgfx transitive SDL input sub-package ← `labelle_core`
+//!            (underscore, guard; gone with the in-tree gamepad copies, #954)
 //!   * `:812` bgfx-android `backend_input` ← `labelle-core` (hyphen, guard, #310)
 //!
 //! ## The collapse (§5 "The collapse")
@@ -101,8 +102,8 @@ pub const ModuleSet = std.AutoHashMapUnmanaged(*Module, void);
 // ─────────────────────────────────────────────────────────────────────────
 
 /// True for either spelling of the core import key. The hyphenated
-/// `"labelle-core"` is the common spelling; SDL (#258) and several transitive
-/// gamepad sub-packages (#271) spell it with an underscore, `"labelle_core"`.
+/// `"labelle-core"` is the common spelling; SDL (#258) and transitive
+/// sub-packages (#271) spell it with an underscore, `"labelle_core"`.
 /// Missing either spelling reintroduces the exact mismatch each override site was
 /// added to fix.
 pub fn isCoreKey(key: []const u8) bool {
@@ -322,7 +323,7 @@ test "engine→gfx edge rewritten to gfx_mod, core alongside" {
 }
 
 // (c) Recursion reaches core imports nested one level down under a
-// non-core/non-gfx key (the transitive `input → sdl_gamepad → labelle_core`
+// non-core/non-gfx key (the transitive `input → sub_pkg → labelle_core`
 // shape of #271).
 test "recursion into nested non-core import unifies transitive core" {
     var g = TestGraph.init(testing.allocator);
@@ -332,17 +333,17 @@ test "recursion into nested non-core import unifies transitive core" {
     const gfx_mod = g.mod("gfx_mod");
     const stale_core = g.mod("stale_core");
     const input = g.mod("input");
-    const sdl_gamepad = g.mod("sdl_gamepad");
-    g.link(input, "sdl_gamepad", sdl_gamepad); // not core/gfx → recurse
-    g.link(sdl_gamepad, "labelle_core", stale_core); // underscore, transitive
+    const sub_pkg = g.mod("sub_pkg");
+    g.link(input, "sub_pkg", sub_pkg); // not core/gfx → recurse
+    g.link(sub_pkg, "labelle_core", stale_core); // underscore, transitive
 
     var visited: ModuleSet = .empty;
     defer visited.deinit(testing.allocator);
     unifyCoreDiamond(testing.allocator, input, core_mod, gfx_mod, &visited);
 
-    try expectImport(sdl_gamepad, "labelle_core", core_mod);
+    try expectImport(sub_pkg, "labelle_core", core_mod);
     try testing.expect(visited.contains(input));
-    try testing.expect(visited.contains(sdl_gamepad));
+    try testing.expect(visited.contains(sub_pkg));
 }
 
 // (d) Idempotence — running the walk a SECOND time (fresh visited set) over
@@ -355,12 +356,12 @@ test "idempotent: a second run over an already-unified graph is a no-op" {
     const gfx_mod = g.mod("gfx_mod");
     const engine = g.mod("engine");
     const input = g.mod("input");
-    const sdl_gamepad = g.mod("sdl_gamepad");
+    const sub_pkg = g.mod("sub_pkg");
     g.link(engine, "labelle-core", g.mod("stale_core_1"));
     g.link(engine, "labelle-gfx", g.mod("stale_gfx"));
     g.link(engine, "input", input);
-    g.link(input, "sdl_gamepad", sdl_gamepad);
-    g.link(sdl_gamepad, "labelle_core", g.mod("stale_core_2"));
+    g.link(input, "sub_pkg", sub_pkg);
+    g.link(sub_pkg, "labelle_core", g.mod("stale_core_2"));
 
     var v1: ModuleSet = .empty;
     defer v1.deinit(testing.allocator);
@@ -369,7 +370,7 @@ test "idempotent: a second run over an already-unified graph is a no-op" {
     // Snapshot the resolved edges after the first run.
     const after1_engine_core = engine.import_table.get("labelle-core").?;
     const after1_engine_gfx = engine.import_table.get("labelle-gfx").?;
-    const after1_sdl_core = sdl_gamepad.import_table.get("labelle_core").?;
+    const after1_sub_core = sub_pkg.import_table.get("labelle_core").?;
 
     var v2: ModuleSet = .empty;
     defer v2.deinit(testing.allocator);
@@ -377,11 +378,11 @@ test "idempotent: a second run over an already-unified graph is a no-op" {
 
     try testing.expectEqual(after1_engine_core, engine.import_table.get("labelle-core").?);
     try testing.expectEqual(after1_engine_gfx, engine.import_table.get("labelle-gfx").?);
-    try testing.expectEqual(after1_sdl_core, sdl_gamepad.import_table.get("labelle_core").?);
+    try testing.expectEqual(after1_sub_core, sub_pkg.import_table.get("labelle_core").?);
     // And of course they equal the singletons.
     try expectImport(engine, "labelle-core", core_mod);
     try expectImport(engine, "labelle-gfx", gfx_mod);
-    try expectImport(sdl_gamepad, "labelle_core", core_mod);
+    try expectImport(sub_pkg, "labelle_core", core_mod);
 }
 
 // (e) Absent-import no-op — a graph with no core/gfx imports anywhere is left
@@ -439,7 +440,7 @@ test "cyclic import graph terminates and still unifies core" {
 }
 
 // (g) A graph mirroring the REAL backend shape: engine → gfx + core, gfx →
-// core + a sub-package (camera) → core, and a backend input → sdl_gamepad →
+// core + a sub-package (camera) → core, and a backend input → sub_pkg →
 // core (underscore). The assembler runs the walk rooted at each provider
 // (engine, gfx_mod, input) with the two singletons; the whole graph must end
 // fully unified. Combines the fixed diamond (:28-30), the gfx sub-package
@@ -463,12 +464,12 @@ test "real backend shape fully unifies to the two singletons" {
     g.link(engine, "labelle-gfx", g.mod("engine_stale_gfx"));
     g.link(engine, "labelle-core", g.mod("engine_stale_core"));
 
-    // backend `input` reaches core transitively through sdl_gamepad
+    // backend `input` reaches core transitively through sub_pkg
     // (underscore key), like desktop bgfx.
     const input = g.mod("input");
-    const sdl_gamepad = g.mod("sdl_gamepad");
-    g.link(input, "sdl_gamepad", sdl_gamepad);
-    g.link(sdl_gamepad, "labelle_core", g.mod("gp_stale_core"));
+    const sub_pkg = g.mod("sub_pkg");
+    g.link(input, "sub_pkg", sub_pkg);
+    g.link(sub_pkg, "labelle_core", g.mod("gp_stale_core"));
 
     // The assembler runs the walk once per imported provider root, sharing the
     // singletons. A shared visited set across roots is fine (idempotent).
@@ -485,7 +486,7 @@ test "real backend shape fully unifies to the two singletons" {
     try expectImport(gfx_mod, "labelle-core", core_mod);
     try expectImport(camera, "labelle-core", core_mod);
     // Transitive underscore core (#271).
-    try expectImport(sdl_gamepad, "labelle_core", core_mod);
+    try expectImport(sub_pkg, "labelle_core", core_mod);
 }
 
 // The generated build.zig mirror must at least be syntactically valid Zig, so
