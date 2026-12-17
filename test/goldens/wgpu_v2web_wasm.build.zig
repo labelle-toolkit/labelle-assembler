@@ -162,9 +162,11 @@ fn ensureEmsdkActivated(b: *std.Build) void {
     // may live under `EM_CACHE` or still be cold, and the backend fills it
     // at configure time. Anything less falls through to the zig-pkg check,
     // as the backend falls back to the package then.
+    // A Windows emsdk installs `emcc.bat` (and `.py`/`.ps1`), never an
+    // extensionless `emcc`: both probes below look for the host's name.
+    const emcc_name = if (@import("builtin").os.tag == .windows) "emcc.bat" else "emcc";
     if (b.graph.environ_map.get("EMSDK")) |emsdk_root| {
         if (emsdk_root.len != 0) {
-            const emcc_name = if (@import("builtin").os.tag == .windows) "emcc.bat" else "emcc";
             const managed_emcc = b.pathJoin(&.{ emsdk_root, "upstream", "emscripten", emcc_name });
             const em_config = b.pathJoin(&.{ emsdk_root, ".emscripten" });
             if (std.Io.Dir.cwd().access(io, managed_emcc, .{})) |_| {
@@ -181,7 +183,7 @@ fn ensureEmsdkActivated(b: *std.Build) void {
     // path), not a string: probe through it so the answer does not
     // depend on the directory `zig build` was started from.
     const root = emsdk_dep.builder.root;
-    root.access(io, b.pathJoin(&.{ "upstream", "emscripten", "emcc" }), .{}) catch {
+    root.access(io, b.pathJoin(&.{ "upstream", "emscripten", emcc_name }), .{}) catch {
         std.debug.print(
             \\
             \\[labelle] Emscripten (emsdk) is fetched but not activated — the wasm

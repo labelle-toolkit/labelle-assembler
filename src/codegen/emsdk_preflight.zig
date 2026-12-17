@@ -113,9 +113,11 @@ pub const helper_fn =
     \\    // may live under `EM_CACHE` or still be cold, and the backend fills it
     \\    // at configure time. Anything less falls through to the zig-pkg check,
     \\    // as the backend falls back to the package then.
+    \\    // A Windows emsdk installs `emcc.bat` (and `.py`/`.ps1`), never an
+    \\    // extensionless `emcc`: both probes below look for the host's name.
+    \\    const emcc_name = if (@import("builtin").os.tag == .windows) "emcc.bat" else "emcc";
     \\    if (b.graph.environ_map.get("EMSDK")) |emsdk_root| {
     \\        if (emsdk_root.len != 0) {
-    \\            const emcc_name = if (@import("builtin").os.tag == .windows) "emcc.bat" else "emcc";
     \\            const managed_emcc = b.pathJoin(&.{ emsdk_root, "upstream", "emscripten", emcc_name });
     \\            const em_config = b.pathJoin(&.{ emsdk_root, ".emscripten" });
     \\            if (std.Io.Dir.cwd().access(io, managed_emcc, .{})) |_| {
@@ -132,7 +134,7 @@ pub const helper_fn =
     \\    // path), not a string: probe through it so the answer does not
     \\    // depend on the directory `zig build` was started from.
     \\    const root = emsdk_dep.builder.root;
-    \\    root.access(io, b.pathJoin(&.{ "upstream", "emscripten", "emcc" }), .{}) catch {
+    \\    root.access(io, b.pathJoin(&.{ "upstream", "emscripten", emcc_name }), .{}) catch {
     \\        std.debug.print(
     \\            \\
     \\            \\[labelle] Emscripten (emsdk) is fetched but not activated — the wasm
@@ -177,8 +179,13 @@ test "helper_fn names the exact activation command" {
 test "helper_fn checks the emcc path the opaque error complains about" {
     // The residual failure is `.../upstream/emscripten/emcc file_hash FileNotFound`;
     // the guard must probe exactly that path so it triggers on the same condition.
-    try std.testing.expect(std.mem.indexOf(u8, helper_fn, "\"upstream\", \"emscripten\", \"emcc\"") != null);
-    try std.testing.expect(std.mem.indexOf(u8, helper_fn, "root.access(io, b.pathJoin(&.{ \"upstream\", \"emscripten\", \"emcc\" }), .{})") != null);
+    // On a Windows host that file is `emcc.bat`: an activated Windows emsdk has
+    // no extensionless `emcc`, and probing for one reported every activated
+    // zig-pkg emsdk as not activated (labelle-bgfx#315).
+    try std.testing.expect(std.mem.indexOf(u8, helper_fn, "const emcc_name = if (@import(\"builtin\").os.tag == .windows) \"emcc.bat\" else \"emcc\";") != null);
+    try std.testing.expect(std.mem.indexOf(u8, helper_fn, "root.access(io, b.pathJoin(&.{ \"upstream\", \"emscripten\", emcc_name }), .{})") != null);
+    // One probe name for both the managed EMSDK and the zig-pkg emsdk.
+    try std.testing.expect(std.mem.indexOf(u8, helper_fn, "\"emscripten\", \"emcc\"") == null);
 }
 
 test "helper_fn defines the fn the call site invokes" {
