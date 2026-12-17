@@ -99,7 +99,19 @@ const BackendCoreFloor = struct {
 /// >= 2.1.0 declares (labelle-bgfx#137; the backend's build.zig.zon pins
 /// core 2.1.0 from 0.26.0 on). The builtin provider default is 0.30.0 and
 /// the scaffold trio's core is 2.1.0 — they move together.
+///
+/// bgfx >= 0.55.0 floors core >= 3.2.0 — a COMPILE break: the video player
+/// and the YUV uniform import core's `video_frames` (`ColorSpace`, `yuv`,
+/// `planes`; labelle-bgfx#302, labelle-core#97), a file core 3.1.0 does not
+/// have. The backend's build.zig.zon pins core 3.2.0 from 0.55.0 on, and the
+/// scaffold core moved to 3.2.0 with the 0.56.0 default (#954).
 const bgfx_core_floors = [_]BackendCoreFloor{
+    .{
+        .backend_at_least = "0.55.0",
+        .core_at_least = "3.2.0",
+        .severity = .compile_break,
+        .why = "the backend's video player imports core's `video_frames`, which only core >= 3.2.0 ships — it fails to compile",
+    },
     .{
         .backend_at_least = "0.26.0",
         .core_at_least = "2.1.0",
@@ -656,7 +668,8 @@ test "the resolved-config gate judges an explicit .backend_package init can neve
     builtin_old_core.gfx_version = "1.30.1";
     const v = (try configBackendCoreFloorViolation(builtin_old_core)) orelse return error.TestUnexpectedResult;
     try std.testing.expectEqual(FloorSeverity.compile_break, v.severity);
-    try std.testing.expectEqualStrings("2.1.0", v.core_floor);
+    // The default bgfx (0.56.0) floors core >= 3.2.0 (`video_frames`), the strictest hard floor.
+    try std.testing.expectEqualStrings("3.2.0", v.core_floor);
     try std.testing.expect((try verdict(builtin_old_core)).refused());
     // ...and the trio ITSELF is coherent there, so the refusal comes from
     // the backend table, not the trio one (assert which path ran).
@@ -892,29 +905,37 @@ test "init refuses --backend=bgfx --core-version=1.26.0 with a named diagnostic,
     // The front-door failure: the hard floor is the one reported (it is the
     // actionable one), the diagnostic names backend + REAL provider version,
     // the floor, the requested core, and recommends the curated core. Under
-    // the default provider (bgfx 0.30.0) the strictest hard floor is core
-    // 2.1.0 (`Blend.modulate2x`, bgfx >= 0.26.0) and every older core trips it.
+    // the default provider (bgfx 0.56.0) the strictest hard floor is core
+    // 3.2.0 (`video_frames`, bgfx >= 0.55.0) and every older core trips it.
     const v = (try backendCoreFloorViolation("bgfx", "1.26.0")) orelse return error.TestUnexpectedResult;
     try std.testing.expectEqual(FloorSeverity.compile_break, v.severity);
-    try std.testing.expectEqualStrings("2.1.0", v.core_floor);
-    try std.testing.expectEqualStrings("2.1.0", v.recommended_core);
+    try std.testing.expectEqualStrings("3.2.0", v.core_floor);
+    try std.testing.expectEqualStrings("3.2.0", v.recommended_core);
     const msg = v.describe(&buf);
-    const want = try std.mem.print(&want_buf, "bgfx {s} requires labelle-core >= 2.1.0; got 1.26.0 (", .{bgfx.version});
+    const want = try std.mem.print(&want_buf, "bgfx {s} requires labelle-core >= 3.2.0; got 1.26.0 (", .{bgfx.version});
     try std.testing.expect(std.mem.startsWith(u8, msg, want));
-    try std.testing.expect(std.mem.indexOf(u8, msg, "modulate2x") != null);
-    try std.testing.expect(std.mem.indexOf(u8, msg, "--core-version=2.1.0") != null);
+    try std.testing.expect(std.mem.indexOf(u8, msg, "video_frames") != null);
+    try std.testing.expect(std.mem.indexOf(u8, msg, "--core-version=3.2.0") != null);
 
     // The #736 curated core is now a compile break too (not a warning): the
     // default provider no longer compiles on it.
     const c = (try backendCoreFloorViolation("bgfx", "1.32.0")) orelse return error.TestUnexpectedResult;
     try std.testing.expectEqual(FloorSeverity.compile_break, c.severity);
-    try std.testing.expectEqualStrings("2.1.0", c.core_floor);
+    try std.testing.expectEqualStrings("3.2.0", c.core_floor);
     // ...and so is the PR #733 curated core 2.0.0 under the 0.30.0 default:
     // it predates `Blend.modulate2x`.
     const v2 = (try backendCoreFloorViolation("bgfx", "2.0.0")) orelse return error.TestUnexpectedResult;
     try std.testing.expectEqual(FloorSeverity.compile_break, v2.severity);
-    try std.testing.expectEqualStrings("2.1.0", v2.core_floor);
-    try std.testing.expect(std.mem.indexOf(u8, v2.describe(&buf), "modulate2x") != null);
+    try std.testing.expectEqualStrings("3.2.0", v2.core_floor);
+    // The older hard floors still apply to the providers they name.
+    const m = (try providerCoreFloorViolation(.bgfx, "0.30.0", "2.0.0")) orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqualStrings("2.1.0", m.core_floor);
+    try std.testing.expect(std.mem.indexOf(u8, m.describe(&buf), "modulate2x") != null);
+    // ...and core 3.1.0, the scaffold core before #954, trips the new one.
+    const v31 = (try backendCoreFloorViolation("bgfx", "3.1.0")) orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqual(FloorSeverity.compile_break, v31.severity);
+    try std.testing.expectEqualStrings("3.2.0", v31.core_floor);
+    try std.testing.expect((try providerCoreFloorViolation(.bgfx, "0.54.0", "3.1.0")) == null);
 
     // The CURATED (warn-and-scaffold) severity still exists for the older
     // provider: bgfx 0.20.0 over core 1.28.0 builds, so it is a WARNING.
@@ -926,9 +947,9 @@ test "init refuses --backend=bgfx --core-version=1.26.0 with a named diagnostic,
     try std.testing.expect(std.mem.indexOf(u8, wmsg, "requires") == null);
 
     // Accepted: the curated core, the scaffold's own default, and anything newer.
-    try std.testing.expect((try backendCoreFloorViolation("bgfx", "2.1.0")) == null);
+    try std.testing.expect((try backendCoreFloorViolation("bgfx", "3.2.0")) == null);
     try std.testing.expect((try backendCoreFloorViolation("bgfx", config.CORE_VERSION)) == null);
-    try std.testing.expect((try backendCoreFloorViolation("bgfx", "2.1")) == null);
+    try std.testing.expect((try backendCoreFloorViolation("bgfx", "3.2")) == null);
 
     // Not this validator's business: other backends, a non-release core pin,
     // a backend name the enum does not know (init's own parser rejects it).
@@ -971,7 +992,7 @@ test "a project.labelle with NO .backend resolves to bgfx and the builtin bgfx 0
     // Parse a real project.labelle source with the key absent, so the test
     // covers the ZON default and not just a struct literal.
     const src: [:0]const u8 =
-        \\.{ .name = "g", .y_axis = .down, .core_version = "2.1.0", .engine_version = "3.4.1", .gfx_version = "2.2.0" }
+        \\.{ .name = "g", .y_axis = .down, .core_version = "3.2.0", .engine_version = "6.2.2", .gfx_version = "3.0.0" }
     ;
     const cfg = try zon_owned.fromSliceAlloc(config.ProjectConfig, arena.allocator(), src, null, .{});
 
@@ -1029,11 +1050,11 @@ test "a project with NO .backend and a core below bgfx's floor is refused with a
     try std.testing.expectEqual(FloorSeverity.compile_break, v.severity);
     try std.testing.expectEqualStrings("bgfx", v.backend);
     try std.testing.expectEqualStrings("0.56.0", v.backend_version);
-    try std.testing.expectEqualStrings("2.1.0", v.core_floor);
+    try std.testing.expectEqualStrings("3.2.0", v.core_floor);
     var buf: [512]u8 = undefined;
     const msg = v.describe(&buf);
-    try std.testing.expect(std.mem.startsWith(u8, msg, "bgfx 0.56.0 requires labelle-core >= 2.1.0; got 2.0.0 ("));
-    try std.testing.expect(std.mem.indexOf(u8, msg, "--core-version=2.1.0") != null);
+    try std.testing.expect(std.mem.startsWith(u8, msg, "bgfx 0.56.0 requires labelle-core >= 3.2.0; got 2.0.0 ("));
+    try std.testing.expect(std.mem.indexOf(u8, msg, "--core-version=3.2.0") != null);
     // (`enforce` is `verdict` + the log line; calling it here would log an
     // error, which the test runner counts as a failure.)
 

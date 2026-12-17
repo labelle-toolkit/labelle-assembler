@@ -40,7 +40,7 @@
     .backend = .bgfx,
     // Explicit backend pin (matches the other showcase games) so the
     // resolved bgfx version is visible, not just the enum default.
-    .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.54.0" },
+    .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.56.0" },
     // Screen-native Y (y=0 at the top, +Y down) — tile row 0 is the top
     // of the .tmx, so map coords and world coords read identically.
     .y_axis = .down,
@@ -53,7 +53,7 @@
     .layers = .{
         .{ .name = "world", .order = 0, .space = .world },
     },
-    .core_version = "3.1.0",
+    .core_version = "3.2.0",
     .engine_version = "6.2.0",
     .gfx_version = "3.0.0",
     .labelle_version = "5.1.0",
