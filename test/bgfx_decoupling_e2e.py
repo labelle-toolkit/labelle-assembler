@@ -1,0 +1,386 @@
+#!/usr/bin/env python3
+"""Generated-game gate for the BGFX / Android / Web split (labelle-assembler#997,
+epic labelle-bgfx#301).
+
+Every scenario generates a real game from released packages, with a fresh
+LABELLE_HOME and Zig global cache of its own, and checks the build graph, not
+only the exit status. Scenarios:
+
+  desktop         bgfx desktop build. No labelle-android or labelle-web may be
+                  fetched, copied or imported. The renderer must not import a
+                  concrete provider.
+  desktop-video   bgfx's own desktop video tests (2/2 must run; needs ffmpeg).
+  wasm            bgfx + the project's Web provider, single and multi-threaded.
+                  Each build must link exactly one IndexedDB bridge and use only
+                  the project's provider. A renderer with no storage exports
+                  builds, and the storage call names the migration. A local
+                  override is honoured.
+  wasm-upgrade    Same-origin save upgrade from the previous release in Chromium
+                  (needs node + playwright-core): the old save is read, a new
+                  write survives a reload, and IndexedDB unavailable is reported.
+  android-matrix  Generate-level Android pins: the forbidden pairs fail with an
+                  actionable message, the provider comes only from the project,
+                  and a local override is honoured. Needs no NDK.
+  android-build   Builds the Android graphs (needs ANDROID_NDK_HOME): new bgfx +
+                  provider, and the transition pair old bgfx + new provider,
+                  each linking exactly one provider runtime.
+
+Usage:
+  python3 test/bgfx_decoupling_e2e.py --assembler-version 0.146.0 desktop wasm android-matrix
+Wasm needs no EMSDK: without one, the script activates the emsdk Zig package
+the game fetched (the command the build prints) and points EMSDK at it for
+labelle-web's bridge, as the CLI's `web/toolchain` hook does. Emulator/device checks (launch, surface recreation, input, audio,
+video on a device) are not run here; see docs/bgfx-provider-migration.md.
+"""
+import argparse
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+CORE, ENGINE, GFX = '3.2.0', '6.3.0', '3.0.0'
+BGFX = '0.59.0'                # no labelle-android / labelle-web dependency (#303, #304)
+BGFX_BUNDLED_STORAGE = '0.58.0'  # last release that ships browser storage itself
+BGFX_PRE_PROVIDER = '0.56.0'   # last release that pins labelle-android itself
+ANDROID, ANDROID_PRE_CONTRACT = '0.11.0', '0.8.0'
+WEB = '0.8.1'
+HERE = Path(__file__).resolve().parent
+PROVIDER_PACKAGES = ('labelle_android', 'labelle_web')
+
+SCENE = '''{
+    "name": "main",
+    "children": [
+        { "name": "box", "components": {
+            "Position": { "x": 400, "y": 300 },
+            "Shape": { "shape": { "rectangle": { "width": 32, "height": 32 } },
+                       "color": { "r": 60, "g": 120, "b": 220, "a": 255 }, "layer": "world" } } }
+    ]
+}
+'''
+
+
+class Failure(Exception):
+    pass
+
+
+def check(ok, what):
+    if not ok:
+        raise Failure(what)
+    print(f'  PASS {what}')
+
+
+class Run:
+    def __init__(self, args, root):
+        self.args, self.root = args, root
+        self.assembler = str(Path(args.assembler).resolve())
+
+    def env(self, name):
+        env = dict(os.environ)
+        env['LABELLE_HOME'] = str(self.root / name / 'home')
+        env['ZIG_GLOBAL_CACHE_DIR'] = str(self.root / name / 'zig-cache')
+        return env
+
+    def project(self, name, bgfx, plugins=(), script=None):
+        """`plugins`: (name, repo, version) triples."""
+        d = self.root / name / 'project'
+        shutil.rmtree(d, ignore_errors=True)
+        (d / 'scenes').mkdir(parents=True)
+        (d / 'scenes/main.jsonc').write_text(SCENE)
+        if script is not None:
+            (d / 'scripts/playing').mkdir(parents=True)
+            (d / 'scripts/playing/probe.zig').write_text(script)
+        plugin_block = ''
+        if plugins:
+            plugin_block = '    .plugins = .{\n' + ''.join(
+                f'        .{{ .name = "{n}", .repo = "{r}", .version = "{v}" }},\n' for n, r, v in plugins) + '    },\n'
+        (d / 'project.labelle').write_text(f'''.{{
+    .name = "{name.replace('-', '_')}",
+    .title = "assembler#997 {name}",
+    .backend = .bgfx,
+    .backend_package = .{{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "{bgfx}" }},
+    .y_axis = .up,
+    .ecs = .mock,
+    .states = .{{"playing"}},
+    .layers = .{{ .{{ .name = "world", .order = 0, .space = .world }} }},
+{plugin_block}    .core_version = "{CORE}",
+    .engine_version = "{ENGINE}",
+    .gfx_version = "{GFX}",
+    .assembler_version = "{self.args.assembler_version}",
+}}
+''')
+        return d
+
+    def sh(self, cmd, cwd, env, expect_ok=True):
+        p = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True)
+        out = p.stdout + p.stderr
+        if expect_ok and p.returncode != 0:
+            print(out[-6000:])
+            raise Failure(f'{" ".join(map(str, cmd[:3]))} failed ({p.returncode}) in {cwd}')
+        return p.returncode, out
+
+    def generate(self, d, env, *flags, expect_ok=True):
+        self.sh([self.assembler, 'install', '--project-root', '.'], d, env)
+        return self.sh([self.assembler, 'generate', '--project-root', '.', *flags], d, env, expect_ok)
+
+    def zig_build(self, d, env, *flags, expect_ok=True):
+        """`zig build`, applying the two one-time fixes a user applies by hand:
+        the placeholder fingerprint (the CLI patches it too) and, in a fresh
+        cache, activating the fetched emsdk package with the command the build
+        prints."""
+        for _ in range(3):
+            rc, out = self.sh(['zig', 'build', *flags], d, env, expect_ok=False)
+            if rc == 0:
+                break
+            bad = re.search(r'invalid fingerprint: (0x[0-9a-f]+)', out)
+            good = re.search(r'use this value: (0x[0-9a-f]+)', out)
+            emsdk = re.search(r'cd "([^"]+)" && \./emsdk install latest', out)
+            if bad and good:
+                zon = d / 'build.zig.zon'
+                zon.write_text(zon.read_text().replace(bad.group(1), good.group(1)))
+            elif emsdk:
+                for step in ('install', 'activate'):
+                    self.sh(['./emsdk', step, 'latest'], d / emsdk.group(1), env)
+            elif 'needs an activated Emscripten SDK' in out and not env.get('EMSDK'):
+                # labelle-web's bridge compiles against an activated EMSDK (the
+                # CLI's `web/toolchain` hook sets it). Use the package just activated.
+                sdks = [p for p in (d / 'zig-pkg').glob('*') if (p / 'upstream/emscripten/emcc').exists()]
+                if not sdks:
+                    break
+                env['EMSDK'] = str(sdks[0])
+            else:
+                break
+        if expect_ok and rc != 0:
+            print(out[-6000:])
+            raise Failure(f'zig build {" ".join(flags)} failed in {d}')
+        return rc, out
+
+    # ── shared assertions ────────────────────────────────────────────────
+    def fetched(self, name, package):
+        """Copies of `package` Zig fetched into this scenario's global cache."""
+        p = self.root / name / 'zig-cache/p'
+        return sorted(x.name for x in p.iterdir() if x.name.startswith(package + '-')) if p.is_dir() else []
+
+    def assert_no_provider_anywhere(self, name, d, packages=PROVIDER_PACKAGES):
+        for pkg in packages:
+            dash = pkg.replace('_', '-')
+            check(not self.fetched(name, pkg), f'{name}: Zig fetched no {pkg}')
+            check(not (d / '.labelle/deps' / dash).exists(), f'{name}: no {dash} copied into .labelle/deps')
+            home = self.root / name / 'home'
+            hits = [str(x) for x in home.rglob('*') if x.is_dir() and dash in x.name] if home.exists() else []
+            check(not hits, f'{name}: LABELLE_HOME holds no {dash} ({hits[:2]})')
+            for zon in (d / '.labelle').glob('*/build.zig.zon'):
+                check(f'.{pkg} = ' not in zon.read_text(), f'{name}: {zon.parent.name}/build.zig.zon declares no {pkg}')
+
+    def assert_renderer_names_no_provider(self, name, d):
+        bgfx = d / '.labelle/deps/labelle-bgfx'
+        zon = (bgfx / 'build.zig.zon').read_text()
+        for pkg in PROVIDER_PACKAGES:
+            check(f'.{pkg} = ' not in zon, f'{name}: labelle-bgfx build.zig.zon has no {pkg} dependency')
+        imports = []
+        for f in bgfx.rglob('*.zig'):
+            if 'zig-pkg' in f.parts or '.zig-cache' in f.parts:
+                continue
+            for pkg in PROVIDER_PACKAGES:
+                if f'@import("{pkg}")' in f.read_text(errors='replace'):
+                    imports.append(f'{f.relative_to(bgfx)}: {pkg}')
+        check(not imports, f'{name}: no concrete provider import in labelle-bgfx {imports[:3]}')
+
+    # ── scenarios ────────────────────────────────────────────────────────
+    def desktop(self):
+        env = self.env('desktop')
+        d = self.project('desktop', BGFX)
+        self.generate(d, env)
+        self.zig_build(d / '.labelle/bgfx_desktop', env)
+        check(True, f'desktop: bgfx {BGFX} game built')
+        self.assert_no_provider_anywhere('desktop', d)
+        self.assert_renderer_names_no_provider('desktop', d)
+
+    def desktop_video(self):
+        env = self.env('desktop')
+        bgfx = self.root / 'desktop/project/.labelle/deps/labelle-bgfx'
+        if not bgfx.is_dir():
+            self.desktop()
+        rc, out = self.sh(['zig', 'build', 'test-video-desktop', '--summary', 'all'], bgfx, env, expect_ok=False)
+        print('\n'.join(l for l in out.splitlines() if 'tests passed' in l or 'error' in l)[:2000])
+        check(rc == 0 and '2/2 tests passed' in out, 'desktop-video: both bgfx desktop video tests ran and passed')
+        check(not self.fetched('desktop', 'labelle_android') and not self.fetched('desktop', 'labelle_web'),
+              'desktop-video: standalone bgfx fetched no provider')
+
+    def wasm_builds(self):
+        """Builds the new game (single + threaded) once; reused by wasm-upgrade."""
+        if hasattr(self, '_wasm'):
+            return self._wasm
+        env = self.env('wasm')
+        probe = (HERE / 'bgfx_decoupling/storage_probe.zig.in').read_text()
+        marker = f'new-bgfx-{BGFX}-web-{WEB}'
+        web = ('web', 'github.com/labelle-toolkit/labelle-web', WEB)
+        d = self.project('wasm', BGFX, [web], probe.replace('@MARKER@', marker))
+        self.generate(d, env, '--platform', 'wasm')
+        out_single = self.root / 'wasm/out-single'
+        self.zig_build(d / '.labelle/bgfx_wasm', env, '-Doptimize=ReleaseSmall', '-p', str(out_single))
+        self.generate(d, env, '--platform', 'wasm', '--wasm-threads')
+        out_threads = self.root / 'wasm/out-threads'
+        self.zig_build(d / '.labelle/bgfx_wasm', env, '-Doptimize=ReleaseSmall', '-p', str(out_threads))
+        self._wasm = (d, env, marker, out_single / 'web', out_threads / 'web')
+        return self._wasm
+
+    def wasm(self):
+        d, env, _, single, threads = self.wasm_builds()
+        for label, out in (('single-threaded', single), ('threaded', threads)):
+            js = (out / 'game.js').read_text()
+            check(js.count('indexedDB') == 1, f'wasm {label}: exactly one IndexedDB bridge linked ({js.count("indexedDB")})')
+        check('PThread' in (threads / 'game.js').read_text(), 'wasm threaded: pthreads linked')
+        check((d / '.labelle/deps/labelle-web').is_dir(), 'wasm: the project-selected labelle-web is the provider')
+        check(not self.fetched('wasm', 'labelle_web'), 'wasm: no second labelle-web fetched through a dependency')
+        self.assert_no_provider_anywhere('wasm', d, ('labelle_android',))
+        self.assert_renderer_names_no_provider('wasm', d)
+
+        # A renderer with no storage exports: builds without the Web provider…
+        env2 = self.env('wasm-nostore')
+        d2 = self.project('wasm-nostore', BGFX)
+        self.generate(d2, env2, '--platform', 'wasm')
+        self.zig_build(d2 / '.labelle/bgfx_wasm', env2, '-Doptimize=ReleaseSmall')
+        check(True, 'wasm without labelle-web: a game that saves nothing builds')
+        self.assert_no_provider_anywhere('wasm-nostore', d2)
+        # …and a game that does save is told how to migrate, at compile time.
+        probe = (HERE / 'bgfx_decoupling/storage_probe.zig.in').read_text().replace('@MARKER@', 'x')
+        (d2 / 'scripts/playing').mkdir(parents=True)
+        (d2 / 'scripts/playing/probe.zig').write_text(probe)
+        self.generate(d2, env2, '--platform', 'wasm')
+        rc, out = self.zig_build(d2 / '.labelle/bgfx_wasm', env2, '-Doptimize=ReleaseSmall', expect_ok=False)
+        check(rc != 0 and 'no longer ships browser storage' in out and 'labelle-web' in out,
+              'wasm without labelle-web: a game that saves fails with the bgfx migration message')
+
+        # Local override of the Web provider.
+        local = self.root / 'web-local'
+        shutil.copytree(d / '.labelle/deps/labelle-web', local)
+        (local / 'LOCAL_OVERRIDE_997').write_text('marker\n')
+        env3 = self.env('wasm-local')
+        d3 = self.project('wasm-local', BGFX, [('web', f'local:{local}', WEB)])
+        self.generate(d3, env3, '--platform', 'wasm')
+        check((d3 / '.labelle/deps/labelle-web/LOCAL_OVERRIDE_997').exists(), 'wasm: a local: Web override is the provider')
+        check(not self.fetched('wasm-local', 'labelle_web'), 'wasm: the override fetched no remote labelle-web')
+
+    def wasm_upgrade(self):
+        node = shutil.which('node')
+        if not node:
+            raise Failure('wasm-upgrade needs node with playwright-core')
+        _, _, marker, single, threads = self.wasm_builds()
+        env = self.env('wasm-old')
+        old_marker = f'old-bgfx-{BGFX_BUNDLED_STORAGE}'
+        probe = (HERE / 'bgfx_decoupling/storage_probe.zig.in').read_text().replace('@MARKER@', old_marker)
+        d = self.project('wasm-old', BGFX_BUNDLED_STORAGE, (), probe)
+        self.generate(d, env, '--platform', 'wasm')
+        old = self.root / 'wasm-old/out'
+        self.zig_build(d / '.labelle/bgfx_wasm', env, '-Doptimize=ReleaseSmall', '-p', str(old))
+        check((old / 'web/game.js').read_text().count('indexedDB') == 1, f'wasm-upgrade: bgfx {BGFX_BUNDLED_STORAGE} links its one bridge')
+        p = subprocess.run([node, str(HERE / 'bgfx_decoupling/upgrade_driver.js'), str(old / 'web'), old_marker,
+                            str(single), marker, str(threads)], capture_output=True, text=True)
+        print(p.stdout + p.stderr)
+        check(p.returncode == 0, 'wasm-upgrade: same-origin save upgrade, reload and IndexedDB-unavailable checks')
+
+    def android_matrix(self):
+        android = lambda v: ('android', 'github.com/labelle-toolkit/labelle-android', v)
+        cases = [
+            # name, bgfx, plugins, expect generate ok, expected text, provider copies in the game, in bgfx's zon
+            ('a-new-provider', BGFX, [android(ANDROID)], True, None, 1, 0),
+            ('a-new-old-provider', BGFX, [android(ANDROID_PRE_CONTRACT)], False,
+             f'requires labelle-android >= {ANDROID}', None, None),
+            ('a-transition', BGFX_PRE_PROVIDER, [android(ANDROID)], True, None, 1, 1),
+            ('a-new-none', BGFX, [], True, None, 0, 0),
+        ]
+        for name, bgfx, plugins, ok, text, game_copies, bgfx_copies in cases:
+            env = self.env(name)
+            d = self.project(name, bgfx, plugins)
+            rc, out = self.generate(d, env, '--platform', 'android', expect_ok=False)
+            check((rc == 0) == ok, f'{name}: bgfx {bgfx} + {plugins[0][2] if plugins else "no provider"} generate {"succeeds" if ok else "fails"}')
+            if text:
+                check(text in out and 'Pin the `android` plugin' in out, f'{name}: actionable message "{text}"')
+                continue
+            zon = (d / '.labelle/bgfx_android/build.zig.zon').read_text()
+            check(zon.count('.labelle_android = ') == game_copies, f'{name}: game declares {game_copies} labelle_android')
+            bzon = (d / '.labelle/deps/labelle-bgfx/build.zig.zon').read_text()
+            check(bzon.count('.labelle_android = ') == bgfx_copies, f'{name}: bgfx {bgfx} declares {bgfx_copies} labelle_android')
+            if bgfx == BGFX:
+                self.assert_renderer_names_no_provider(name, d)
+        # Local override of the Android provider.
+        src = self.root / 'a-new-provider/project/.labelle/deps/labelle-android'
+        local = self.root / 'android-local'
+        shutil.copytree(src, local)
+        (local / 'LOCAL_OVERRIDE_997').write_text('marker\n')
+        env = self.env('a-local')
+        d = self.project('a-local', BGFX, [('android', f'local:{local}', ANDROID)])
+        self.generate(d, env, '--platform', 'android')
+        check((d / '.labelle/deps/labelle-android/LOCAL_OVERRIDE_997').exists(), 'android: a local: override is the provider')
+        check(not self.fetched('a-local', 'labelle_android'), 'android: the override fetched no remote labelle-android')
+
+    def android_build(self):
+        ndk = os.environ.get('ANDROID_NDK_HOME')
+        if not ndk:
+            raise Failure('android-build needs ANDROID_NDK_HOME')
+        if not (self.root / 'a-new-provider/project/.labelle').is_dir():
+            self.android_matrix()
+        nm = next(Path(ndk).glob('toolchains/llvm/prebuilt/*/bin/llvm-nm'))
+        for name, transition in (('a-new-provider', False), ('a-transition', True)):
+            d, env = self.root / name / 'project', self.env(name)
+            out = self.root / name / 'out'
+            self.zig_build(d / '.labelle/bgfx_android', env, '-p', str(out))
+            libs = list(out.rglob('libgame.so')) or list(out.rglob('*.so'))
+            check(bool(libs), f'{name}: native library linked')
+            syms = subprocess.run([str(nm), '--defined-only', str(libs[0])], capture_output=True, text=True).stdout
+            entry = [l for l in syms.splitlines() if l.endswith(' ANativeActivity_onCreate')]
+            check(len(entry) == 1, f'{name}: one NativeActivity entry point in {libs[0].name}')
+            fetched = self.fetched(name, 'labelle_android')
+            if transition:
+                print(f'  note {name}: bgfx {BGFX_PRE_PROVIDER} still fetches its own copy: {fetched}')
+            else:
+                check(not fetched, f'{name}: the only labelle-android is the project provider')
+        # No provider declared: bgfx's build must say what to add, not fail somewhere deeper.
+        d, env = self.root / 'a-new-none/project', self.env('a-new-none')
+        rc, out = self.zig_build(d / '.labelle/bgfx_android', env, expect_ok=False)
+        check(rc != 0 and 'Add labelle-android >= ' in out,
+              f'a-new-none: bgfx {BGFX} Android build without a provider names the provider to add')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--assembler', default='zig-out/bin/labelle-assembler')
+    parser.add_argument('--assembler-version', required=True,
+                        help='released assembler the projects pin (its bundled packages are fetched)')
+    parser.add_argument('--keep', help='work in this directory and keep it')
+    parser.add_argument('scenarios', nargs='+', choices=['desktop', 'desktop-video', 'wasm', 'wasm-upgrade',
+                                                         'android-matrix', 'android-build'])
+    args = parser.parse_args()
+    zig = subprocess.run(['zig', 'version'], capture_output=True, text=True).stdout.strip()
+    print('Versions under test:')
+    print(f'  assembler {args.assembler_version} (bundle) / {args.assembler}; zig {zig}')
+    print(f'  core {CORE}, engine {ENGINE}, gfx {GFX}')
+    print(f'  bgfx {BGFX} (new), {BGFX_BUNDLED_STORAGE} (bundled storage), {BGFX_PRE_PROVIDER} (pre-provider)')
+    print(f'  labelle-android {ANDROID} (provider), {ANDROID_PRE_CONTRACT} (pre-contract); labelle-web {WEB}')
+    print('  labelle-cli: not used (assembler-level gate; the CLI paths are covered by labelle-cli#604)')
+    if args.keep:
+        root = Path(args.keep).resolve()
+        root.mkdir(parents=True, exist_ok=True)
+        ctx = None
+    else:
+        ctx = tempfile.TemporaryDirectory(prefix='assembler-997-')
+        root = Path(ctx.name)
+    run, failed = Run(args, root), []
+    for s in args.scenarios:
+        print(f'== {s}')
+        try:
+            getattr(run, s.replace('-', '_'))()
+        except Failure as e:
+            print(f'  FAIL {e}')
+            failed.append(s)
+    if ctx:
+        ctx.cleanup()
+    print('RESULT: ' + ('FAIL ' + ', '.join(failed) if failed else 'all scenarios passed'))
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == '__main__':
+    main()
