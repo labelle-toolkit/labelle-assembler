@@ -36,7 +36,16 @@ pub fn configure(b: *std.Build, ctx: anytype) Configured { ... }
 /// ctx: .platform, .target, .optimize, .provider_dep,
 ///      .artifact, .root_module, .configured (configure's result)
 pub fn wire(b: *std.Build, ctx: anytype) void { ... }
+
+/// Optional (labelle-assembler#1024). Called after the backend's post_wire,
+/// only for a wasm build whose plugins declare JavaScript (`.web_js`).
+/// ctx: .platform, .web_js = .{ .library = []const LazyPath, .pre = []const LazyPath }
+pub fn link(b: *std.Build, ctx: anytype) void { ... }
 ```
+
+A provider without `link` stays valid. If a project's plugins declare
+`.web_js` and the provider has no `link`, the generated build stops with a
+compile error that says so.
 
 `Configured` is any struct. If the backend declares `.platform_options` (see
 below), it needs a `dep_options` field carrying those names.
@@ -75,6 +84,50 @@ below), it needs a `dep_options` field carrying those names.
    as `platform_provider`.
 6. `platform_provider_build_hook.wire(...)`, exactly once.
 7. The backend's `post_wire`.
+8. Wasm only, when plugins declare `.web_js`:
+   `platform_provider_build_hook.link(...)` with their files (see
+   [Plugin JavaScript](#plugin-javascript-web_js)).
+
+## Plugin JavaScript (`.web_js`)
+
+A plugin can ship JavaScript for wasm builds (labelle-web#55). It declares the
+files in its `plugin.labelle`, with paths relative to the plugin root:
+
+```zig
+.web_js = .{
+    .library = "web/gamepad.lib.js", // emcc --js-library: functions its Zig calls as `extern`
+    .pre = .{"web/gamepad.pre.js"},  // emcc --pre-js: runs before the runtime starts
+},
+```
+
+**Validation:**
+- `.library` and `.pre` are optional, and each takes one path or a list.
+- Any other key is refused (`error.PluginWebJsInvalid`).
+- A path must stay inside the plugin root.
+- A path that is not an existing file stops `generate` with
+  `error.PluginWebJsFileMissing`, naming the plugin and the path.
+
+**Order:** the files follow the plugins in `project.labelle` order, then each
+plugin's own order. A path that resolves to a file already listed is passed
+once.
+
+**Hand-off:** on a wasm generate, the assembler hands the files to the
+platform provider's `link` stage, as `plugin_<name>_dep.path(...)` lazy paths,
+after the backend's `post_wire`. On other targets `.web_js` is ignored, without
+a warning. If a plugin declares `.web_js` and the project has no wasm provider,
+`generate` fails with `error.PluginWebJsNeedsPlatformProvider`. No `.web_js`
+anywhere keeps the generated `build.zig` byte-identical.
+
+**labelle-web's `link`** adds `--js-library` / `--pre-js` to every `Run` step
+named **`emcc`** (labelle-web#61). That step name is part of the contract: a
+backend's Emscripten link step must keep it. labelle-bgfx and labelle-wgpu
+create theirs with `std.Build.Step.Run.create(b, "emcc")`. When there is
+JavaScript and no such step, the build fails instead of dropping the
+JavaScript.
+
+**Naming rule** (documented, not enforced): a plugin's `--js-library` symbols
+carry its prefix (`labelle_gamepad_*`), because every plugin shares one
+`LibraryManager.library`.
 
 ## Import key: `platform_provider`
 

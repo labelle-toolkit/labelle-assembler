@@ -18,6 +18,7 @@ const manifest_splice = @import("../codegen/manifest_splice.zig");
 const manifest_v2 = @import("../codegen/manifest_v2.zig");
 const manifest_v2_splice = @import("../codegen/manifest_v2_splice.zig");
 const emsdk_preflight = @import("../codegen/emsdk_preflight.zig");
+const plugin_web_js = @import("../plugin_web_js.zig");
 
 const ProjectConfig = config.ProjectConfig;
 
@@ -862,6 +863,11 @@ pub const BuildZigOptions = struct {
     /// `.build` block. Defaults to empty — a project whose plugins declare
     /// no `.build` keeps a byte-identical build.zig.
     plugin_build_steps: []const PluginBuildStepsWiring = &.{},
+    /// Plugin JavaScript for a wasm build (labelle-assembler#1024,
+    /// `plugin_web_js.collect`): handed to the platform provider's `link`
+    /// stage after the backend's `post_wire`. Needs `platform_provider`.
+    /// Empty (default) = byte-identical build.zig.
+    plugin_web_js: []const plugin_web_js.Entry = &.{},
     /// Project root, used to locate the resolved backend package's
     /// `backend.manifest.v2.zon` (pluggable-backends RFC, assembler#453/#461).
     /// Null (default) means no manifest can be loaded, so codegen hard-errors —
@@ -1269,6 +1275,10 @@ pub fn generateBuildZig(allocator: std.mem.Allocator, cfg: ProjectConfig, opts: 
         // residual + install/run wiring (design §2 (c) / §4). The hook owns the emcc
         // step AND (being void) the install/run wiring.
         try manifest_v2_splice.renderLinkSectionV2(allocator, manifest, cfg, w);
+
+        // Plugin JavaScript (#1024): after post_wire, which creates the emcc
+        // link step the provider's `link` stage extends.
+        if (provider != null) try plugin_web_js.emitLinkCall(w, opts.plugin_web_js);
 
         // manifest-v2 wasm footer: the build-fn close + helper defs (post_wire owns
         // install/run), then the generic `unifyCoreDiamond` walk (design §5) as a
