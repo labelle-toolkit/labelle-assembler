@@ -220,8 +220,9 @@ fn providerCoreFloorViolation(backend: config.Backend, backend_version: []const 
 // `platform_provider`, labelle-assembler#996). An older pin of either breaks
 // the Android build, so both are compile breaks.
 //
-// Judged only for an Android project (`targetsAndroid`: the labelle-android
-// plugin is declared, or project.labelle has an `.android` block) and only
+// Judged only for an Android project (`targetsAndroid`: the selected
+// platform is android, the labelle-android plugin is declared, or
+// project.labelle has an `.android` block) and only
 // where the project pins them as releases: a desktop-only project builds on
 // any contract-v1-less assembler, bgfx's own build stops an Android build
 // without the provider (naming both floors), and an unset or `local:`
@@ -299,9 +300,13 @@ pub const PlatformViolation = struct {
     }
 };
 
-/// Does the project build for Android? The labelle-android plugin is
-/// declared, or project.labelle carries an `.android` block.
+/// Does the project build for Android? The selected platform is android
+/// (`.platform = .android` in project.labelle, or `generate --platform
+/// android` / `--target android` and `describe --target android`, which
+/// write it into `cfg.platform` before the floors run), the labelle-android
+/// plugin is declared, or project.labelle carries an `.android` block.
 pub fn targetsAndroid(cfg: config.ProjectConfig) bool {
+    if (cfg.platform == .android) return true;
     if (cfg.android != null) return true;
     for (cfg.plugins) |p| if (config.sameRemote(p.repo, android_provider_repo)) return true;
     return false;
@@ -1056,6 +1061,43 @@ test "core >= 4.0.0 floors bgfx at 0.58.0 on Android — labelle-assembler#955" 
     var third_party = old_bgfx;
     third_party.backend_package = .{ .name = "bgfx", .repo = "github.com/acme/bgfx", .version = "0.1.0" };
     try std.testing.expect((try configCoreBackendFloorViolation(third_party)) == null);
+}
+
+test "a project with no android plugin or block, generated for android, is judged by both Android floor tables — #1009 review" {
+    // What `generate --platform android` / `--target android` hands the
+    // floors: project.labelle says nothing about Android, the override
+    // landed in `cfg.platform` (main.zig).
+    const desktop: config.ProjectConfig = .{
+        .name = "g",
+        .backend = .bgfx,
+        .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.56.0" },
+        .core_version = "4.0.0",
+        .engine_version = "7.0.0",
+        .gfx_version = config.GFX_VERSION,
+        .assembler_version = "0.143.0",
+    };
+    try std.testing.expect(!targetsAndroid(desktop));
+    try std.testing.expect(!(try verdict(desktop)).refused());
+
+    var android = desktop;
+    android.platform = .android;
+    try std.testing.expect(targetsAndroid(android));
+    // core 4.0.0 with bgfx 0.56.0 (labelle-assembler#955).
+    const cb = (try verdict(android)).core_backend orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqualStrings("0.58.0", cb.floor);
+    try std.testing.expect((try verdict(android)).refused());
+
+    // bgfx 0.57.0 on an old assembler (labelle-bgfx#303).
+    var bgfx57 = android;
+    bgfx57.backend_package.?.version = "0.57.0";
+    bgfx57.core_version = "3.2.0";
+    bgfx57.engine_version = "6.2.2";
+    const p = (try configPlatformFloorViolation(bgfx57)) orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqual(PlatformRequirement.assembler, p.requires);
+    try std.testing.expectEqualStrings("0.144.0", p.floor);
+    // ...and the same project for desktop or wasm is not judged.
+    bgfx57.platform = .wasm;
+    try std.testing.expect((try configPlatformFloorViolation(bgfx57)) == null);
 }
 
 test "core >= 4.0.0 curates engine >= 7.0.0 — labelle-assembler#955" {
