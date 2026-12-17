@@ -108,6 +108,10 @@ fn currentFloorWarnings(a: std.mem.Allocator, cfg: ProjectConfig) ![]const []con
         var buf: [1024]u8 = undefined;
         try warnings.append(a, try a.print("this project's core/engine/gfx pins already trip a floor: {s}", .{t.describe(&buf)}));
     }
+    if (v.platform) |p| {
+        var buf: [512]u8 = undefined;
+        try warnings.append(a, try a.print("this project's backend already trips a platform floor: {s}", .{p.describe(&buf)}));
+    }
     return warnings.items;
 }
 
@@ -208,6 +212,13 @@ fn floorGate(a: std.mem.Allocator, prospective: ProjectConfig, warnings: *std.Ar
     if (v.trio) |t| {
         var buf: [1024]u8 = undefined;
         try warnings.append(a, try a.print("this project's core/engine/gfx pins already trip a floor (this upgrade changes none of them): {s}", .{t.describe(&buf)}));
+    }
+    // The backend version this upgrade writes decides the platform floors
+    // (labelle-bgfx#303): refuse, as for a core compile break.
+    if (v.platform) |p| {
+        var buf: [512]u8 = undefined;
+        const msg = try a.dupe(u8, p.describe(&buf));
+        return try refuse(a, 2, "{s} Upgrade that pin first, or choose a backend version below {s}", .{ msg, p.backend_version });
     }
     return null;
 }
@@ -778,6 +789,19 @@ test "upgrade backend: a pairing below the backend's core floor is refused with 
     try testing.expect(std.mem.indexOf(u8, s.message, "requires labelle-core >= 2.1.0") != null);
     // ...and a version on the right side of the floor passes.
     try testing.expectEqual(Outcome.Kind.rewrite, (try plan(ar.a(), shorthand, "0.25.0")).kind);
+}
+
+test "upgrade backend: bgfx 0.57.0 with labelle-android 0.10.0 is refused, nothing written (labelle-bgfx#303)" {
+    var ar = Arena.init();
+    defer ar.deinit();
+    const old_android = ".{ .name = \"g\", .backend = .bgfx, .core_version = \"3.2.0\", .engine_version = \"6.2.2\", .gfx_version = \"3.0.0\", .assembler_version = \"0.144.0\", .plugins = .{ .{ .name = \"android\", .repo = \"github.com/labelle-toolkit/labelle-android\", .version = \"0.10.0\" } }, .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.56.0\" } }";
+    const r = try plan(ar.a(), old_android, "0.57.0");
+    try testing.expectEqual(Outcome.Kind.refuse, r.kind);
+    try testing.expectEqual(@as(u8, 2), r.code);
+    try testing.expectEqualStrings("", r.content);
+    try testing.expect(std.mem.indexOf(u8, r.message, "requires labelle-android >= 0.11.0; got 0.10.0") != null);
+    // The same project may stay on 0.56.0.
+    try testing.expectEqual(Outcome.Kind.noop, (try plan(ar.a(), old_android, "0.56.0")).kind);
 }
 
 test "upgrade backend: a no-op still reports a pairing that is already below a floor" {

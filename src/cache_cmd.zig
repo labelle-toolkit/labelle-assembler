@@ -718,7 +718,9 @@ pub fn cmdUpgrade(allocator: std.mem.Allocator, io: std.Io, args: *std.process.A
         if (next_gfx) |v| prospective.gfx_version = v;
         const touches_floor_pin = next_core != null or next_engine != null or next_gfx != null;
         if (touches_floor_pin) {
-            version_floors.enforce(prospective, "labelle-assembler upgrade") catch |err| {
+            // Platform floors (provider/assembler pins) only warn: this
+            // upgrade cannot move those pins.
+            version_floors.enforceWith(prospective, "labelle-assembler upgrade", .warn) catch |err| {
                 std.log.err("labelle-assembler upgrade: {s} — project.labelle left unchanged", .{@errorName(err)});
                 std.process.exit(2);
             };

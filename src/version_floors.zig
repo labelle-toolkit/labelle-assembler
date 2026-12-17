@@ -220,10 +220,12 @@ fn providerCoreFloorViolation(backend: config.Backend, backend_version: []const 
 // `platform_provider`, labelle-assembler#996). An older pin of either breaks
 // the Android build, so both are compile breaks.
 //
-// Judged only where the project pins them: a project with no labelle-android
-// plugin is not an Android project here (bgfx's own build stops an Android
-// build without the provider, naming both floors), and a project with no
-// release `.assembler_version` (unset, `local:`) is resolved elsewhere.
+// Judged only for an Android project (`targetsAndroid`: the labelle-android
+// plugin is declared, or project.labelle has an `.android` block) and only
+// where the project pins them as releases: a desktop-only project builds on
+// any contract-v1-less assembler, bgfx's own build stops an Android build
+// without the provider (naming both floors), and an unset or `local:`
+// `.assembler_version` is resolved elsewhere.
 
 /// What a backend floor applies to, besides core.
 pub const PlatformRequirement = enum {
@@ -287,6 +289,14 @@ pub const PlatformViolation = struct {
     }
 };
 
+/// Does the project build for Android? The labelle-android plugin is
+/// declared, or project.labelle carries an `.android` block.
+pub fn targetsAndroid(cfg: config.ProjectConfig) bool {
+    if (cfg.android != null) return true;
+    for (cfg.plugins) |p| if (config.sameRemote(p.repo, android_provider_repo)) return true;
+    return false;
+}
+
 /// The pin `requires` names in `cfg`, or null when the project does not pin
 /// it as a release.
 fn platformPin(cfg: config.ProjectConfig, requires: PlatformRequirement) ?[]const u8 {
@@ -305,6 +315,7 @@ fn platformPin(cfg: config.ProjectConfig, requires: PlatformRequirement) ?[]cons
 /// The first platform floor the project's resolved official backend puts on
 /// its provider or assembler pin, or null when every pinned one is fine.
 pub fn configPlatformFloorViolation(cfg: config.ProjectConfig) error{UnparsableVersionPin}!?PlatformViolation {
+    if (!targetsAndroid(cfg)) return null;
     const bp = cfg.effectiveBackendPackage() orelse return null;
     const backend = officialBackendOf(bp) orelse return null;
     if (!config.isTagVersion(bp.version)) return null;
@@ -749,7 +760,17 @@ pub fn verdict(cfg: config.ProjectConfig) error{UnparsableVersionPin}!Verdict {
 /// PROSPECTIVE config — the pins as they would be written — so the refusal
 /// happens before `project.labelle` is rewritten, not after.
 pub fn enforce(cfg: config.ProjectConfig, ctx: []const u8) EnforceError!void {
-    const v = try verdict(cfg);
+    return enforceWith(cfg, ctx, .refuse);
+}
+
+/// What `enforceWith` does with a platform violation.
+pub const PlatformPolicy = enum { refuse, warn };
+
+/// `enforce`, with the platform table's policy chosen by the caller:
+/// `upgrade core/engine/gfx` cannot move a provider or assembler pin, so a
+/// platform violation already in the file only warns there.
+pub fn enforceWith(cfg: config.ProjectConfig, ctx: []const u8, platform_policy: PlatformPolicy) EnforceError!void {
+    var v = try verdict(cfg);
     // Both diagnostics are printed before refusing: a hand-edited project
     // that broke both pairings should learn both in one run.
     if (v.backend) |b| {
@@ -768,7 +789,13 @@ pub fn enforce(cfg: config.ProjectConfig, ctx: []const u8) EnforceError!void {
     }
     if (v.platform) |p| {
         var buf: [512]u8 = undefined;
-        std.log.err("{s}: {s}", .{ ctx, p.describe(&buf) });
+        switch (platform_policy) {
+            .refuse => std.log.err("{s}: {s}", .{ ctx, p.describe(&buf) }),
+            .warn => {
+                std.log.warn("{s}: {s}", .{ ctx, p.describe(&buf) });
+                v.platform = null;
+            },
+        }
     }
     if (v.refused()) return error.VersionFloorViolation;
 }
@@ -806,6 +833,26 @@ test "bgfx >= 0.57.0 floors the android provider at 0.11.0 and the assembler at 
     try std.testing.expectEqual(PlatformRequirement.assembler, s.requires);
     try std.testing.expectEqualStrings("0.144.0", s.floor);
     try std.testing.expect(std.mem.indexOf(u8, s.describe(&buf), "Set .assembler_version to 0.144.0") != null);
+
+    // A desktop-only project (no android plugin, no `.android` block) is not
+    // judged, even on an old assembler (Codex review on #1004)...
+    var desktop_old_asm = base;
+    desktop_old_asm.plugins = &.{};
+    desktop_old_asm.assembler_version = "0.143.0";
+    try std.testing.expect(!targetsAndroid(desktop_old_asm));
+    try std.testing.expect((try configPlatformFloorViolation(desktop_old_asm)) == null);
+    try std.testing.expect(!(try verdict(desktop_old_asm)).refused());
+    // ...while an `.android` block alone makes it an Android project.
+    var android_block = desktop_old_asm;
+    android_block.android = .{};
+    try std.testing.expect(targetsAndroid(android_block));
+    try std.testing.expectEqual(PlatformRequirement.assembler, (try configPlatformFloorViolation(android_block)).?.requires);
+
+    // `enforceWith(.warn)` (upgrade core/engine/gfx) does not refuse a
+    // platform violation already in the file; `enforce` (generate/check)
+    // refuses it, because the verdict does.
+    try std.testing.expect((try verdict(old_asm)).refused());
+    try enforceWith(old_asm, "t", .warn);
 
     // Not judged: bgfx before 0.57.0, no android plugin (a desktop project),
     // a `local:` assembler, and a third-party backend.
