@@ -76,30 +76,40 @@ const PREVIEW_INIT_CALLBACK = preview.PREVIEW_INIT_CALLBACK;
 const PREVIEW_HEARTBEAT_CALLBACK = preview.PREVIEW_HEARTBEAT_CALLBACK;
 
 /// `{{android_backend_register}}` body for the bgfx-Android `android_main`
-/// hole (#310 Stage 4). Registers the bgfx backend's Android JNI seam with
-/// core ONCE at startup — emitted in `android_main` BEFORE `run()`, so it
-/// runs before the event loop starts and therefore before the first
-/// `onWindowFocusChanged` (the immersive re-hide path) and before the first
-/// frame. (It previously sat in `gameInit`, which the shell fires on the
-/// first INIT_WINDOW *inside* the loop — that runs after the window's first
-/// focus event, so the launch immersive hide found no context registered
-/// and no-op'd. Moving it ahead of `run` fixes the launch hide.)
-/// Core's generic Android seams (the activity and the input-event listeners
-/// that plugins such as labelle-gamepad register) and the engine's immersive
-/// mode then reach the running ANativeActivity through the bgfx adapter's
-/// `AndroidBackendContext` instead of linking any backend symbol directly.
-/// Emitted unconditionally on bgfx-Android (a plugin's input listener needs
-/// it even when immersive mode is off).
+/// (the hole keeps its name: labelle-bgfx's `templates/android.txt` uses it).
+/// Hands the bgfx shell's `ANativeActivity*` getter to core's generic
+/// Android seam, `engine.core.android.setNativeActivityProvider`
+/// (labelle-core#89), which `core.android.nativeActivity()` reads: the
+/// immersive hook below and plugins such as labelle-gamepad's Android
+/// source. Emitted in `android_main` BEFORE `run()`, so the provider is set
+/// before the first `onWindowFocusChanged` (the immersive re-hide path) and
+/// before any plugin's setup.
+///
+/// It no longer registers the deprecated `AndroidBackendContext`
+/// (`core.registerAndroidBackend`), which labelle-core v4 deletes
+/// (labelle-assembler#1001, labelle-core#90). bgfx's `backendContext()` is
+/// used only for its activity getter, and only while bgfx still has it: from
+/// labelle-bgfx#303 on, the platform provider sets the activity provider
+/// itself and this emits nothing that runs. `core.android` needs
+/// labelle-core >= 3.1.0. Every bgfx this assembler accepts is >= 0.56.0,
+/// and those floor core >= 3.2.0 (`version_floors.zig`); an older bgfx is
+/// refused before generate, because its manifest still declares the removed
+/// gamepad options (`removed_gamepad.zig`, BackendManifestPredatesGamepadPlugin).
 const BGFX_ANDROID_BACKEND_REGISTER =
-    \\    // Register the bgfx Android backend seam with core (labelle-core#310):
-    \\    // core's Android seams (the activity and input-event listeners) and
-    \\    // the engine's immersive mode reach the running ANativeActivity
-    \\    // through this context instead of linking any backend symbol
-    \\    // directly. Runs once at startup, before the first frame. The context
-    \\    // comes from the bgfx backend adapter surfaced as `backend_input.android`;
-    \\    // `engine.core` is labelle-engine's re-export of labelle-core. See
-    \\    // backends/bgfx/src/android.zig.
-    \\    engine.core.registerAndroidBackend(@import("backend_input").android.backendContext());
+    \\    // Hand the bgfx shell's ANativeActivity getter to core's generic
+    \\    // Android seam (labelle-core#89): `core.android.nativeActivity()`
+    \\    // serves the immersive hook and plugins (labelle-gamepad's Android
+    \\    // source). Runs once, before the loop. Only while the bgfx adapter
+    \\    // still exposes `backendContext()`: a newer bgfx (labelle-bgfx#303)
+    \\    // sets the provider itself. See labelle-assembler#1001.
+    \\    {
+    \\        const labelle_backend_input = @import("backend_input");
+    \\        if (comptime @hasDecl(labelle_backend_input, "android")) {
+    \\            if (comptime @hasDecl(labelle_backend_input.android, "backendContext")) {
+    \\                engine.core.android.setNativeActivityProvider(labelle_backend_input.android.backendContext().get_native_activity);
+    \\            }
+    \\        }
+    \\    }
     \\
 ;
 

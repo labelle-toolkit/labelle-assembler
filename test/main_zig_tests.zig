@@ -263,15 +263,19 @@ pub const MAIN_ZIG = struct {
         }, bgfx_android_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
 
-        const call = "android_pkg.immersive.applyUiThread(activity);";
+        const call = "android_pkg.immersive.applyUiThread(engine.core.android.nativeActivity());";
         const call_idx = std.mem.indexOf(u8, main_zig, call) orelse return error.TestUnexpectedResult;
         // The call sits in the callback registered with the shell, before `run`.
         const reg_idx = std.mem.indexOf(u8, main_zig, "android_app.setImmersiveCallback(&labelle_immersive.apply);") orelse return error.TestUnexpectedResult;
         try std.testing.expect(call_idx < reg_idx);
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "const android_pkg = @import(\"android\");") != null);
-        // The activity comes through core.android (labelle-core#91) when
-        // the pinned core has it.
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "engine.core.android.nativeActivity()") != null);
+        // The activity comes through core.android (labelle-core#91), fed by
+        // the provider registered before `run`; the deprecated seam that
+        // labelle-core v4 deletes is gone (labelle-assembler#1001).
+        const provider_idx = std.mem.indexOf(u8, main_zig, "engine.core.android.setNativeActivityProvider(labelle_backend_input.android.backendContext().get_native_activity);") orelse return error.TestUnexpectedResult;
+        try std.testing.expect(provider_idx < std.mem.indexOf(u8, main_zig, "android_app.run(app);").?);
+        try std.testing.expect(std.mem.indexOf(u8, main_zig, "registerAndroidBackend") == null);
+        try std.testing.expect(std.mem.indexOf(u8, main_zig, "android_backend") == null);
         // Nothing calls a hook-based `enable`.
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "immersive.enable(") == null);
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "hook-based `enable`") == null);

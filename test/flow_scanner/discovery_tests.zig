@@ -59,6 +59,29 @@ const move_flow_body =
     \\
 ;
 
+/// A flow with a gamepad reporter (flow-codegen#57): it lowers to the
+/// labelle-gamepad plugin, so the project must declare `gamepad`.
+const gamepad_flow_body =
+    \\{
+    \\  "variables": [
+    \\    { "name": "ticks", "type": "i32", "default": 0 }
+    \\  ],
+    \\  "nodes": [
+    \\    { "id": 5, "type": "Event", "name": "engine.entity_created", "pos": [0, -120] },
+    \\    { "id": 1, "type": "IsGamepadButtonDown", "button": "right_face_down", "pos": [0, 0] },
+    \\    { "id": 2, "type": "While", "pos": [0, 0] },
+    \\    { "id": 3, "type": "ChangeVariable", "name": "ticks", "by": "1", "pos": [0, 0] }
+    \\  ],
+    \\  "edges": [
+    \\    { "from": { "node": 1, "pin": "value" }, "to": { "node": 2, "pin": "cond" } }
+    \\  ],
+    \\  "exec_edges": [
+    \\    { "from": { "node": 2, "pin": "body" }, "to": { "node": 3 } }
+    \\  ]
+    \\}
+    \\
+;
+
 fn writeSample(dir: std.Io.Dir, rel: []const u8, content: []const u8) !void {
     const io = std.testing.io;
     if (std.fs.path.dirname(rel)) |parent| try dir.createDirPath(io, parent);
@@ -167,7 +190,6 @@ const new_form_on_event_flow_body =
 const oncall_subgraph_flow_body =
     \\{
     \\  "name": "compute",
-    \\  "event": { "type": "OnCall" },
     \\  "params": [ { "name": "x", "type": "f32" } ],
     \\  "nodes": [
     \\    { "id": 1, "type": "Param", "pos": [0, 0], "param": "x" },
@@ -352,6 +374,69 @@ pub const FlowScanner = struct {
         try std.testing.expectError(error.DuplicateNodeId, result);
     }
 
+    test "a gamepad flow renders against labelle-gamepad when the project declares it (#1001)" {
+        const allocator = std.testing.allocator;
+        var tmp = std.testing.tmpDir(.{});
+        defer tmp.cleanup();
+        const fx = try setupFixture(allocator, &tmp);
+        defer allocator.free(fx.game_dir);
+        defer allocator.free(fx.target_dir);
+        try writeSample(tmp.dir, "game/scripts/flows/pad.flow.jsonc", gamepad_flow_body);
+
+        var result = try flow_scanner.scanAndEmitFor(allocator, fx.game_dir, fx.target_dir, &.{}, &.{ "box2d", "gamepad" });
+        defer result.deinit();
+
+        const io = std.testing.io;
+        const out = try tmp.dir.readFileAlloc(io, "game/scripts/flows/pad.zig", allocator, .limited(1 << 20));
+        defer allocator.free(out);
+        try std.testing.expect(std.mem.indexOf(u8, out, "const __gamepad_plugin = @import(\"gamepad\");") != null);
+        try std.testing.expect(std.mem.indexOf(u8, out, "__gamepad_plugin.isButtonDown(0, .right_face_down)") != null);
+        // A flow without gamepad nodes carries no gamepad reference.
+        const move = try tmp.dir.readFileAlloc(io, "game/scripts/flows/move.zig", allocator, .limited(1 << 20));
+        defer allocator.free(move);
+        try std.testing.expect(std.mem.indexOf(u8, move, "gamepad") == null);
+    }
+
+    test "IsGamepadButtonReleased renders labelle-gamepad's isButtonReleased (flow-codegen >= 0.5.0)" {
+        const allocator = std.testing.allocator;
+        var tmp = std.testing.tmpDir(.{});
+        defer tmp.cleanup();
+        const fx = try setupFixture(allocator, &tmp);
+        defer allocator.free(fx.game_dir);
+        defer allocator.free(fx.target_dir);
+        const released = try std.mem.replaceOwned(u8, allocator, gamepad_flow_body, "IsGamepadButtonDown", "IsGamepadButtonReleased");
+        defer allocator.free(released);
+        try writeSample(tmp.dir, "game/scripts/flows/pad.flow.jsonc", released);
+
+        var result = try flow_scanner.scanAndEmitFor(allocator, fx.game_dir, fx.target_dir, &.{}, &.{"gamepad"});
+        defer result.deinit();
+
+        const io = std.testing.io;
+        const out = try tmp.dir.readFileAlloc(io, "game/scripts/flows/pad.zig", allocator, .limited(1 << 20));
+        defer allocator.free(out);
+        try std.testing.expect(std.mem.indexOf(u8, out, "__gamepad_plugin.isButtonReleased(0, .right_face_down)") != null);
+        // Like every gamepad node, it needs the plugin declared.
+        try std.testing.expectError(error.MissingPlugin, flow_scanner.scanAndEmitFor(allocator, fx.game_dir, fx.target_dir, &.{}, &.{}));
+    }
+
+    test "a gamepad flow in a project without labelle-gamepad is MissingPlugin, with a generic hint (#1001)" {
+        const allocator = std.testing.allocator;
+        var tmp = std.testing.tmpDir(.{});
+        defer tmp.cleanup();
+        const fx = try setupFixture(allocator, &tmp);
+        defer allocator.free(fx.game_dir);
+        defer allocator.free(fx.target_dir);
+        try writeSample(tmp.dir, "game/scripts/flows/pad.flow.jsonc", gamepad_flow_body);
+
+        try std.testing.expectError(error.MissingPlugin, flow_scanner.scanAndEmitFor(allocator, fx.game_dir, fx.target_dir, &.{}, &.{"box2d"}));
+        const hint = flow_scanner.flowErrorHint(error.MissingPlugin).?;
+        try std.testing.expect(std.mem.indexOf(u8, hint, "`.plugins`") != null);
+        // The assembler names no particular plugin (#1001).
+        try std.testing.expect(std.mem.indexOf(u8, hint, "gamepad") == null);
+        try std.testing.expect(std.mem.indexOf(u8, flow_scanner.flowErrorHint(error.UnsupportedFlowNode).?, "gamepad") == null);
+        try std.testing.expect(flow_scanner.flowErrorHint(error.DuplicateNodeId) == null);
+    }
+
     test "recursively discovers .flow.jsonc files in scripts/flows/ subdirectories" {
         const allocator = std.testing.allocator;
         var tmp = std.testing.tmpDir(.{});
@@ -448,7 +533,6 @@ pub const FlowScanner = struct {
         const caller_body =
             \\{
             \\  "name": "caller",
-            \\  "event": { "type": "OnCall" },
             \\  "nodes": [
             \\    { "id": 1, "type": "Delay", "seconds": 1.5, "pos": [0, 0] },
             \\    { "id": 2, "type": "Subflow", "flow": "callee", "pos": [0, 0] }
@@ -464,7 +548,6 @@ pub const FlowScanner = struct {
         // local variable — a standalone subgraph fn, no FlowEventHandler.
         const callee_body =
             \\{
-            \\  "event": { "type": "OnCall" },
             \\  "locals": [ { "name": "sink", "type": "i32", "default": 0 } ],
             \\  "nodes": [
             \\    { "id": 1, "type": "Literal", "value": 7, "pos": [0, 0] },
@@ -645,7 +728,6 @@ const log_script_src =
 const command_customnode_flow =
     \\{
     \\  "name": "do_log",
-    \\  "event": { "type": "OnCall" },
     \\  "nodes": [
     \\    { "id": 1, "type": "Literal", "pos": [0, 0], "value": "7" },
     \\    { "id": 2, "type": "CustomNode", "pos": [120, 0], "name": "log.log_i32" }
@@ -664,7 +746,6 @@ const command_customnode_flow =
 const reporter_customnode_flow =
     \\{
     \\  "name": "read",
-    \\  "event": { "type": "OnCall" },
     \\  "nodes": [
     \\    { "id": 1, "type": "CustomNode", "pos": [0, 0], "name": "log.read_count" },
     \\    { "id": 2, "type": "Output", "pos": [120, 0], "name": "out", "value_type": "i32" }
@@ -738,15 +819,18 @@ pub const CustomNodeRegistry = struct {
         var result = try flow_scanner.scanAndEmit(allocator, fx.game_dir, fx.target_dir, decls.flow_nodes);
         defer result.deinit();
 
-        // Command lowering — a bare impl-call statement, no value binding.
+        // Command lowering — a bare call statement, no value binding. Since
+        // flow-codegen 0.3.0 the impl goes through the file's own
+        // `__flowCommand` adapter (error policy for fallible impls,
+        // flow-codegen#53).
         {
             const out_path = try std.fs.path.join(allocator, &.{ fx.target_dir, "scripts", "flows", "do_log.zig" });
             defer allocator.free(out_path);
             const source = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, out_path, allocator, .limited(64 * 1024));
             defer allocator.free(source);
-            try std.testing.expect(std.mem.indexOf(u8, source, "@TypeOf(game_mod.PluginFlowNodes.log__log_i32).impl(game,") != null);
+            try std.testing.expect(std.mem.indexOf(u8, source, "__flowCommand(@TypeOf(game_mod.PluginFlowNodes.log__log_i32).impl, .{ game,") != null);
             // A command never binds a value for its own node.
-            try std.testing.expect(std.mem.indexOf(u8, source, "= @TypeOf(game_mod.PluginFlowNodes.log__log_i32).impl") == null);
+            try std.testing.expect(std.mem.indexOf(u8, source, "= __flowReport(@TypeOf(game_mod.PluginFlowNodes.log__log_i32)") == null);
 
             const sentinel_src = try allocator.dupeSentinel(u8, source, 0);
             defer allocator.free(sentinel_src);
@@ -755,14 +839,14 @@ pub const CustomNodeRegistry = struct {
             try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
         }
 
-        // Reporter lowering — the result binds to `const n<id>_value = ...`.
+        // Reporter lowering — the result binds to `const n<id>_value = ...`,
+        // through the file's `__flowReport` adapter (flow-codegen#53).
         {
             const out_path = try std.fs.path.join(allocator, &.{ fx.target_dir, "scripts", "flows", "read.zig" });
             defer allocator.free(out_path);
             const source = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, out_path, allocator, .limited(64 * 1024));
             defer allocator.free(source);
-            try std.testing.expect(std.mem.indexOf(u8, source, "= @TypeOf(game_mod.PluginFlowNodes.log__read_count).impl(game)") != null);
-            try std.testing.expect(std.mem.indexOf(u8, source, "_value = @TypeOf(game_mod.PluginFlowNodes.log__read_count).impl") != null);
+            try std.testing.expect(std.mem.indexOf(u8, source, "_value = __flowReport(@TypeOf(game_mod.PluginFlowNodes.log__read_count).impl, .{ game") != null);
 
             const sentinel_src = try allocator.dupeSentinel(u8, source, 0);
             defer allocator.free(sentinel_src);
