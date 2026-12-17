@@ -179,13 +179,9 @@ pub const null_lifecycle =
     \\
 ;
 
-// Mirror of `labelle-bgfx/templates/wasm.txt` (≥ 0.6.1) — the bgfx wasm
-// lifecycle template WITH the legacy editor-preview holes (labelle-studio
-// Play mode, removed in labelle-assembler#916): `{{editor_bind}}` between
-// `{{setup_code}}` and the `emscripten_set_main_loop` call,
-// `{{editor_sim_open}}` / `{{editor_sim_close}}` bracketing the SIM half of
-// `gameFrame` (`{{tick_code}}` + `g.tick(dt)`). The assembler fills them
-// EMPTY, which reproduces the hole-free template bytes exactly.
+// Mirror of `labelle-bgfx/templates/wasm.txt` (≥ 0.52.0, the minimum
+// supported release) — the bgfx wasm lifecycle template, without the
+// editor-preview holes labelle-bgfx#278 removed (#931).
 // (Trimmed of the real template's Zig-0.16 emscripten std shims + prose;
 // the placeholder shape and the splice-relevant line layout are exact.)
 pub const bgfx_wasm_lifecycle =
@@ -213,8 +209,8 @@ pub const bgfx_wasm_lifecycle =
     \\
     \\    BackendGfxType.setScreenSize(window.width(), window.height());
     \\    BackendGfxType.setDesignSize(@intCast(screen_w), @intCast(screen_h));
-    \\{{preview_heartbeat}}{{editor_sim_open}}{{tick_code}}    g.tick(dt);
-    \\{{editor_sim_close}}
+    \\{{preview_heartbeat}}{{tick_code}}    g.tick(dt);
+    \\
     \\    window.beginFrame();
     \\    window.clearBackground(245, 245, 245, 255);
     \\    g.render();
@@ -241,7 +237,7 @@ pub const bgfx_wasm_lifecycle =
     \\
     \\    g.setScreenHeight(@as(f32, @floatFromInt(screen_h)));
     \\
-    \\{{preview_setup}}{{setup_code}}{{editor_bind}}    emscripten_set_main_loop(&gameFrame, 0, 1);
+    \\{{preview_setup}}{{setup_code}}    emscripten_set_main_loop(&gameFrame, 0, 1);
     \\}
     \\
 ;
