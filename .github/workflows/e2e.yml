@@ -1558,7 +1558,7 @@ jobs:
           - lane: android
             scenarios: android-matrix android-build
     env:
-      ASSEMBLER_BUNDLE: 0.146.0
+      ASSEMBLER_BUNDLE: 0.147.0
     steps:
       - uses: actions/checkout@v4
         with:

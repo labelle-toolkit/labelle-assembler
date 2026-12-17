@@ -26,7 +26,7 @@ only the exit status. Scenarios:
                   each linking exactly one provider runtime.
 
 Usage:
-  python3 test/bgfx_decoupling_e2e.py --assembler-version 0.146.0 desktop wasm android-matrix
+  python3 test/bgfx_decoupling_e2e.py --assembler-version 0.147.0 desktop wasm android-matrix
 Wasm needs no EMSDK: without one, the script activates the emsdk Zig package
 the game fetched (the command the build prints) and points EMSDK at it for
 labelle-web's bridge, as the CLI's `web/toolchain` hook does. Emulator/device checks (launch, surface recreation, input, audio,
@@ -41,7 +41,12 @@ import subprocess
 import sys
 import tempfile
 
-CORE, ENGINE, GFX = '3.2.0', '6.3.0', '3.0.0'
+# The curated set a new project gets (assembler >= 0.147.0, CLI >= 6.1.0);
+# --core/--engine/--gfx override it.
+CORE, ENGINE, GFX = '4.0.0', '7.0.0', '3.0.0'
+# Only where a scenario needs the previous set: bgfx < 0.58.0 on Android (core
+# 4.0.0 floors bgfx >= 0.58.0 there) and the bgfx 0.58.0 save writer.
+LEGACY_CORE, LEGACY_ENGINE = '3.2.0', '6.3.0'
 BGFX = '0.59.0'                # no labelle-android / labelle-web dependency (#303, #304)
 BGFX_BUNDLED_STORAGE = '0.58.0'  # last release that ships browser storage itself
 BGFX_PRE_PROVIDER = '0.56.0'   # last release that pins labelle-android itself
@@ -49,6 +54,8 @@ ANDROID, ANDROID_PRE_CONTRACT = '0.11.0', '0.8.0'
 WEB = '0.8.1'
 HERE = Path(__file__).resolve().parent
 PROVIDER_PACKAGES = ('labelle_android', 'labelle_web')
+# Optional since labelle-gamepad#1: a desktop game must not pull it either.
+DESKTOP_FORBIDDEN = PROVIDER_PACKAGES + ('labelle_gamepad',)
 
 SCENE = '''{
     "name": "main",
@@ -83,8 +90,11 @@ class Run:
         env['ZIG_GLOBAL_CACHE_DIR'] = str(self.root / name / 'zig-cache')
         return env
 
-    def project(self, name, bgfx, plugins=(), script=None):
-        """`plugins`: (name, repo, version) triples."""
+    def project(self, name, bgfx, plugins=(), script=None, legacy=False):
+        """`plugins`: (name, repo, version) triples. `legacy` pins the previous
+        core/engine set instead of the one under test."""
+        core = LEGACY_CORE if legacy else self.args.core
+        engine = LEGACY_ENGINE if legacy else self.args.engine
         d = self.root / name / 'project'
         shutil.rmtree(d, ignore_errors=True)
         (d / 'scenes').mkdir(parents=True)
@@ -105,9 +115,9 @@ class Run:
     .ecs = .mock,
     .states = .{{"playing"}},
     .layers = .{{ .{{ .name = "world", .order = 0, .space = .world }} }},
-{plugin_block}    .core_version = "{CORE}",
-    .engine_version = "{ENGINE}",
-    .gfx_version = "{GFX}",
+{plugin_block}    .core_version = "{core}",
+    .engine_version = "{engine}",
+    .gfx_version = "{self.args.gfx}",
     .assembler_version = "{self.args.assembler_version}",
 }}
 ''')
@@ -130,10 +140,12 @@ class Run:
         the placeholder fingerprint (the CLI patches it too) and, in a fresh
         cache, activating the fetched emsdk package with the command the build
         prints."""
-        for _ in range(3):
+        for _ in range(5):
             rc, out = self.sh(['zig', 'build', *flags], d, env, expect_ok=False)
             if rc == 0:
                 break
+            if re.search(r'invalid HTTP response|HttpConnection|ConnectionResetByPeer|ConnectionTimedOut|unable to unpack git files|unable to fetch', out):
+                continue  # a transient package download error: retry the same build
             bad = re.search(r'invalid fingerprint: (0x[0-9a-f]+)', out)
             good = re.search(r'use this value: (0x[0-9a-f]+)', out)
             emsdk = re.search(r'cd "([^"]+)" && \./emsdk install latest', out)
@@ -195,7 +207,7 @@ class Run:
         self.generate(d, env)
         self.zig_build(d / '.labelle/bgfx_desktop', env)
         check(True, f'desktop: bgfx {BGFX} game built')
-        self.assert_no_provider_anywhere('desktop', d)
+        self.assert_no_provider_anywhere('desktop', d, DESKTOP_FORBIDDEN)
         self.assert_renderer_names_no_provider('desktop', d)
 
     def desktop_video(self):
@@ -230,6 +242,10 @@ class Run:
     def wasm(self):
         d, env, _, single, threads = self.wasm_builds()
         for label, out in (('single-threaded', single), ('threaded', threads)):
+            # One bridge = one `indexedDB` reference in game.js: each bridge's JS
+            # opens the database once, and the Emscripten runtime itself names
+            # it nowhere today. A runtime that starts to (IDBFS, say) breaks this
+            # count without any change here; read game.js before loosening it.
             js = (out / 'game.js').read_text()
             check(js.count('indexedDB') == 1, f'wasm {label}: exactly one IndexedDB bridge linked ({js.count("indexedDB")})')
         check('PThread' in (threads / 'game.js').read_text(), 'wasm threaded: pthreads linked')
@@ -272,7 +288,7 @@ class Run:
         env = self.env('wasm-old')
         old_marker = f'old-bgfx-{BGFX_BUNDLED_STORAGE}'
         probe = (HERE / 'bgfx_decoupling/storage_probe.zig.in').read_text().replace('@MARKER@', old_marker)
-        d = self.project('wasm-old', BGFX_BUNDLED_STORAGE, (), probe)
+        d = self.project('wasm-old', BGFX_BUNDLED_STORAGE, (), probe, legacy=True)
         self.generate(d, env, '--platform', 'wasm')
         old = self.root / 'wasm-old/out'
         self.zig_build(d / '.labelle/bgfx_wasm', env, '-Doptimize=ReleaseSmall', '-p', str(old))
@@ -285,20 +301,24 @@ class Run:
     def android_matrix(self):
         android = lambda v: ('android', 'github.com/labelle-toolkit/labelle-android', v)
         cases = [
-            # name, bgfx, plugins, expect generate ok, expected text, provider copies in the game, in bgfx's zon
-            ('a-new-provider', BGFX, [android(ANDROID)], True, None, 1, 0),
-            ('a-new-old-provider', BGFX, [android(ANDROID_PRE_CONTRACT)], False,
-             f'requires labelle-android >= {ANDROID}', None, None),
-            ('a-transition', BGFX_PRE_PROVIDER, [android(ANDROID)], True, None, 1, 1),
-            ('a-new-none', BGFX, [], True, None, 0, 0),
+            # name, bgfx, plugins, legacy core/engine, expect generate ok,
+            # (refusal, fix) texts, provider copies in the game, in bgfx's zon
+            ('a-new-provider', BGFX, [android(ANDROID)], False, True, None, 1, 0),
+            ('a-new-old-provider', BGFX, [android(ANDROID_PRE_CONTRACT)], False, False,
+             (f'requires labelle-android >= {ANDROID}', 'Pin the `android` plugin'), None, None),
+            ('a-transition', BGFX_PRE_PROVIDER, [android(ANDROID)], True, True, None, 1, 1),
+            ('a-transition-core4', BGFX_PRE_PROVIDER, [android(ANDROID)], False, False,
+             (f'requires labelle-bgfx >= 0.58.0 on Android', 'upgrade backend'), None, None),
+            ('a-new-none', BGFX, [], False, True, None, 0, 0),
         ]
-        for name, bgfx, plugins, ok, text, game_copies, bgfx_copies in cases:
+        for name, bgfx, plugins, legacy, ok, text, game_copies, bgfx_copies in cases:
             env = self.env(name)
-            d = self.project(name, bgfx, plugins)
+            d = self.project(name, bgfx, plugins, legacy=legacy)
             rc, out = self.generate(d, env, '--platform', 'android', expect_ok=False)
-            check((rc == 0) == ok, f'{name}: bgfx {bgfx} + {plugins[0][2] if plugins else "no provider"} generate {"succeeds" if ok else "fails"}')
+            core = LEGACY_CORE if legacy else self.args.core
+            check((rc == 0) == ok, f'{name}: core {core} + bgfx {bgfx} + {plugins[0][2] if plugins else "no provider"} generate {"succeeds" if ok else "fails"}')
             if text:
-                check(text in out and 'Pin the `android` plugin' in out, f'{name}: actionable message "{text}"')
+                check(all(t in out for t in text), f'{name}: actionable message "{text[0]}" … "{text[1]}"')
                 continue
             zon = (d / '.labelle/bgfx_android/build.zig.zon').read_text()
             check(zon.count('.labelle_android = ') == game_copies, f'{name}: game declares {game_copies} labelle_android')
@@ -341,6 +361,8 @@ class Run:
         # No provider declared: bgfx's build must say what to add, not fail somewhere deeper.
         d, env = self.root / 'a-new-none/project', self.env('a-new-none')
         rc, out = self.zig_build(d / '.labelle/bgfx_android', env, expect_ok=False)
+        if 'Add labelle-android >= ' not in out:
+            print(out[-4000:])
         check(rc != 0 and 'Add labelle-android >= ' in out,
               f'a-new-none: bgfx {BGFX} Android build without a provider names the provider to add')
 
@@ -350,6 +372,9 @@ def main():
     parser.add_argument('--assembler', default='zig-out/bin/labelle-assembler')
     parser.add_argument('--assembler-version', required=True,
                         help='released assembler the projects pin (its bundled packages are fetched)')
+    parser.add_argument('--core', default=CORE, help=f'core pin under test (default {CORE})')
+    parser.add_argument('--engine', default=ENGINE, help=f'engine pin under test (default {ENGINE})')
+    parser.add_argument('--gfx', default=GFX, help=f'gfx pin under test (default {GFX})')
     parser.add_argument('--keep', help='work in this directory and keep it')
     parser.add_argument('scenarios', nargs='+', choices=['desktop', 'desktop-video', 'wasm', 'wasm-upgrade',
                                                          'android-matrix', 'android-build'])
@@ -357,10 +382,11 @@ def main():
     zig = subprocess.run(['zig', 'version'], capture_output=True, text=True).stdout.strip()
     print('Versions under test:')
     print(f'  assembler {args.assembler_version} (bundle) / {args.assembler}; zig {zig}')
-    print(f'  core {CORE}, engine {ENGINE}, gfx {GFX}')
+    print(f'  core {args.core}, engine {args.engine}, gfx {args.gfx}'
+          f' (core {LEGACY_CORE} / engine {LEGACY_ENGINE} only for bgfx {BGFX_PRE_PROVIDER} on Android and the bgfx {BGFX_BUNDLED_STORAGE} save writer)')
     print(f'  bgfx {BGFX} (new), {BGFX_BUNDLED_STORAGE} (bundled storage), {BGFX_PRE_PROVIDER} (pre-provider)')
     print(f'  labelle-android {ANDROID} (provider), {ANDROID_PRE_CONTRACT} (pre-contract); labelle-web {WEB}')
-    print('  labelle-cli: not used (assembler-level gate; the CLI paths are covered by labelle-cli#604)')
+    print('  labelle-cli: not used (assembler-level gate; CLI provider paths: labelle-cli#604)')
     if args.keep:
         root = Path(args.keep).resolve()
         root.mkdir(parents=True, exist_ok=True)
