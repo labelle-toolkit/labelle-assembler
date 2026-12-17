@@ -49,9 +49,9 @@ numbered pin would also need that version's source tree cached under
 populates it — the assembler-repo CI does not).
 
 ```zig
-.core_version = "3.0.0", .engine_version = "5.0.0", .gfx_version = "3.0.0",
-.labelle_version = "1.58.0", .assembler_version = "local:../../",
-.backend_package = .{ .name = "bgfx", … .version = "0.43.0" },
+.core_version = "3.2.0", .engine_version = "6.2.0", .gfx_version = "3.0.0",
+.labelle_version = "5.1.0", .assembler_version = "local:../../",
+.backend_package = .{ .name = "bgfx", … .version = "0.56.0" },
 ```
 
 **Tilemap render is backend-generic** — `labelle-bgfx` ships no tilemap
