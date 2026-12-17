@@ -266,9 +266,9 @@ const v1_fixture_manifest =
     \\    .loop_style = .loop,
     \\    .main_loop_template = "templates/desktop.txt",
     \\    .build_fragments = .{ .backend_dep = "build_fragments/backend_dep.txt", .link = "build_fragments/link.txt" },
-    \\    .params = .{ .backend_dep = .{ "gamepad_enabled", "gamepad_hidapi" }, .link = .{} },
+    \\    .params = .{ .backend_dep = .{ "with_imgui" }, .link = .{} },
     \\    .id = "labelle.sdl",
-    \\    .capabilities = .{ .screenshots, .compressed_textures, .fonts, .gamepad_polling, .wasm, .audio_ogg },
+    \\    .capabilities = .{ .screenshots, .compressed_textures, .fonts, .wasm, .audio_ogg },
     \\}
     \\
 ;

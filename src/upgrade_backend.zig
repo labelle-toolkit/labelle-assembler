@@ -18,8 +18,8 @@
 //!       .repo, .version }` naming the SAME first-party package is inserted
 //!       next to `.backend` (and `.backend = .<default>` is inserted too when
 //!       the project had none: an explicit package with no `.backend` would
-//!       otherwise leave `effectiveBackend()` with no tag and change e.g.
-//!       the gamepad default). To go back to the
+//!       otherwise leave `effectiveBackend()` with no tag and change every
+//!       tag-keyed default). To go back to the
 //!       tracking shorthand, delete `.backend_package`.
 //!
 //! ## What it refuses or leaves alone
@@ -238,7 +238,6 @@ fn roundTrips(a: std.mem.Allocator, before: ProjectConfig, new_content: []const 
         std.mem.eql(u8, bp.repo, want.repo) and
         std.mem.eql(u8, after.backendName(), before.backendName()) and
         after.effectiveBackend() == before.effectiveBackend() and
-        after.effectiveGamepad() == before.effectiveGamepad() and
         std.mem.eql(u8, after.core_version, before.core_version) and
         std.mem.eql(u8, after.engine_version, before.engine_version) and
         std.mem.eql(u8, after.gfx_version, before.gfx_version) and
@@ -642,7 +641,7 @@ test "upgrade backend: shorthand-only with a version writes an explicit .backend
     try testing.expect(cfg.isEnumTagBacked());
 }
 
-test "upgrade backend: no .backend at all inserts .backend = .bgfx with the package, so effectiveBackend and the gamepad default do not move" {
+test "upgrade backend: no .backend at all inserts .backend = .bgfx with the package, so effectiveBackend does not move" {
     var ar = Arena.init();
     defer ar.deinit();
     const src = ".{ .name = \"g\", .core_version = \"2.1.0\", .engine_version = \"3.4.1\", .gfx_version = \"2.2.0\" }";
@@ -655,7 +654,7 @@ test "upgrade backend: no .backend at all inserts .backend = .bgfx with the pack
     );
     const after = try parse(ar.a(), out.content);
     try testing.expectEqual(config.Backend.bgfx, after.effectiveBackend().?);
-    try testing.expectEqual(before.effectiveGamepad(), after.effectiveGamepad());
+    try testing.expectEqual(before.effectiveBackend(), after.effectiveBackend());
     try testing.expectEqualStrings("0.31.0", after.backend_package.?.version);
 }
 

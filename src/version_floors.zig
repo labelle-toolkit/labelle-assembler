@@ -991,8 +991,6 @@ test "a project.labelle with NO .backend resolves to bgfx and the builtin bgfx 0
     try std.testing.expectEqual(config.Backend.bgfx, officialBackendOf(bp).?);
     try std.testing.expectEqualStrings("bgfx", cfg.backendName());
     try std.testing.expect(cfg.isEnumTagBacked());
-    // bgfx's gamepad default applies (no SDL pulled in).
-    try std.testing.expectEqual(config.GamepadSource.none, cfg.effectiveGamepad());
     // The curated set passes the gate clean.
     try std.testing.expect(!(try verdict(cfg)).refused());
     try std.testing.expect(!(try verdict(cfg)).warned());
@@ -1007,7 +1005,6 @@ test "a project.labelle with NO .backend resolves to bgfx and the builtin bgfx 0
     try std.testing.expectEqual(@as(?config.Backend, null), pkg.effectiveBackend());
     try std.testing.expectEqualStrings("acme_foo", pkg.backendName());
     try std.testing.expect(!pkg.isEnumTagBacked());
-    try std.testing.expectEqual(config.GamepadSource.auto, pkg.effectiveGamepad());
 }
 
 test "a project with NO .backend and a core below bgfx's floor is refused with a named diagnostic" {

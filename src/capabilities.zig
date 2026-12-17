@@ -429,7 +429,7 @@ test "requiredCapabilities: a raw_backend GUI on the in-backend adapter (no brid
 }
 
 test "requiredCapabilities: a raw_backend GUI rendered by a bridge does NOT derive .raw_gui_adapter" {
-    // Regression for the v2 cutover gamepad failure (#477): a backend that
+    // Regression for the v2 cutover failure (#477): a backend that
     // renders imgui via a GUI BRIDGE (a separate plugin the assembler wires —
     // `bridge_dir` is set), NOT an in-backend raw adapter, legitimately omits
     // `.raw_gui_adapter`, so deriving it here made every such imgui project
@@ -457,18 +457,18 @@ test "capability gate end-to-end: bridge-rendered imgui generates; bgfx+imgui (i
     //   bgfx declares it (in-backend case) — the requirement is derived,
     //   and a manifest that omitted it would fail.
     const bridged_declared: []const Capability = &.{
-        .screenshots, .compressed_textures, .fonts, .gamepad_polling, .wasm, .audio_ogg,
+        .screenshots, .compressed_textures, .fonts, .wasm, .audio_ogg,
     };
     const in_backend_declared: []const Capability = &.{
-        .screenshots, .compressed_textures, .fonts, .gamepad_polling, .raw_gui_adapter, .surface_loss,
+        .screenshots, .compressed_textures, .fonts, .raw_gui_adapter, .surface_loss,
     };
 
-    // imgui via a GUI bridge — the #477 gamepad scenario (bridge-rendered
+    // imgui via a GUI bridge — the #477 scenario (bridge-rendered
     // backend + imgui GUI, exe target). Must NOT require .raw_gui_adapter and
     // must validate cleanly against the backend's (adapter-less) declared set.
     {
         const cfg = ProjectConfig{
-            .name = "example_gamepad",
+            .name = "example_bridged_imgui",
             .backend = .sdl,
             .resolved_gui = .{
                 .name = "imgui",
@@ -505,7 +505,7 @@ test "capability gate end-to-end: bridge-rendered imgui generates; bgfx+imgui (i
         try validate(req, in_backend_declared, "labelle.bgfx");
         try testing.expectError(error.UnsupportedCapability, validate(
             req,
-            &.{ .screenshots, .gamepad_polling }, // opted-in but omits .raw_gui_adapter
+            &.{ .screenshots, .fonts }, // opted-in but omits .raw_gui_adapter
             "labelle.bgfx",
         ));
     }

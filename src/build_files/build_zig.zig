@@ -929,8 +929,8 @@ pub fn generateBuildZig(allocator: std.mem.Allocator, cfg: ProjectConfig, opts: 
         // while keeping the rest of the config describing the REAL backend's
         // needs, so `requiredCapabilities(cfg)` still derives e.g.
         // `.raw_gui_adapter`. The forced-null harness never builds the real
-        // GUI/gamepad, and null-v2 declares only `.headless`, so requiring the
-        // gate here would hard-fail `zig build test` for every GUI/gamepad
+        // GUI, and null-v2 declares only `.headless`, so requiring the
+        // gate here would hard-fail `zig build test` for every GUI
         // project. Identity check above stays ON (cheap + still valid); only
         // the capability REQUIREMENT is skipped. The real exe target
         // (`is_tests_target = false`) still enforces the gate.

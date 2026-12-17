@@ -138,13 +138,13 @@ const BuiltinSnapshot = struct {
 
 const builtin_snapshots = [_]BuiltinSnapshot{
     // labelle-bgfx v0.54.0 backend.manifest.v2.zon
-    .{ .backend = .bgfx, .version = "0.54.0", .capabilities = &.{ .android, .surface_loss, .compressed_textures, .screenshots, .gamepad_polling, .raw_gui_adapter, .wasm } },
+    .{ .backend = .bgfx, .version = "0.54.0", .capabilities = &.{ .android, .surface_loss, .compressed_textures, .screenshots, .raw_gui_adapter, .wasm } },
     // labelle-wgpu v0.8.0 backend.manifest.v2.zon
-    .{ .backend = .wgpu, .version = "0.8.0", .capabilities = &.{ .compressed_textures, .gamepad_polling, .screenshots, .audio_ogg, .fonts, .wasm } },
+    .{ .backend = .wgpu, .version = "0.8.0", .capabilities = &.{ .compressed_textures, .screenshots, .audio_ogg, .fonts, .wasm } },
     // labelle-null v0.5.0
     .{ .backend = .null, .version = "0.5.0", .capabilities = &.{.headless} },
     // labelle-sdl v0.6.0
-    .{ .backend = .sdl, .version = "0.6.0", .capabilities = &.{.gamepad_polling} },
+    .{ .backend = .sdl, .version = "0.6.0", .capabilities = &.{} },
 };
 
 /// The snapshot for `bp` when it is a first-party package at its default

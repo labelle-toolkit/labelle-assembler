@@ -155,7 +155,7 @@ pub const BackendManifestV2 = struct {
     /// a `b.dependency` options literal needs comptime-known field names, so a
     /// runtime `[]Flag` return cannot expand into it.
     pub const DepOption = struct {
-        /// e.g. "with_imgui", "gamepad_hidapi", "dont_link_system_libs".
+        /// e.g. "with_imgui", "dont_link_system_libs".
         name: []const u8,
         value: ValueSource,
 
@@ -168,10 +168,6 @@ pub const BackendManifestV2 = struct {
         pub const ValueSource = enum {
             /// `cfg.resolved_gui.name == "imgui"` (with_imgui / gui_enabled).
             gui_is_imgui,
-            /// `cfg.gamepad == .auto`.
-            gamepad_enabled,
-            /// `cfg.gamepad_hidapi`.
-            gamepad_hidapi,
             /// literal `true` (e.g. `dont_link_system_libs = true` on mobile).
             true_literal,
             /// literal `false`.
@@ -572,8 +568,8 @@ const synthetic_v2 =
     \\            .target = .native,
     \\            .artifacts = .{ .{ .name = "demo_clib" } },
     \\            .dep_options = .{
-    \\                .{ .name = "gamepad_enabled", .value = .gamepad_enabled },
-    \\                .{ .name = "gamepad_hidapi", .value = .gamepad_hidapi },
+    \\                .{ .name = "probe_on", .value = .true_literal },
+    \\                .{ .name = "probe_off", .value = .false_literal },
     \\            },
     \\            .package = .binary,
     \\        },
@@ -653,14 +649,14 @@ test "BackendManifestV2: a synthetic v2 manifest parses with the right fields" {
     try testing.expectEqualStrings("GLESv3", m.system_libs.android[2]);
     try testing.expectEqual(@as(usize, 2), m.frameworks.desktop.macos.len);
 
-    // desktop platform entry: native target, appended gamepad dep_options
+    // desktop platform entry: native target, appended dep_options
     const desktop = m.platforms.desktop.?;
     try testing.expectEqual(BackendManifestV2.Target.native, desktop.target);
     try testing.expectEqual(BackendManifestV2.PlatformEntry.LoopStyle.callback, desktop.loop_style);
     try testing.expectEqual(@as(usize, 1), desktop.artifacts.len);
     try testing.expectEqualStrings("demo_clib", desktop.artifacts[0].name);
     try testing.expectEqual(@as(usize, 2), desktop.dep_options.len);
-    try testing.expectEqual(BackendManifestV2.DepOption.ValueSource.gamepad_hidapi, desktop.dep_options[1].value);
+    try testing.expectEqual(BackendManifestV2.DepOption.ValueSource.false_literal, desktop.dep_options[1].value);
     try testing.expect(desktop.package == .binary);
 
     // desktop `.lifecycle` declaration parses (assembler#501): the callback

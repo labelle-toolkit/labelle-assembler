@@ -337,9 +337,9 @@ fn contractProblem(arena: std.mem.Allocator, cfg: ProjectConfig, in: ContractInp
 /// headless test HARNESS while keeping the rest of the project config (e.g.
 /// `resolved_gui = imgui`), so `requiredCapabilities(cfg)` still derives the
 /// REAL backend's needs (`.raw_gui_adapter`, …). The forced-null harness never
-/// builds the real GUI/gamepad, so requiring it to satisfy those capabilities
+/// builds the real GUI, so requiring it to satisfy those capabilities
 /// is wrong — and now that null ships a v2 manifest declaring only `.headless`,
-/// the opted-in gate would hard-fail `zig build test` for any GUI/gamepad
+/// the opted-in gate would hard-fail `zig build test` for any GUI
 /// project. Identity + id-collision checks stay ON for the tests target (cheap
 /// and still valid); only the capability REQUIREMENT check is skipped. The real
 /// exe target (`is_tests_target = false`) is unaffected — a GUI project whose

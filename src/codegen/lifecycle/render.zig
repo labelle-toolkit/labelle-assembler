@@ -79,23 +79,24 @@ const PREVIEW_HEARTBEAT_CALLBACK = preview.PREVIEW_HEARTBEAT_CALLBACK;
 /// hole (#310 Stage 4). Registers the bgfx backend's Android JNI seam with
 /// core ONCE at startup — emitted in `android_main` BEFORE `run()`, so it
 /// runs before the event loop starts and therefore before the first
-/// `onWindowFocusChanged` (the immersive re-hide path) AND before the first
-/// gamepad poll. (It previously sat in `gameInit`, which the shell fires on
-/// the first INIT_WINDOW *inside* the loop — that runs after the window's
-/// first focus event, so the launch immersive hide found no context
-/// registered and no-op'd. Moving it ahead of `run` fixes the launch hide.)
-/// Core's gamepad source + the engine's immersive mode then reach the
-/// running ANativeActivity / InputManager through the bgfx adapter's
+/// `onWindowFocusChanged` (the immersive re-hide path) and before the first
+/// frame. (It previously sat in `gameInit`, which the shell fires on the
+/// first INIT_WINDOW *inside* the loop — that runs after the window's first
+/// focus event, so the launch immersive hide found no context registered
+/// and no-op'd. Moving it ahead of `run` fixes the launch hide.)
+/// Core's generic Android seams (the activity and the input-event listeners
+/// that plugins such as labelle-gamepad register) and the engine's immersive
+/// mode then reach the running ANativeActivity through the bgfx adapter's
 /// `AndroidBackendContext` instead of linking any backend symbol directly.
-/// Emitted unconditionally on bgfx-Android (gamepad detection needs it even
-/// when immersive mode is off).
+/// Emitted unconditionally on bgfx-Android (a plugin's input listener needs
+/// it even when immersive mode is off).
 const BGFX_ANDROID_BACKEND_REGISTER =
     \\    // Register the bgfx Android backend seam with core (labelle-core#310):
-    \\    // core's gamepad source and the engine's immersive mode reach the
-    \\    // running ANativeActivity / InputManager JNI glue through this context
-    \\    // instead of linking any backend symbol directly. Runs once at startup,
-    \\    // before the first frame polls the gamepad source. The context comes
-    \\    // from the bgfx backend adapter surfaced as `backend_input.android`;
+    \\    // core's Android seams (the activity and input-event listeners) and
+    \\    // the engine's immersive mode reach the running ANativeActivity
+    \\    // through this context instead of linking any backend symbol
+    \\    // directly. Runs once at startup, before the first frame. The context
+    \\    // comes from the bgfx backend adapter surfaced as `backend_input.android`;
     \\    // `engine.core` is labelle-engine's re-export of labelle-core. See
     \\    // backends/bgfx/src/android.zig.
     \\    engine.core.registerAndroidBackend(@import("backend_input").android.backendContext());

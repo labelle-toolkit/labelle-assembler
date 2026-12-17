@@ -155,7 +155,7 @@ test "removed backends: none of them is still a config.Backend tag" {
 test "removed backends: .backend = .raylib is named, with the replacement and its issue (#941)" {
     const srcs = [_][:0]const u8{
         ".{ .name = \"g\", .backend = .raylib }",
-        ".{\n    .name = \"g\",\n    .backend = .raylib,\n    .gamepad = .auto,\n}\n",
+        ".{\n    .name = \"g\",\n    .backend = .raylib,\n    .title = \"T\",\n}\n",
     };
     for (srcs) |src| {
         const r = (try findRemovedBackend(testing.allocator, src)) orelse return error.TestExpectedRemovedBackend;
