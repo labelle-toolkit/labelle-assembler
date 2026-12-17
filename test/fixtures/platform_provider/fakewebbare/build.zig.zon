@@ -1,0 +1,10 @@
+.{
+    .name = .pp_web_bare,
+    .version = "0.0.0",
+    .fingerprint = 0xb688f59c1234abcd,
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        .labelle_core = .{ .path = "../core" },
+    },
+    .paths = .{""},
+}

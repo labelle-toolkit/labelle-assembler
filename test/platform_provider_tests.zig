@@ -75,6 +75,7 @@ fn runConfigure(a: std.mem.Allocator, g: Generated) ![]const u8 {
         .{ "labelle_pp", "backends/pp_v2" },
         .{ "labelle_fakeandroid", fixture ++ "/fakeandroid" },
         .{ "labelle_fakeweb", fixture ++ "/fakeweb" },
+        .{ "labelle_fakewebbare", fixture ++ "/fakewebbare" },
     };
     const out_abs = try tmp.dir.realPathFileAlloc(io, ".", a);
     defer a.free(out_abs);
@@ -174,6 +175,26 @@ test "wasm: the other provider, same mechanism, its C source added once" {
     try std.testing.expect(std.mem.indexOf(u8, events[first + 1 ..], "c-source=bridge.c") == null);
 }
 
+test "wasm: a provider that returns none of the backend's platform_options leaves them unset" {
+    // labelle-web's shape: bgfx declares its Android NDK options, and the
+    // wasm provider returns no `dep_options` fields. The build must configure,
+    // and the backend must see the option as absent.
+    const a = std.testing.allocator;
+    const bare = [_]generate.PluginDep{.{ .name = "fakewebbare", .repo = "local:" ++ fixture ++ "/fakewebbare" }};
+    const g = try gen(a, .wasm, &bare);
+    defer g.deinit(a);
+    try std.testing.expectEqualStrings("fakewebbare", g.selected.?.plugin_name);
+    try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, g.build_zig, "fn platformOption("));
+    const events = try runConfigure(a, g);
+    defer a.free(events);
+    try expectOrdered(events, &.{
+        "pp-event: provider-configure platform=wasm target=wasm32",
+        "pp-event: backend-build fake_sysroot=(unset)",
+        "pp-event: provider-wire injection=ok configured=none",
+        "pp-event: backend-post_wire platform=wasm",
+    });
+}
+
 test "desktop: no provider serves it, so nothing is configured, forwarded or injected" {
     const a = std.testing.allocator;
     const g = try gen(a, .desktop, &both_providers);
@@ -208,7 +229,7 @@ test "the generated order: configure, backend dep, injection, wire, post_wire" {
     defer g.deinit(a);
     try expectOrdered(g.build_zig, &.{
         "const platform_configured = platform_provider_build_hook.configure(b, .{ .platform = .android,",
-        "const backend_dep = b.dependency(\"labelle_pp\", .{ .target = android_target, .optimize = optimize, .fake_sysroot = platform_configured.dep_options.fake_sysroot });",
+        "const backend_dep = b.dependency(\"labelle_pp\", .{ .target = android_target, .optimize = optimize, .fake_sysroot = platformOption(platform_configured.dep_options, \"fake_sysroot\") });",
         "const platform_provider_mod = plugin_fakeandroid_dep.module(\"fake_rt\");",
         "unifyCoreDiamond(b.allocator, platform_provider_mod, core_mod, gfx_mod, &core_diamond_visited);",
         "injectPlatformProvider(b.allocator, backend_window, platform_provider_mod, &platform_provider_visited);",

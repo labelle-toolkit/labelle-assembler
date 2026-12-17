@@ -1536,6 +1536,8 @@ pub fn generateBuildZig(allocator: std.mem.Allocator, cfg: ProjectConfig, opts: 
 
     if (provider) |p| {
         if (p.module != null) try w.writeAll(platform_injection_helper);
+        // `.platform_options` forwards read through `platformOption`.
+        if (v2_manifest) |m| if (m.platform_options.len != 0) try w.writeAll(manifest_v2_splice.platform_option_helper);
     }
 
     var arr_list = alloc_writer.toArrayList();
