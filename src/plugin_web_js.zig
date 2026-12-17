@@ -195,9 +195,13 @@ fn structField(zoir: Zoir, node: Zoir.Node.Index, name: []const u8) ?Zoir.Node.I
 /// One plugin's parsed declaration and its resolved root, for `order`.
 pub const PluginJs = struct {
     plugin_name: []const u8,
-    /// The plugin root; absolute paths are compared to drop duplicates.
+    /// The plugin root. Without `canonical`, `root` + path is the dedupe key.
     root: []const u8,
     decl: Declaration,
+    /// Canonical (symlinks resolved) paths of `decl.library` and `decl.pre`,
+    /// index for index: the dedupe key when set. `collect` sets it, so a file
+    /// and a symlink to it count as one file.
+    canonical: ?struct { library: []const []const u8, pre: []const []const u8 } = null,
 };
 
 /// Pure: the entries of `plugins`, in plugin order then declaration order,
@@ -224,8 +228,12 @@ pub fn order(gpa: std.mem.Allocator, plugins: []const PluginJs) ![]const Entry {
                 .library => p.decl.library,
                 .pre => p.decl.pre,
             };
-            for (paths) |rel| {
-                const joined = try std.fs.path.resolveAlloc(gpa, &.{ p.root, rel });
+            const keys: ?[]const []const u8 = if (p.canonical) |c| switch (kind) {
+                .library => c.library,
+                .pre => c.pre,
+            } else null;
+            for (paths, 0..) |rel, i| {
+                const joined = if (keys) |k| try gpa.dupe(u8, k[i]) else try std.fs.path.resolveAlloc(gpa, &.{ p.root, rel });
                 if (seen.get(joined)) |first| {
                     gpa.free(joined);
                     if (first.kind == kind) continue;
@@ -264,6 +272,10 @@ pub fn collect(gpa: std.mem.Allocator, cfg: config.ProjectConfig, project_dir: [
         for (plugins.items) |p| {
             gpa.free(p.root);
             p.decl.deinit(gpa);
+            if (p.canonical) |c| {
+                freePaths(gpa, c.library);
+                freePaths(gpa, c.pre);
+            }
         }
         plugins.deinit(gpa);
     }
@@ -286,7 +298,13 @@ pub fn collect(gpa: std.mem.Allocator, cfg: config.ProjectConfig, project_dir: [
         // inside the plugin that points out of it.
         const real_root = try cwd.realPathFileAlloc(io, root, gpa);
         defer gpa.free(real_root);
-        for ([_][]const []const u8{ decl.library, decl.pre }) |paths| for (paths) |rel| {
+        // The canonical path of each file, also the dedupe key (`order`).
+        var canonical: [2]std.ArrayList([]const u8) = .{ .empty, .empty };
+        defer for (&canonical) |*c| {
+            for (c.items) |p| gpa.free(p);
+            c.deinit(gpa);
+        };
+        for ([_][]const []const u8{ decl.library, decl.pre }, &canonical) |paths, *keys| for (paths) |rel| {
             const abs = try std.fs.path.join(gpa, &.{ root, rel });
             defer gpa.free(abs);
             const stat = cwd.statFile(io, abs, .{}) catch |err| switch (err) {
@@ -294,20 +312,41 @@ pub fn collect(gpa: std.mem.Allocator, cfg: config.ProjectConfig, project_dir: [
                 else => return err,
             };
             if (stat.kind != .file) return missingFile(plugin.name, rel, abs);
-            const real = try cwd.realPathFileAlloc(io, abs, gpa);
-            defer gpa.free(real);
-            if (!isWithin(real_root, real)) {
-                std.debug.print(
-                    "labelle-assembler: plugin '{s}': `.web_js` names \"{s}\", which resolves outside the plugin ({s}).\n",
-                    .{ plugin.name, rel, real },
-                );
-                return error.PluginWebJsInvalid;
+            // `realPathFileAlloc` returns a sentinel slice; keep a plain copy,
+            // freed as `[]const u8` with the other keys.
+            const real_z = try cwd.realPathFileAlloc(io, abs, gpa);
+            defer gpa.free(real_z);
+            const real = try gpa.dupe(u8, real_z);
+            {
+                errdefer gpa.free(real);
+                if (!isWithin(real_root, real)) {
+                    std.debug.print(
+                        "labelle-assembler: plugin '{s}': `.web_js` names \"{s}\", which resolves outside the plugin ({s}).\n",
+                        .{ plugin.name, rel, real },
+                    );
+                    return error.PluginWebJsInvalid;
+                }
+                try keys.append(gpa, real);
             }
         };
-        try plugins.append(gpa, .{ .plugin_name = plugin.name, .root = root, .decl = decl });
+        const library_keys = try canonical[0].toOwnedSlice(gpa);
+        errdefer freePaths(gpa, library_keys);
+        const pre_keys = try canonical[1].toOwnedSlice(gpa);
+        errdefer freePaths(gpa, pre_keys);
+        try plugins.append(gpa, .{
+            .plugin_name = plugin.name,
+            .root = root,
+            .decl = decl,
+            .canonical = .{ .library = library_keys, .pre = pre_keys },
+        });
         keep_root = true;
     }
     return order(gpa, plugins.items);
+}
+
+fn freePaths(gpa: std.mem.Allocator, paths: []const []const u8) void {
+    for (paths) |p| gpa.free(p);
+    gpa.free(paths);
 }
 
 /// Pure: whether canonical `path` is `root` itself or below it.
@@ -537,4 +576,23 @@ test "collect: a symlink inside the plugin that points out of it is refused" {
     defer testing.allocator.free(project_dir);
     const plugins = [_]config.PluginDep{.{ .name = "pad", .repo = "@pad" }};
     try testing.expectError(error.PluginWebJsInvalid, collect(testing.allocator, .{ .name = "t", .platform = .wasm, .plugins = &plugins }, project_dir));
+}
+
+test "collect: a file and a symlink to it inside the plugin count as one file" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = testing.io;
+    try tmp.dir.createDirPath(io, "pad/web");
+    try writeTestFile(tmp.dir, "pad/web/pad.pre.js", "");
+    try writeTestFile(tmp.dir, "pad/plugin.labelle", ".{ .name = \"pad\", .web_js = .{ .pre = .{ \"web/pad.pre.js\", \"web/alias.pre.js\" } } }");
+    // Needs symlink rights (not every Windows account has them).
+    tmp.dir.symLink(io, "pad.pre.js", "pad/web/alias.pre.js", .{}) catch return error.SkipZigTest;
+
+    const project_dir = try tmp.dir.realPathFileAlloc(io, ".", testing.allocator);
+    defer testing.allocator.free(project_dir);
+    const plugins = [_]config.PluginDep{.{ .name = "pad", .repo = "@pad" }};
+    const entries = try collect(testing.allocator, .{ .name = "t", .platform = .wasm, .plugins = &plugins }, project_dir);
+    defer freeEntries(testing.allocator, entries);
+    try testing.expectEqual(@as(usize, 1), entries.len);
+    try testing.expectEqualStrings("web/pad.pre.js", entries[0].path);
 }
