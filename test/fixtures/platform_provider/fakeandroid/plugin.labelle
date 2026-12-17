@@ -1,0 +1,6 @@
+.{
+    .name = "fakeandroid",
+    .manifest_version = 1,
+    // Platform provider contract v1 (labelle-assembler#996).
+    .platform = .{ .contract = 1, .targets = .{"android"}, .module = "fake_rt" },
+}

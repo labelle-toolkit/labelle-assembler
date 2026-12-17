@@ -399,6 +399,92 @@ fn emitPackImports(
 /// it only carries the plugin name, which MUST match a `cfg.plugins` entry so
 /// the `plugin_<name>_mod` / `plugin_<name>_dep` variables are already in scope
 /// when the hook CALL is emitted.
+/// The platform provider wired into the generated build (labelle-assembler#996).
+/// See `src/platform_provider.zig` for the contract.
+pub const PlatformProvider = struct {
+    /// A `cfg.plugins` entry name: its `plugin_<name>_dep` is the provider dep.
+    plugin_name: []const u8,
+    /// The provider module injected as `platform_provider`, or null.
+    module: ?[]const u8 = null,
+};
+
+/// The import key the provider module is injected under. MUST agree with
+/// `platform_provider.IMPORT_KEY`.
+pub const PLATFORM_PROVIDER_IMPORT = "platform_provider";
+
+/// `configure` CALL: after the plugin deps (the provider dep included), before
+/// the backend's `b.dependency`, so the provider's settings can be forwarded
+/// into the backend's own build script.
+fn emitPlatformConfigure(w: anytype, p: PlatformProvider, platform: config.Platform) !void {
+    try w.writeAll(
+        \\
+        \\    // Platform provider (labelle-assembler#996): configure runs before the
+        \\    // backend's b.dependency so its settings reach the backend build script.
+        \\    const platform_provider_build_hook = @import("platform_provider_build_hook.zig");
+        \\
+    );
+    try w.print("    const platform_configured = platform_provider_build_hook.configure(b, .{{ .platform = .{s}, .target = target, .optimize = optimize, .provider_dep = plugin_{s}_dep }});\n", .{ @tagName(platform), p.plugin_name });
+}
+
+/// Module injection: the provider module shares the game's core/gfx, and
+/// replaces every `platform_provider` import already declared in the backend
+/// module graph, so the runtime exists once.
+fn emitPlatformInjection(
+    allocator: std.mem.Allocator,
+    w: anytype,
+    p: PlatformProvider,
+    m: manifest_v2.BackendManifestV2,
+    platform: config.Platform,
+) !void {
+    const module = p.module orelse return;
+    try w.print("    const platform_provider_mod = plugin_{s}_dep.module(\"{s}\");\n", .{ p.plugin_name, module });
+    try w.writeAll("    unifyCoreDiamond(b.allocator, platform_provider_mod, core_mod, gfx_mod, &core_diamond_visited);\n");
+    try w.writeAll("    var platform_provider_visited: std.AutoHashMapUnmanaged(*std.Build.Module, void) = .empty;\n");
+    var mods: std.ArrayList(manifest_v2.BackendManifestV2.ModuleDecl) = .empty;
+    defer mods.deinit(allocator);
+    try mods.appendSlice(allocator, m.modules);
+    if (manifest_v2_splice.platformEntry(m, platform)) |entry| try mods.appendSlice(allocator, entry.extra_modules);
+    for (mods.items) |mod| {
+        const alias = try manifest_v2_splice.moduleAlias(allocator, mod);
+        defer allocator.free(alias);
+        try w.print("    injectPlatformProvider(b.allocator, {s}, platform_provider_mod, &platform_provider_visited);\n", .{alias});
+    }
+}
+
+/// Root import + `wire` CALL on the game artifact, once, before the backend's
+/// `post_wire` (emitted by the link section that follows).
+fn emitPlatformWire(w: anytype, p: PlatformProvider, platform: config.Platform, artifact: []const u8) !void {
+    if (p.module != null) try w.print("    {s}.root_module.addImport(\"" ++ PLATFORM_PROVIDER_IMPORT ++ "\", platform_provider_mod);\n", .{artifact});
+    try w.print("    platform_provider_build_hook.wire(b, .{{ .platform = .{s}, .target = target, .optimize = optimize, .provider_dep = plugin_{s}_dep, .artifact = {s}, .root_module = {s}.root_module, .configured = platform_configured }});\n", .{ @tagName(platform), p.plugin_name, artifact, artifact });
+}
+
+/// Top-level helper for `emitPlatformInjection`: rewrite `platform_provider`
+/// keys only where a module already declares one (no dead imports), and do
+/// not descend into the replaced module.
+const platform_injection_helper =
+    \\
+    \\/// Platform provider injection (labelle-assembler#996): every module in the
+    \\/// backend graph that imports `platform_provider` gets the project's provider.
+    \\fn injectPlatformProvider(
+    \\    gpa: std.mem.Allocator,
+    \\    root: *std.Build.Module,
+    \\    provider: *std.Build.Module,
+    \\    visited: *std.AutoHashMapUnmanaged(*std.Build.Module, void),
+    \\) void {
+    \\    if (root == provider or visited.contains(root)) return;
+    \\    visited.put(gpa, root, {}) catch @panic("OOM");
+    \\    var it = root.import_table.iterator();
+    \\    while (it.next()) |entry| {
+    \\        if (std.mem.eql(u8, entry.key_ptr.*, "platform_provider")) {
+    \\            entry.value_ptr.* = provider;
+    \\        } else {
+    \\            injectPlatformProvider(gpa, entry.value_ptr.*, provider, visited);
+    \\        }
+    \\    }
+    \\}
+    \\
+;
+
 pub const PluginHook = struct {
     plugin_name: []const u8,
 };
@@ -798,6 +884,10 @@ pub const BuildZigOptions = struct {
     /// `backend.hook.zig` mechanism. Defaults to empty: a project whose
     /// plugins ship no hook keeps a byte-identical build.zig.
     plugin_hooks: []const PluginHook = &.{},
+    /// The platform provider selected for the generate target
+    /// (labelle-assembler#996, `platform_provider.select`). Null (default,
+    /// and always for the tests target) = no provider: byte-identical output.
+    platform_provider: ?PlatformProvider = null,
     /// Declarative plugin build steps (labelle-assembler#586): each entry
     /// emits `b.addSystemCommand` run steps + artifact `addObjectFile` link
     /// wiring after the game artifact is assembled (`emitPluginBuildSteps`).
@@ -1009,12 +1099,16 @@ pub fn generateBuildZig(allocator: std.mem.Allocator, cfg: ProjectConfig, opts: 
         try w.print("    const plugin_{s}_mod = plugin_{s}_dep.module(\"labelle_{s}\");\n", .{ plugin.name, plugin.name, plugin.name });
     }
 
+    const provider: ?PlatformProvider = if (opts.is_tests_target) null else opts.platform_provider;
+    if (provider) |p| try emitPlatformConfigure(w, p, cfg.platform);
+
     // Backend dep — always the standard backend (never a merged GUI+backend
     // package). manifest-v2 codegen (design §3/§5/§7): render the b.dependency
     // literal + modules + artifacts from typed manifest data. Desktop is the
     // generic-declarative golden; android/wasm are golden cells —
     // the backend-dep emitter also appends the generic core-diamond walk calls.
-    try manifest_v2_splice.renderBackendDepSectionV2(allocator, manifest, cfg, w);
+    try manifest_v2_splice.renderBackendDepSectionV2(allocator, manifest, cfg, provider != null, w);
+    if (provider) |p| try emitPlatformInjection(allocator, w, p, manifest, cfg.platform);
 
     switch (cfg.ecs) {
         .mock => {},
@@ -1175,6 +1269,7 @@ pub fn generateBuildZig(allocator: std.mem.Allocator, cfg: ProjectConfig, opts: 
 
         // Plugin native build hooks (#518).
         try emitPluginBuildHooks(w, "wasm", opts.plugin_hooks);
+        if (provider) |p| try emitPlatformWire(w, p, cfg.platform, "wasm");
 
         // Declarative plugin build steps (#586).
         try emitPluginBuildSteps(allocator, w, "wasm", opts.plugin_build_steps);
@@ -1254,6 +1349,7 @@ pub fn generateBuildZig(allocator: std.mem.Allocator, cfg: ProjectConfig, opts: 
 
         // Plugin native build hooks (#518).
         try emitPluginBuildHooks(w, "lib", opts.plugin_hooks);
+        if (provider) |p| try emitPlatformWire(w, p, cfg.platform, "lib");
 
         // Declarative plugin build steps (#586).
         try emitPluginBuildSteps(allocator, w, "lib", opts.plugin_build_steps);
@@ -1331,6 +1427,7 @@ pub fn generateBuildZig(allocator: std.mem.Allocator, cfg: ProjectConfig, opts: 
             // Plugin native build hooks (#518): let a plugin contribute C/C++
             // sources / link steps / include paths to the exe.
             try emitPluginBuildHooks(w, "exe", opts.plugin_hooks);
+            if (provider) |p| try emitPlatformWire(w, p, cfg.platform, "exe");
 
             // Declarative plugin build steps (#586): run each plugin's declared
             // commands and link the produced staticlib/object into the exe.
@@ -1435,6 +1532,10 @@ pub fn generateBuildZig(allocator: std.mem.Allocator, cfg: ProjectConfig, opts: 
             try w.writeByte('\n');
             try manifest_v2_splice.emitCoreDiamondWalk(w);
         }
+    }
+
+    if (provider) |p| {
+        if (p.module != null) try w.writeAll(platform_injection_helper);
     }
 
     var arr_list = alloc_writer.toArrayList();

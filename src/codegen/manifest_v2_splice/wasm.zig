@@ -100,6 +100,7 @@ pub fn renderWasmBackendDepV2(
     allocator: std.mem.Allocator,
     m: BackendManifestV2,
     cfg: ProjectConfig,
+    forward_platform: bool,
     w: anytype,
 ) !void {
     const wasm = m.platforms.wasm orelse return error.V2PlatformUnsupported;
@@ -113,6 +114,7 @@ pub fn renderWasmBackendDepV2(
     for (opts) |opt| {
         try w.print(", .{s} = {s}", .{ opt.name, common.depOptionValue(opt.value, cfg) });
     }
+    if (forward_platform) try common.writePlatformOptionForwards(m.platform_options, w);
     try w.writeAll(" });\n");
 
     // GENERATED: provider module decls under their root alias.
@@ -324,7 +326,7 @@ test "artifactIdent: wasm decl + link sites sanitize a free-form name consistent
         // Decl site: `const <ident> = backend_dep.artifact("<raw>");`
         var decl: std.Io.Writer.Allocating = .init(testing.allocator);
         defer decl.deinit();
-        try renderWasmBackendDepV2(testing.allocator, m, cfg, &decl.writer);
+        try renderWasmBackendDepV2(testing.allocator, m, cfg, false, &decl.writer);
         const decl_line = try testing.allocator.print(
             "    const {s} = backend_dep.artifact(\"{s}\");\n",
             .{ c.ident, c.raw },

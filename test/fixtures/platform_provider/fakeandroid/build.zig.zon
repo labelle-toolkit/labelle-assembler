@@ -1,0 +1,10 @@
+.{
+    .name = .pp_android,
+    .version = "0.0.0",
+    .fingerprint = 0x66b6a6021234abcd,
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        .labelle_core = .{ .path = "../core" },
+    },
+    .paths = .{""},
+}

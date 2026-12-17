@@ -104,6 +104,16 @@ pub const BackendManifestV2 = struct {
     /// (there is no subtractive form).
     dep_options: []const DepOption = &.{},
 
+    /// OPTIONAL (labelle-assembler#996). Build options this backend's own
+    /// `build.zig` takes from the project's platform provider. When a provider
+    /// is selected for the generate target, each name is forwarded into the
+    /// backend `b.dependency` literal as
+    /// `.<name> = platform_configured.dep_options.<name>` (the value the
+    /// provider's `configure` returned). The assembler knows none of these
+    /// names; a name the provider does not return is a compile error in the
+    /// generated build. Empty (every released backend) = nothing forwarded.
+    platform_options: []const []const u8 = &.{},
+
     /// Per-platform, per-OS system libraries → `linkSystemLibrary`.
     system_libs: SystemLibs = .{},
 

@@ -488,6 +488,10 @@ pub fn build(b: *std.Build) void {
         // module is compiled and run against `applySystemLocale` resolution
         // (region -> language fallback, POSIX spellings, setLocale wins).
         "test/i18n_system_locale_tests.zig",
+        // Platform provider composition (#996): a generated game build.zig is
+        // configured (`zig build -l`) against a fake backend and two
+        // interchangeable fake providers, proving hook order and injection.
+        "test/platform_provider_tests.zig",
     };
 
     const cursor_test_step = b.step("test-cursor", "Test generated cursor binding and startup ordering");

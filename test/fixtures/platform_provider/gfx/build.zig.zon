@@ -1,0 +1,8 @@
+.{
+    .name = .pp_gfx,
+    .version = "0.0.0",
+    .fingerprint = 0xf0bdbbd31234abcd,
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{},
+    .paths = .{""},
+}
