@@ -112,6 +112,10 @@ fn currentFloorWarnings(a: std.mem.Allocator, cfg: ProjectConfig) ![]const []con
         var buf: [512]u8 = undefined;
         try warnings.append(a, try a.print("this project's backend already trips a platform floor: {s}", .{p.describe(&buf)}));
     }
+    if (v.core_backend) |c| {
+        var buf: [512]u8 = undefined;
+        try warnings.append(a, try a.print("this project's backend is already below what its core needs: {s}", .{c.describe(&buf)}));
+    }
     return warnings.items;
 }
 
@@ -219,6 +223,13 @@ fn floorGate(a: std.mem.Allocator, prospective: ProjectConfig, warnings: *std.Ar
         var buf: [512]u8 = undefined;
         const msg = try a.dupe(u8, p.describe(&buf));
         return try refuse(a, 2, "{s} Upgrade that pin first, or choose a backend version below {s}", .{ msg, p.backend_at_least });
+    }
+    // The backend version this upgrade writes is below what the core needs
+    // (labelle-core#90): refuse.
+    if (v.core_backend) |c| {
+        var buf: [512]u8 = undefined;
+        const msg = try a.dupe(u8, c.describe(&buf));
+        return try refuse(a, 2, "{s} Choose labelle-{s} {s} or newer", .{ msg, c.backend, c.floor });
     }
     return null;
 }
@@ -910,10 +921,10 @@ test "upgrade backend: versions are strict semver — 1.2.3.4, 1.2, v1.2.3 inval
 test "upgrade backend: a no-op judges a pre-release pin already in the file by its MAJOR.MINOR.PATCH" {
     var ar = Arena.init();
     defer ar.deinit();
-    // A hand-edited bgfx 0.57.0-rc.1 (newer than the default, so a bare run
-    // is a no-op) on core 2.0.0. As 0.57.0 it trips bgfx >= 0.55.0's
+    // A hand-edited bgfx 0.59.0-rc.1 (newer than the default, so a bare run
+    // is a no-op) on core 2.0.0. As 0.59.0 it trips bgfx >= 0.55.0's
     // core >= 3.2.0 floor; unnormalised, the floor table would skip it.
-    const src = ".{ .name = \"g\", .backend = .bgfx, .core_version = \"2.0.0\", .engine_version = \"3.0.0\", .gfx_version = \"2.0.0\", .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.57.0-rc.1\" } }";
+    const src = ".{ .name = \"g\", .backend = .bgfx, .core_version = \"2.0.0\", .engine_version = \"3.0.0\", .gfx_version = \"2.0.0\", .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.59.0-rc.1\" } }";
     const out = try plan(ar.a(), src, null);
     try testing.expectEqual(Outcome.Kind.noop, out.kind);
     try testing.expectEqual(@as(usize, 1), out.warnings.len);
@@ -922,7 +933,7 @@ test "upgrade backend: a no-op judges a pre-release pin already in the file by i
     // Mechanism: the floor table itself judges the raw pin (the same verdict
     // `generate` reaches), quoting it as written.
     const fv = (try version_floors.configBackendCoreFloorViolation(try parse(ar.a(), src))).?;
-    try testing.expectEqualStrings("0.57.0-rc.1", fv.backend_version);
+    try testing.expectEqualStrings("0.59.0-rc.1", fv.backend_version);
 }
 
 test "upgrade backend: .backend sharing a line with a later last field keeps valid separators" {

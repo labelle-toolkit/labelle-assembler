@@ -138,12 +138,19 @@ pub fn build(b: *std.Build) void {
     // core >= 3.2.0 ships (a `version_floors` compile break). core 3.2.0 is
     // additive (`core.platform`), so engine 6.2.2 and gfx 3.0.0 stay.
     //
+    // core 4.0.0 / engine 7.0.0 (labelle-assembler#955, Epic
+    // labelle-gamepad#1 Phase E): core deletes the gamepad contract and the
+    // `android_backend` seam (labelle-core#90), the engine drops its gamepad
+    // API (labelle-engine#958). The bgfx default moves to 0.58.0, the first
+    // without `backendContext()` (core 4.0.0 floors bgfx >= 0.58.0 on
+    // Android). gfx 3.0.0 builds on core 4.0.0 unchanged, so it stays.
+    //
     // Bump all three together when moving the engine default (their
     // build.zig.zon pins/floors must agree — read them from the tags), and
     // keep `src/version_floors.zig`'s "scaffold pins a MUTUALLY COMPATIBLE trio"
     // test satisfied — it encodes the floors below as assertions.
-    const core_version: []const u8 = b.option([]const u8, "core_version", "Default core library version") orelse "3.2.0";
-    const engine_version: []const u8 = b.option([]const u8, "engine_version", "Default engine library version") orelse "6.2.2";
+    const core_version: []const u8 = b.option([]const u8, "core_version", "Default core library version") orelse "4.0.0";
+    const engine_version: []const u8 = b.option([]const u8, "engine_version", "Default engine library version") orelse "7.0.0";
     const gfx_version: []const u8 = b.option([]const u8, "gfx_version", "Default gfx library version") orelse "3.0.0";
     // Version this assembler binary stamps into a freshly scaffolded
     // project.labelle's `assembler_version` field.

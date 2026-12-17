@@ -220,8 +220,9 @@ fn providerCoreFloorViolation(backend: config.Backend, backend_version: []const 
 // `platform_provider`, labelle-assembler#996). An older pin of either breaks
 // the Android build, so both are compile breaks.
 //
-// Judged only for an Android project (`targetsAndroid`: the labelle-android
-// plugin is declared, or project.labelle has an `.android` block) and only
+// Judged only for an Android project (`targetsAndroid`: the selected
+// platform is android, the labelle-android plugin is declared, or
+// project.labelle has an `.android` block) and only
 // where the project pins them as releases: a desktop-only project builds on
 // any contract-v1-less assembler, bgfx's own build stops an Android build
 // without the provider (naming both floors), and an unset or `local:`
@@ -262,6 +263,14 @@ const bgfx_platform_floors = [_]BackendPlatformFloor{
         .floor = "0.144.0",
         .why = "bgfx's Android build needs platform provider contract v1 (the provider's NDK options forwarded, `platform_provider` injected), first in labelle-assembler 0.144.0",
     },
+    // Last, so a project that also trips the 0.57.0 rules hears those first
+    // (they name the older threshold, the one to stay below).
+    .{
+        .backend_at_least = "0.58.0",
+        .requires = .assembler,
+        .floor = "0.145.0",
+        .why = "bgfx 0.58.0 drops `backendContext()`, which an older assembler's generated Android code calls unconditionally; labelle-assembler 0.145.0 calls it only when it exists (#1002)",
+    },
 };
 
 /// The official labelle-android remote, compared through `config.sameRemote`.
@@ -291,9 +300,13 @@ pub const PlatformViolation = struct {
     }
 };
 
-/// Does the project build for Android? The labelle-android plugin is
-/// declared, or project.labelle carries an `.android` block.
+/// Does the project build for Android? The selected platform is android
+/// (`.platform = .android` in project.labelle, or `generate --platform
+/// android` / `--target android` and `describe --target android`, which
+/// write it into `cfg.platform` before the floors run), the labelle-android
+/// plugin is declared, or project.labelle carries an `.android` block.
 pub fn targetsAndroid(cfg: config.ProjectConfig) bool {
+    if (cfg.platform == .android) return true;
     if (cfg.android != null) return true;
     for (cfg.plugins) |p| if (config.sameRemote(p.repo, android_provider_repo)) return true;
     return false;
@@ -336,6 +349,79 @@ pub fn configPlatformFloorViolation(cfg: config.ProjectConfig) error{UnparsableV
             .requires = f.requires,
             .pinned = pin,
             .floor = f.floor,
+            .why = f.why,
+        };
+    }
+    return null;
+}
+
+// ── core ⇄ backend floors (labelle-core#90) ──────────────────────────
+//
+// The other direction from `bgfx_core_floors`: a core release that needs a
+// newer backend. labelle-core 4.0.0 deletes `AndroidBackendContext`, and
+// labelle-bgfx < 0.58.0 still returns one from `backendContext()`, which
+// the generated Android code calls when it exists — so an Android game on
+// core 4.0.0 and bgfx < 0.58.0 fails to compile. A desktop build never
+// references it (bgfx's `input.android` is an empty struct there), so the
+// floor is judged for Android projects only (`targetsAndroid`).
+
+const CoreBackendFloor = struct {
+    core_at_least: []const u8,
+    backend: config.Backend,
+    backend_at_least: []const u8,
+    android_only: bool,
+    why: []const u8,
+};
+
+const core_backend_floors = [_]CoreBackendFloor{
+    .{
+        .core_at_least = "4.0.0",
+        .backend = .bgfx,
+        .backend_at_least = "0.58.0",
+        .android_only = true,
+        .why = "core 4.0.0 deletes `AndroidBackendContext`, which an older bgfx's `backendContext()` returns to the generated Android code",
+    },
+};
+
+/// A core pin that needs a newer official backend. Always a compile break.
+pub const CoreBackendViolation = struct {
+    core_version: []const u8,
+    core_at_least: []const u8,
+    backend: []const u8,
+    backend_version: []const u8,
+    floor: []const u8,
+    android_only: bool,
+    why: []const u8,
+
+    pub fn describe(self: CoreBackendViolation, buf: []u8) []const u8 {
+        return std.mem.print(
+            buf,
+            "labelle-core {s} requires labelle-{s} >= {s}{s}; got {s} ({s}). Run `labelle-assembler upgrade backend`, or pin labelle-{s} {s} or newer.",
+            .{ self.core_version, self.backend, self.floor, if (self.android_only) " on Android" else "", self.backend_version, self.why, self.backend, self.floor },
+        ) catch "core/backend version floor violated (diagnostic too long to render)";
+    }
+};
+
+/// The first core ⇄ backend floor the project's core pin puts on its
+/// official backend pin, or null. A core or backend pin that is not a
+/// release version, and a third-party provider, are other checks' business.
+pub fn configCoreBackendFloorViolation(cfg: config.ProjectConfig) error{UnparsableVersionPin}!?CoreBackendViolation {
+    if (!config.isTagVersion(cfg.core_version)) return null;
+    const bp = cfg.effectiveBackendPackage() orelse return null;
+    const backend = officialBackendOf(bp) orelse return null;
+    if (!config.isTagVersion(bp.version)) return null;
+    for (core_backend_floors) |f| {
+        if (f.backend != backend) continue;
+        if (f.android_only and !targetsAndroid(cfg)) continue;
+        if (!try pinAtLeast(cfg.core_version, f.core_at_least)) continue;
+        if (try pinAtLeast(bp.version, f.backend_at_least)) continue;
+        return .{
+            .core_version = cfg.core_version,
+            .core_at_least = f.core_at_least,
+            .backend = @tagName(backend),
+            .backend_version = bp.version,
+            .floor = f.backend_at_least,
+            .android_only = f.android_only,
             .why = f.why,
         };
     }
@@ -427,7 +513,16 @@ const TrioFloor = struct {
 /// `upgrade all` writes, so it must be the coherent set, not merely one
 /// that compiles — hence the assertion, with the distinction recorded here
 /// so nobody later "fixes" a legitimate compile failure by relaxing it.
+///
+/// core >= 4.0.0 floors engine >= 7.0.0 — CURATED (labelle-core#90,
+/// labelle-engine#958): core 4.0.0 deletes the gamepad contract and the
+/// `android_backend` seam, and engine 7.0.0 is the release built without
+/// them. Engine 6.x still compiles on core 4.0.0 as long as the game calls
+/// none of its gamepad API (its gamepad paths are comptime-gated and lazily
+/// analyzed; verified by building engine 6.3.0's suite against core 4.0.0:
+/// only the gamepad tests fail), so it is not a compile break.
 const trio_floors = [_]TrioFloor{
+    .{ .subject = .core, .subject_at_least = "4.0.0", .requires = .engine, .floor = "7.0.0", .severity = .curated, .why = "core 4.0.0 drops the gamepad contract; engine 7.0.0 is the release built without it, and an older engine breaks as soon as the game calls its gamepad API" },
     .{ .subject = .engine, .subject_at_least = "4.1.0", .requires = .core, .floor = "2.2.0", .severity = .compile_break, .why = "engine 4.1.0 uses core CursorControls, which only core >= 2.2.0 declares" },
     .{ .subject = .gfx, .subject_at_least = "2.0.0", .requires = .core, .floor = "2.0.0", .severity = .compile_break, .why = "gfx 2.x dispatches material draws through core's `shader_material` contract, which only core >= 2.0.0 declares" },
     .{ .subject = .gfx, .subject_at_least = "2.0.0", .requires = .engine, .floor = "3.0.0", .severity = .compile_break, .why = "an engine below 3.0.0 still compiles the PixelWater simulation the 2.0.0 line removed from core and gfx" },
@@ -729,12 +824,15 @@ pub const Verdict = struct {
     trio: ?TrioViolation = null,
     /// Backend ⇄ provider/assembler (labelle-bgfx#303). Always a compile break.
     platform: ?PlatformViolation = null,
+    /// Core ⇄ backend (labelle-core#90). Always a compile break.
+    core_backend: ?CoreBackendViolation = null,
 
     /// A compile break on any table: the pairing cannot build.
     pub fn refused(self: Verdict) bool {
         if (self.backend) |v| if (v.severity == .compile_break) return true;
         if (self.trio) |v| if (v.severity() == .compile_break) return true;
         if (self.platform != null) return true;
+        if (self.core_backend != null) return true;
         return false;
     }
 
@@ -751,6 +849,7 @@ pub fn verdict(cfg: config.ProjectConfig) error{UnparsableVersionPin}!Verdict {
         .backend = try configBackendCoreFloorViolation(cfg),
         .trio = try trioFloorViolation(cfg.core_version, cfg.engine_version, cfg.gfx_version),
         .platform = try configPlatformFloorViolation(cfg),
+        .core_backend = try configCoreBackendFloorViolation(cfg),
     };
 }
 
@@ -799,6 +898,10 @@ pub fn enforceWith(cfg: config.ProjectConfig, ctx: []const u8, platform_policy: 
                 v.platform = null;
             },
         }
+    }
+    if (v.core_backend) |c| {
+        var buf: [512]u8 = undefined;
+        std.log.err("{s}: {s}", .{ ctx, c.describe(&buf) });
     }
     if (v.refused()) return error.VersionFloorViolation;
 }
@@ -872,6 +975,139 @@ test "bgfx >= 0.57.0 floors the android provider at 0.11.0 and the assembler at 
     var third_party = old_android;
     third_party.backend_package = .{ .name = "bgfx", .repo = "github.com/acme/bgfx", .version = "1.0.0" };
     try std.testing.expect((try configPlatformFloorViolation(third_party)) == null);
+}
+
+test "bgfx >= 0.58.0 floors the assembler at 0.145.0 on Android — labelle-assembler#955" {
+    const base: config.ProjectConfig = .{
+        .name = "g",
+        .backend = .bgfx,
+        .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.58.0" },
+        .core_version = "4.0.0",
+        .engine_version = "7.0.0",
+        .gfx_version = config.GFX_VERSION,
+        .assembler_version = "0.145.0",
+        .plugins = &.{.{ .name = "android", .repo = "github.com/labelle-toolkit/labelle-android", .version = "0.11.0" }},
+    };
+    try std.testing.expect((try configPlatformFloorViolation(base)) == null);
+    try std.testing.expect(!(try verdict(base)).refused());
+
+    // 0.144.0 satisfies the 0.57.0 rule but not the 0.58.0 one.
+    var old_asm = base;
+    old_asm.assembler_version = "0.144.0";
+    const v = (try configPlatformFloorViolation(old_asm)) orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqual(PlatformRequirement.assembler, v.requires);
+    try std.testing.expectEqualStrings("0.58.0", v.backend_at_least);
+    try std.testing.expectEqualStrings("0.145.0", v.floor);
+    var buf: [512]u8 = undefined;
+    try std.testing.expect(std.mem.indexOf(u8, v.describe(&buf), "Set .assembler_version to 0.145.0") != null);
+
+    // bgfx 0.57.0 keeps the 0.144.0 floor; a desktop project is not judged.
+    var bgfx57 = old_asm;
+    bgfx57.backend_package.?.version = "0.57.0";
+    bgfx57.core_version = "3.2.0";
+    bgfx57.engine_version = "6.2.2";
+    try std.testing.expect((try configPlatformFloorViolation(bgfx57)) == null);
+    var desktop = old_asm;
+    desktop.plugins = &.{};
+    try std.testing.expect((try configPlatformFloorViolation(desktop)) == null);
+}
+
+test "core >= 4.0.0 floors bgfx at 0.58.0 on Android — labelle-assembler#955" {
+    const base: config.ProjectConfig = .{
+        .name = "g",
+        .backend = .bgfx,
+        .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.58.0" },
+        .core_version = "4.0.0",
+        .engine_version = "7.0.0",
+        .gfx_version = config.GFX_VERSION,
+        .assembler_version = "0.145.0",
+        .plugins = &.{.{ .name = "android", .repo = "github.com/labelle-toolkit/labelle-android", .version = "0.11.0" }},
+    };
+    try std.testing.expect((try configCoreBackendFloorViolation(base)) == null);
+
+    // core 4 with bgfx 0.57.0 on Android: a compile break, refused.
+    var old_bgfx = base;
+    old_bgfx.backend_package.?.version = "0.57.0";
+    const v = (try configCoreBackendFloorViolation(old_bgfx)) orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqualStrings("0.58.0", v.floor);
+    try std.testing.expectEqualStrings("bgfx", v.backend);
+    const vd = try verdict(old_bgfx);
+    try std.testing.expect(vd.refused());
+    try std.testing.expect(vd.core_backend != null and vd.backend == null and vd.platform == null);
+    var buf: [512]u8 = undefined;
+    const msg = v.describe(&buf);
+    try std.testing.expect(std.mem.indexOf(u8, msg, "labelle-core 4.0.0 requires labelle-bgfx >= 0.58.0 on Android; got 0.57.0") != null);
+
+    // An `.android` block alone also makes it an Android project.
+    var android_block = old_bgfx;
+    android_block.plugins = &.{};
+    android_block.android = .{};
+    try std.testing.expect((try configCoreBackendFloorViolation(android_block)) != null);
+
+    // Not judged: a desktop project, core below 4.0.0, a `local:` core, a
+    // branch backend pin, and a third-party backend.
+    var desktop = old_bgfx;
+    desktop.plugins = &.{};
+    try std.testing.expect((try configCoreBackendFloorViolation(desktop)) == null);
+    var core3 = old_bgfx;
+    core3.core_version = "3.2.0";
+    try std.testing.expect((try configCoreBackendFloorViolation(core3)) == null);
+    var local_core = old_bgfx;
+    local_core.core_version = "local:../labelle-core";
+    try std.testing.expect((try configCoreBackendFloorViolation(local_core)) == null);
+    var branch = old_bgfx;
+    branch.backend_package.?.version = "main";
+    try std.testing.expect((try configCoreBackendFloorViolation(branch)) == null);
+    var third_party = old_bgfx;
+    third_party.backend_package = .{ .name = "bgfx", .repo = "github.com/acme/bgfx", .version = "0.1.0" };
+    try std.testing.expect((try configCoreBackendFloorViolation(third_party)) == null);
+}
+
+test "a project with no android plugin or block, generated for android, is judged by both Android floor tables — #1009 review" {
+    // What `generate --platform android` / `--target android` hands the
+    // floors: project.labelle says nothing about Android, the override
+    // landed in `cfg.platform` (main.zig).
+    const desktop: config.ProjectConfig = .{
+        .name = "g",
+        .backend = .bgfx,
+        .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.56.0" },
+        .core_version = "4.0.0",
+        .engine_version = "7.0.0",
+        .gfx_version = config.GFX_VERSION,
+        .assembler_version = "0.143.0",
+    };
+    try std.testing.expect(!targetsAndroid(desktop));
+    try std.testing.expect(!(try verdict(desktop)).refused());
+
+    var android = desktop;
+    android.platform = .android;
+    try std.testing.expect(targetsAndroid(android));
+    // core 4.0.0 with bgfx 0.56.0 (labelle-assembler#955).
+    const cb = (try verdict(android)).core_backend orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqualStrings("0.58.0", cb.floor);
+    try std.testing.expect((try verdict(android)).refused());
+
+    // bgfx 0.57.0 on an old assembler (labelle-bgfx#303).
+    var bgfx57 = android;
+    bgfx57.backend_package.?.version = "0.57.0";
+    bgfx57.core_version = "3.2.0";
+    bgfx57.engine_version = "6.2.2";
+    const p = (try configPlatformFloorViolation(bgfx57)) orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqual(PlatformRequirement.assembler, p.requires);
+    try std.testing.expectEqualStrings("0.144.0", p.floor);
+    // ...and the same project for desktop or wasm is not judged.
+    bgfx57.platform = .wasm;
+    try std.testing.expect((try configPlatformFloorViolation(bgfx57)) == null);
+}
+
+test "core >= 4.0.0 curates engine >= 7.0.0 — labelle-assembler#955" {
+    // The scaffold set is clean.
+    try std.testing.expect((try trioFloorViolation("4.0.0", "7.0.0", "3.0.0")) == null);
+    // Engine 6 on core 4 builds (no gamepad calls), so it only warns.
+    const t = (try trioFloorViolation("4.0.0", "6.3.0", "3.0.0")) orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqual(FloorSeverity.curated, t.severity());
+    // Engine 7 on core 3.2 is not this floor's business.
+    try std.testing.expect((try trioFloorViolation("3.2.0", "6.2.2", "3.0.0")) == null);
 }
 
 test "the resolved-config gate judges an explicit .backend_package init can never see — #739" {
@@ -1210,7 +1446,7 @@ test "pinAtLeast normalizes the abbreviated `X.Y` pin form, and names a bad one 
 
 // ── absent `.backend` defaults to bgfx (2026-09-27) ──────────────────
 
-test "a project.labelle with NO .backend resolves to bgfx and the builtin bgfx 0.56.0 package" {
+test "a project.labelle with NO .backend resolves to bgfx and the builtin bgfx 0.58.0 package" {
     const alloc = std.testing.allocator;
     var arena = std.heap.ArenaAllocator.init(alloc);
     defer arena.deinit();
@@ -1230,11 +1466,11 @@ test "a project.labelle with NO .backend resolves to bgfx and the builtin bgfx 0
     try std.testing.expectEqual(config.ProjectConfig.default_backend, cfg.effectiveBackend().?);
     try std.testing.expectEqual(config.Backend.bgfx, cfg.effectiveBackend().?);
 
-    // ...and it resolves to the builtin official bgfx provider at 0.56.0.
+    // ...and it resolves to the builtin official bgfx provider at 0.58.0.
     const bp = cfg.effectiveBackendPackage() orelse return error.TestUnexpectedResult;
     try std.testing.expectEqualStrings("bgfx", bp.name);
     try std.testing.expectEqualStrings("github.com/labelle-toolkit/labelle-bgfx", bp.repo);
-    try std.testing.expectEqualStrings("0.56.0", bp.version);
+    try std.testing.expectEqualStrings("0.58.0", bp.version);
     try std.testing.expectEqual(config.Backend.bgfx, officialBackendOf(bp).?);
     try std.testing.expectEqualStrings("bgfx", cfg.backendName());
     try std.testing.expect(cfg.isEnumTagBacked());
@@ -1256,7 +1492,7 @@ test "a project.labelle with NO .backend resolves to bgfx and the builtin bgfx 0
 
 test "a project with NO .backend and a core below bgfx's floor is refused with a named diagnostic" {
     // BREAKING for projects that relied on the implicit pre-v0.117.0 default:
-    // the same file now resolves to the builtin bgfx (0.56.0 today), whose
+    // the same file now resolves to the builtin bgfx (0.58.0 today), whose
     // bgfx >= 0.26.0 hard floor is core 2.1.0.
     // `generate`/`check` run `enforce`, which must refuse BEFORE the build
     // with a message naming bgfx, the floor, and the fix — not let the
@@ -1275,11 +1511,11 @@ test "a project with NO .backend and a core below bgfx's floor is refused with a
     const v = vd.backend orelse return error.TestUnexpectedResult;
     try std.testing.expectEqual(FloorSeverity.compile_break, v.severity);
     try std.testing.expectEqualStrings("bgfx", v.backend);
-    try std.testing.expectEqualStrings("0.56.0", v.backend_version);
+    try std.testing.expectEqualStrings("0.58.0", v.backend_version);
     try std.testing.expectEqualStrings("3.2.0", v.core_floor);
     var buf: [512]u8 = undefined;
     const msg = v.describe(&buf);
-    try std.testing.expect(std.mem.startsWith(u8, msg, "bgfx 0.56.0 requires labelle-core >= 3.2.0; got 2.0.0 ("));
+    try std.testing.expect(std.mem.startsWith(u8, msg, "bgfx 0.58.0 requires labelle-core >= 3.2.0; got 2.0.0 ("));
     try std.testing.expect(std.mem.indexOf(u8, msg, "--core-version=3.2.0") != null);
     // (`enforce` is `verdict` + the log line; calling it here would log an
     // error, which the test runner counts as a failure.)
