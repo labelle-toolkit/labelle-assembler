@@ -146,12 +146,20 @@ class Run:
         the placeholder fingerprint (the CLI patches it too) and, in a fresh
         cache, activating the fetched emsdk package with the command the build
         prints."""
-        for _ in range(5):
+        transient_left, fixes_left = 3, 4  # separate budgets; a fix always gets its rebuild
+        while True:
             rc, out = self.sh(['zig', 'build', *flags], d, env, expect_ok=False)
             if rc == 0:
                 break
-            if re.search(r'invalid HTTP response|HttpConnection|ConnectionResetByPeer|ConnectionTimedOut|unable to unpack git files|unable to fetch|unable to create fetch stream|ProtocolError', out):
+            if re.search(r'invalid HTTP response|HttpConnection|ConnectionResetByPeer|ConnectionTimedOut'
+                         r'|unable to unpack git files|unable to fetch|unable to create fetch stream|ProtocolError', out):
+                if transient_left == 0:
+                    break
+                transient_left -= 1
                 continue  # a transient package download error: retry the same build
+            if fixes_left == 0:
+                break
+            fixes_left -= 1
             bad = re.search(r'invalid fingerprint: (0x[0-9a-f]+)', out)
             good = re.search(r'use this value: (0x[0-9a-f]+)', out)
             emsdk = re.search(r'cd "([^"]+)" && \./emsdk install latest', out)
@@ -169,7 +177,7 @@ class Run:
                     break
                 env['EMSDK'] = str(sdks[0])
             else:
-                break
+                break  # a real failure: report it
         if expect_ok and rc != 0:
             print(out[-6000:])
             raise Failure(f'zig build {" ".join(flags)} failed in {d}')
@@ -283,6 +291,7 @@ class Run:
 
         # Local override of the Web provider.
         local = self.root / 'web-local'
+        shutil.rmtree(local, ignore_errors=True)  # --keep reuses the work directory
         shutil.copytree(d / '.labelle/deps/labelle-web', local)
         (local / 'LOCAL_OVERRIDE_997').write_text('marker\n')
         env3 = self.env('wasm-local')
@@ -304,8 +313,16 @@ class Run:
         old = self.root / 'wasm-old/out'
         self.zig_build(d / '.labelle/bgfx_wasm', env, '-Doptimize=ReleaseSmall', '-p', str(old))
         check((old / 'web/game.js').read_text().count('indexedDB') == 1, f'wasm-upgrade: bgfx {BGFX_BUNDLED_STORAGE} links its one bridge')
+        # A rollback that keeps the current core/engine and only moves bgfx back.
+        # Its probe writes the new marker back, so the driver's later steps read the same save.
+        env_rb = self.env('wasm-rollback')
+        probe_rb = (HERE / 'bgfx_decoupling/storage_probe.zig.in').read_text().replace('@MARKER@', marker)
+        d_rb = self.project('wasm-rollback', BGFX_BUNDLED_STORAGE, (), probe_rb)
+        self.generate(d_rb, env_rb, '--platform', 'wasm')
+        rollback = self.root / 'wasm-rollback/out'
+        self.zig_build(d_rb / '.labelle/bgfx_wasm', env_rb, '-Doptimize=ReleaseSmall', '-p', str(rollback))
         p = subprocess.run([node, str(HERE / 'bgfx_decoupling/upgrade_driver.js'), str(old / 'web'), old_marker,
-                            str(single), marker, str(threads)], capture_output=True, text=True)
+                            str(single), marker, str(threads), str(rollback / 'web')], capture_output=True, text=True)
         print(p.stdout + p.stderr)
         check(p.returncode == 0, 'wasm-upgrade: same-origin save upgrade, reload and IndexedDB-unavailable checks')
 
@@ -340,6 +357,7 @@ class Run:
         # Local override of the Android provider.
         src = self.root / 'a-new-provider/project/.labelle/deps/labelle-android'
         local = self.root / 'android-local'
+        shutil.rmtree(local, ignore_errors=True)  # --keep reuses the work directory
         shutil.copytree(src, local)
         (local / 'LOCAL_OVERRIDE_997').write_text('marker\n')
         env = self.env('a-local')
@@ -406,15 +424,20 @@ def main():
         ctx = tempfile.TemporaryDirectory(prefix='assembler-997-')
         root = Path(ctx.name)
     run, failed = Run(args, root), []
-    for s in args.scenarios:
-        print(f'== {s}')
-        try:
-            getattr(run, s.replace('-', '_'))()
-        except Failure as e:
-            print(f'  FAIL {e}')
-            failed.append(s)
-    if ctx:
-        ctx.cleanup()
+    try:
+        for s in args.scenarios:
+            print(f'== {s}')
+            try:
+                getattr(run, s.replace('-', '_'))()
+            except Failure as e:
+                print(f'  FAIL {e}')
+                failed.append(s)
+            except Exception as e:  # a missing tool or file is a scenario failure, not a crash
+                print(f'  FAIL {type(e).__name__}: {e}')
+                failed.append(s)
+    finally:
+        if ctx:
+            ctx.cleanup()
     print('RESULT: ' + ('FAIL ' + ', '.join(failed) if failed else 'all scenarios passed'))
     sys.exit(1 if failed else 0)
 

@@ -1,12 +1,14 @@
 // assembler#997: save written by the previous release survives the upgrade
 // on the same origin and app_id, and a new write survives a reload.
-// usage: node upgrade_driver.js <old web dir> <old marker> <new web dir> <new marker> [<threaded new web dir>]
+// usage: node upgrade_driver.js <old web dir> <old marker> <new web dir> <new marker> [<threaded new web dir> [<rollback web dir>]]
+// <rollback web dir>: the previous bgfx on the CURRENT core/engine, which a rollback
+// that keeps those pins lands on (the old dir is the previous release's whole set).
 // Needs playwright-core and a Chromium it can launch (NODE_PATH may point at it).
 // Prints PASS/FAIL lines; exit status 1 on any FAIL.
 const { chromium } = require('playwright-core');
 const http = require('http'), fs = require('fs'), path = require('path'), os = require('os');
 
-const [oldDir, oldMarker, newDir, newMarker, threadedDir] = process.argv.slice(2);
+const [oldDir, oldMarker, newDir, newMarker, threadedDir, rollbackDir] = process.argv.slice(2);
 let served = oldDir;
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm' };
 const server = http.createServer((req, res) => {
@@ -28,7 +30,9 @@ async function run(context, label, { blockIndexedDB = false } = {}) {
   page.on('pageerror', e => lines.push('pageerror=' + e.message));
   await page.goto(`http://127.0.0.1:${server.address().port}/game.html`);
   const deadline = Date.now() + 60000;
-  while (Date.now() < deadline && !lines.some(l => l.startsWith('wrote=') || l.startsWith('error=') || l.startsWith('pageerror='))) await page.waitForTimeout(250);
+  // The probe prints `done` once its last storage operation finished, whatever
+  // the outcome; a page error ends the run too.
+  while (Date.now() < deadline && !lines.some(l => l === 'done' || l.startsWith('pageerror='))) await page.waitForTimeout(250);
   await page.close();
   console.log(`${label}: ${lines.join(' | ') || '(no probe output)'}`);
   return lines;
@@ -55,6 +59,16 @@ async function run(context, label, { blockIndexedDB = false } = {}) {
   expect(c, 'read=' + newMarker, 'new write survives a reload');
   await ctx.close();
 
+  if (rollbackDir) {
+    // Rollback that keeps the current core/engine pins (only bgfx goes back).
+    // Its probe writes the new marker back, so the next step reads the same save.
+    served = rollbackDir;
+    ctx = await chromium.launchPersistentContext(profile, { headless: true, args });
+    const q = await run(ctx, 'previous bgfx on the current core/engine after rollback');
+    expect(q, 'read=' + newMarker, 'rollback on the current core/engine: the previous bgfx reads the new save');
+    await ctx.close();
+  }
+
   served = oldDir; // rollback: the previous release reads what the new one wrote
   ctx = await chromium.launchPersistentContext(profile, { headless: true, args });
   const r = await run(ctx, 'old build after rollback');
@@ -64,8 +78,11 @@ async function run(context, label, { blockIndexedDB = false } = {}) {
   served = newDir; // the migrated provider, not the bundled bridge, must handle it
   ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'a997-')), { headless: true, args });
   const d = await run(ctx, 'new build, IndexedDB unavailable', { blockIndexedDB: true });
-  if (d.some(l => l.startsWith('error=')) && !d.some(l => l.startsWith('wrote='))) console.log('PASS IndexedDB unavailable reports a storage error, no false save');
-  else { console.log('FAIL IndexedDB unavailable handling'); process.exitCode = 1; }
+  expect(d, 'error=read:Unavailable', 'IndexedDB unavailable: the read reports Unavailable');
+  expect(d, 'error=write:Unavailable', 'IndexedDB unavailable: the write reports Unavailable');
+  expect(d, 'done', 'IndexedDB unavailable: the probe finished');
+  if (d.some(l => l.startsWith('wrote='))) { console.log('FAIL IndexedDB unavailable: a save was reported'); process.exitCode = 1; }
+  else console.log('PASS IndexedDB unavailable: no save reported');
   await ctx.close();
 
   if (threadedDir) {

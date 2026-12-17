@@ -20,6 +20,13 @@ fn log(comptime fmt: []const u8, args: anytype) void {
     if (@import("builtin").os.tag == .emscripten) emscripten_console_log(line) else std.debug.print("{s}\n", .{line});
 }
 
+/// Every path ends here: the driver waits for this line, so a pending write
+/// after a read error is always observed before the page closes.
+fn finish() void {
+    log("done", .{});
+    phase = .done;
+}
+
 pub fn State(comptime EcsBackend: type) type {
     _ = EcsBackend;
     return struct {};
@@ -32,12 +39,12 @@ pub fn tick(game: anytype, state: anytype, _: anytype, _: f32) void {
         .start => {
             storage = DefaultStorage.init(alloc, .{ .app_id = "assembler-997" }) catch |err| {
                 log("error=init:{s}", .{@errorName(err)});
-                phase = .done;
+                finish();
                 return;
             };
             op = storage.?.store().begin(alloc, .{ .read = .{ .name = "save.txt", .max_bytes = 256 } }) catch |err| {
                 log("error=begin-read:{s}", .{@errorName(err)});
-                phase = .done;
+                finish();
                 return;
             };
             phase = .reading;
@@ -57,13 +64,13 @@ pub fn tick(game: anytype, state: anytype, _: anytype, _: f32) void {
             const result = op.?.poll() catch |err| {
                 op.?.deinit();
                 log("error=write:{s}", .{@errorName(err)});
-                phase = .done;
+                finish();
                 return;
             } orelse return;
             op.?.deinit();
             result.deinit(alloc);
             log("wrote=" ++ MARKER, .{});
-            phase = .done;
+            finish();
         },
         .done => {},
     }
@@ -72,7 +79,7 @@ pub fn tick(game: anytype, state: anytype, _: anytype, _: f32) void {
 fn write() void {
     op = storage.?.store().begin(alloc, .{ .write = .{ .name = "save.txt", .bytes = MARKER } }) catch |err| {
         log("error=begin-write:{s}", .{@errorName(err)});
-        phase = .done;
+        finish();
         return;
     };
     phase = .writing;

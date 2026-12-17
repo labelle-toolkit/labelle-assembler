@@ -114,7 +114,9 @@ provider copy in the build.
 
 ## Rolling back
 
-- **Web.** Pin bgfx back to 0.58.0 and remove the `web` plugin. That release brings its own bridge, and `DefaultStorage` falls back to `Backend.PersistentStorage`. The rolled-back game reads the saves written by the new one, because the database is the same.
+- **Web.** Pin bgfx back to 0.58.0 and remove the `web` plugin. That release brings its own bridge, and `DefaultStorage` falls back to `Backend.PersistentStorage`. The rolled-back game reads the saves written by the new one, because the database is the same. The e2e checks both rollbacks:
+  - keeping the current core 4.0.0 / engine 7.0.0;
+  - going back to the whole previous set (core 3.2.0 / engine 6.3.0).
 - **Android.** Pin bgfx back to 0.56.0 to go back to the built-in runtime. That also means core < 4.0.0 (3.2.0 with engine 6.3.0), since core 4.0.0 refuses bgfx < 0.58.0 on Android. Remove the `android` plugin, or keep it at 0.11.0 as the transition pair. bgfx 0.57.0 and later cannot roll back to android < 0.11.0; generate refuses it.
 - **Assembler.** Older than 0.147.0, `init` scaffolds core 3.x. Older than 0.146.0, the generated root has no `DefaultStorage`, so only bgfx ≤ 0.58.0 can save in the browser. Older than 0.145.0, bgfx 0.58.0 and later cannot build Android. Older than 0.144.0, there is no platform provider and Android needs bgfx ≤ 0.56.0.
 
@@ -135,7 +137,7 @@ Every scenario runs on the curated set (core 4.0.0, engine 7.0.0, gfx 3.0.0;
 | `desktop` | Isolated caches. bgfx 0.59.0 game built. No labelle-android, labelle-web or labelle-gamepad fetched into the Zig cache, copied into `.labelle/deps`, cached in `LABELLE_HOME` or declared in a generated zon. No concrete provider import or dependency in bgfx. |
 | `desktop-video` | bgfx's own desktop video tests, 2/2 run (needs ffmpeg). |
 | `wasm` | bgfx 0.59.0 + labelle-web 0.8.1, single-threaded and pthreads. Each build links exactly one IndexedDB bridge. The provider is the project's copy, never a second one fetched through a dependency. Without labelle-web, a game that saves nothing builds, and one that saves gets the migration error. A `local:` override is used. |
-| `wasm-upgrade` | Chromium, same origin and app_id: bgfx 0.58.0 writes; bgfx 0.59.0 + web 0.8.1 reads it and writes; the new write survives a reload; rollback to 0.58.0 reads it; the threaded build reads and writes; with IndexedDB unavailable the game reports `Unavailable` and no save. Needs node + playwright-core. |
+| `wasm-upgrade` | Chromium, same origin and app_id: bgfx 0.58.0 (core 3.2.0) writes; bgfx 0.59.0 + web 0.8.1 reads it and writes; the new write survives a reload; rollback to bgfx 0.58.0 reads it, both on core 4.0.0 / engine 7.0.0 and on core 3.2.0 / engine 6.3.0; the threaded build reads and writes; with IndexedDB unavailable the new build reports `Unavailable` for both the read and the write, and no save. Needs node + playwright-core. |
 | `android-matrix` | No NDK needed. bgfx 0.59.0 + android 0.11.0 has one provider, and bgfx declares none. bgfx 0.59.0 + android 0.8.0 is refused with the pin to use. The transition pair (bgfx 0.56.0 + android 0.11.0, core 3.2.0) generates; on core 4.0.0 it is refused with the bgfx pin to use. A `local:` override is used. |
 | `android-build` | Needs `ANDROID_NDK_HOME`. bgfx 0.59.0 + android 0.11.0 and the transition pair link with exactly one NativeActivity entry point. bgfx 0.59.0 without a provider names the provider to add. |
 
