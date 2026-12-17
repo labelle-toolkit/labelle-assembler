@@ -35,7 +35,7 @@ const constants_phase = @import("constants_phase.zig");
 // the generated module's [:0] contract (flying-platform#786 friction #3).
 pub const i18n_phase = @import("i18n_phase.zig");
 const plugin_build_hook = @import("plugin_build_hook.zig");
-const plugin_web_js = @import("plugin_web_js.zig");
+pub const plugin_web_js = @import("plugin_web_js.zig");
 const plugin_build_options = @import("plugin_build_options.zig");
 pub const plugin_build_steps = @import("plugin_build_steps.zig");
 const manifest_splice = @import("codegen/manifest_splice.zig");

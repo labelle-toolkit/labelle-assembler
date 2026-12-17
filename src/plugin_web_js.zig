@@ -105,20 +105,16 @@ pub fn parse(gpa: std.mem.Allocator, source: [:0]const u8, plugin_name: []const 
         },
     };
 
+    // A repeated key never gets here: ZonGen reports it as a compile error,
+    // and the manifest loader refuses the file.
     var decl: Declaration = .{};
     errdefer decl.deinit(gpa);
-    var seen_library = false;
-    var seen_pre = false;
     for (fields.names, 0..) |n, i| {
         const key = n.get(&zoir);
         const val = fields.vals.at(@intCast(i));
         if (std.mem.eql(u8, key, "library")) {
-            if (seen_library) return duplicateKey(plugin_name, key);
-            seen_library = true;
             decl.library = try pathList(gpa, zoir, val, plugin_name, key);
         } else if (std.mem.eql(u8, key, "pre")) {
-            if (seen_pre) return duplicateKey(plugin_name, key);
-            seen_pre = true;
             decl.pre = try pathList(gpa, zoir, val, plugin_name, key);
         } else {
             std.debug.print(
@@ -129,11 +125,6 @@ pub fn parse(gpa: std.mem.Allocator, source: [:0]const u8, plugin_name: []const 
         }
     }
     return decl;
-}
-
-fn duplicateKey(plugin_name: []const u8, key: []const u8) Error {
-    std.debug.print("labelle-assembler: plugin '{s}': `.web_js.{s}` is given twice.\n", .{ plugin_name, key });
-    return error.PluginWebJsInvalid;
 }
 
 /// A string or a list of strings, as owned paths. Each must be a relative
@@ -211,15 +202,17 @@ pub const PluginJs = struct {
 
 /// Pure: the entries of `plugins`, in plugin order then declaration order,
 /// libraries and pre files each keeping that order. A file whose joined path
-/// was already collected (same kind or not) is passed once, at its first
-/// place. Paths are duplicated into `gpa`.
+/// was already collected as the same kind is passed once, at its first place.
+/// The same file as both a library and a pre file is refused: emcc would
+/// either run it twice or not as the plugin expects. Paths are duplicated
+/// into `gpa`.
 pub fn order(gpa: std.mem.Allocator, plugins: []const PluginJs) ![]const Entry {
     var out: std.ArrayList(Entry) = .empty;
     errdefer {
         for (out.items) |e| gpa.free(e.path);
         out.deinit(gpa);
     }
-    var seen: std.StringHashMapUnmanaged(void) = .empty;
+    var seen: std.StringHashMapUnmanaged(Seen) = .empty;
     defer {
         var it = seen.keyIterator();
         while (it.next()) |k| gpa.free(k.*);
@@ -233,11 +226,19 @@ pub fn order(gpa: std.mem.Allocator, plugins: []const PluginJs) ![]const Entry {
             };
             for (paths) |rel| {
                 const joined = try std.fs.path.resolveAlloc(gpa, &.{ p.root, rel });
-                if (seen.contains(joined)) {
+                if (seen.get(joined)) |first| {
                     gpa.free(joined);
-                    continue;
+                    if (first.kind == kind) continue;
+                    std.debug.print(
+                        "labelle-assembler: plugin '{s}': `.web_js` lists \"{s}\" as `.{s}`, but plugin '{s}' already lists that file as `.{s}`. A file is either an emcc --js-library or a --pre-js, not both.\n",
+                        .{ p.plugin_name, rel, @tagName(kind), first.plugin_name, @tagName(first.kind) },
+                    );
+                    return error.PluginWebJsInvalid;
                 }
-                try seen.put(gpa, joined, {});
+                {
+                    errdefer gpa.free(joined);
+                    try seen.put(gpa, joined, .{ .plugin_name = p.plugin_name, .kind = kind });
+                }
                 const path = try gpa.dupe(u8, rel);
                 errdefer gpa.free(path);
                 try out.append(gpa, .{ .plugin_name = p.plugin_name, .path = path, .kind = kind });
@@ -246,6 +247,8 @@ pub fn order(gpa: std.mem.Allocator, plugins: []const PluginJs) ![]const Entry {
     }
     return out.toOwnedSlice(gpa);
 }
+
+const Seen = struct { plugin_name: []const u8, kind: Kind };
 
 /// Collect the JavaScript every declared plugin ships for a wasm generate.
 /// Empty on other targets (they ignore `.web_js`) and when no plugin
@@ -279,6 +282,10 @@ pub fn collect(gpa: std.mem.Allocator, cfg: config.ProjectConfig, project_dir: [
         defer gpa.free(source);
         const decl = (try parse(gpa, source, plugin.name)) orelse continue;
         errdefer decl.deinit(gpa);
+        // Canonical root: the lexical check in `parse` cannot see a symlink
+        // inside the plugin that points out of it.
+        const real_root = try cwd.realPathFileAlloc(io, root, gpa);
+        defer gpa.free(real_root);
         for ([_][]const []const u8{ decl.library, decl.pre }) |paths| for (paths) |rel| {
             const abs = try std.fs.path.join(gpa, &.{ root, rel });
             defer gpa.free(abs);
@@ -287,11 +294,28 @@ pub fn collect(gpa: std.mem.Allocator, cfg: config.ProjectConfig, project_dir: [
                 else => return err,
             };
             if (stat.kind != .file) return missingFile(plugin.name, rel, abs);
+            const real = try cwd.realPathFileAlloc(io, abs, gpa);
+            defer gpa.free(real);
+            if (!isWithin(real_root, real)) {
+                std.debug.print(
+                    "labelle-assembler: plugin '{s}': `.web_js` names \"{s}\", which resolves outside the plugin ({s}).\n",
+                    .{ plugin.name, rel, real },
+                );
+                return error.PluginWebJsInvalid;
+            }
         };
         try plugins.append(gpa, .{ .plugin_name = plugin.name, .root = root, .decl = decl });
         keep_root = true;
     }
     return order(gpa, plugins.items);
+}
+
+/// Pure: whether canonical `path` is `root` itself or below it.
+pub fn isWithin(root: []const u8, path: []const u8) bool {
+    const trimmed = std.mem.trimEnd(u8, root, "/\\");
+    if (!std.mem.startsWith(u8, path, trimmed)) return false;
+    if (path.len == trimmed.len) return true;
+    return path[trimmed.len] == '/' or path[trimmed.len] == '\\';
 }
 
 fn missingFile(plugin_name: []const u8, rel: []const u8, abs: []const u8) Error {
@@ -381,6 +405,22 @@ test "isContainedRelative" {
     try testing.expect(!isContainedRelative(""));
     try testing.expect(!isContainedRelative("web/../../a.js"));
     try testing.expect(!isContainedRelative("\\a.js"));
+}
+
+test "isWithin" {
+    try testing.expect(isWithin("/p/a", "/p/a/web/x.js"));
+    try testing.expect(isWithin("/p/a/", "/p/a/web/x.js"));
+    try testing.expect(isWithin("C:\\p\\a", "C:\\p\\a\\x.js"));
+    try testing.expect(!isWithin("/p/a", "/p/ab/x.js"));
+    try testing.expect(!isWithin("/p/a", "/p/x.js"));
+}
+
+test "order: the same file as a library and a pre file is refused" {
+    const a: PluginJs = .{ .plugin_name = "a", .root = "/p/a", .decl = .{
+        .library = &.{"web/x.js"},
+        .pre = &.{"web/x.js"},
+    } };
+    try testing.expectError(error.PluginWebJsInvalid, order(testing.allocator, &.{a}));
 }
 
 test "order: plugin order, then declaration order; a repeated file once" {
@@ -481,4 +521,20 @@ test "collect: wasm only, project order, a missing file names the plugin and pat
     // A directory is not a file either.
     try tmp.dir.createDirPath(io, "pad/web/pad.pre.js");
     try testing.expectError(error.PluginWebJsFileMissing, collect(testing.allocator, .{ .name = "t", .platform = .wasm, .plugins = &plugins }, project_dir));
+}
+
+test "collect: a symlink inside the plugin that points out of it is refused" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = testing.io;
+    try tmp.dir.createDirPath(io, "pad/web");
+    try writeTestFile(tmp.dir, "outside.js", "");
+    try writeTestFile(tmp.dir, "pad/plugin.labelle", ".{ .name = \"pad\", .web_js = .{ .library = \"web/escape.js\" } }");
+    // Needs symlink rights (not every Windows account has them).
+    tmp.dir.symLink(io, "../../outside.js", "pad/web/escape.js", .{}) catch return error.SkipZigTest;
+
+    const project_dir = try tmp.dir.realPathFileAlloc(io, ".", testing.allocator);
+    defer testing.allocator.free(project_dir);
+    const plugins = [_]config.PluginDep{.{ .name = "pad", .repo = "@pad" }};
+    try testing.expectError(error.PluginWebJsInvalid, collect(testing.allocator, .{ .name = "t", .platform = .wasm, .plugins = &plugins }, project_dir));
 }

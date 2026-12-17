@@ -1,0 +1,1 @@
+// fakejs.lib.js (fixture)

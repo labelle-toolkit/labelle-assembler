@@ -1,0 +1,1 @@
+// fakejs.pre.js (fixture)

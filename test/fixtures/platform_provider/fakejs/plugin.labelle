@@ -1,0 +1,9 @@
+.{
+    .name = "fakejs",
+    .manifest_version = 1,
+    // Plugin JavaScript for wasm builds (labelle-assembler#1024).
+    .web_js = .{
+        .library = .{ "web/fakejs.lib.js", "web/more.lib.js" },
+        .pre = "web/fakejs.pre.js",
+    },
+}
