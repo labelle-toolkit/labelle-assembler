@@ -33,7 +33,7 @@
     .ecs = .mock,
     .initial_prefab = "main",
     .states = .{"playing"},
-    .core_version = "3.1.0",
+    .core_version = "3.2.0",
     .engine_version = "6.2.0",
     .gfx_version = "3.0.0",
     .labelle_version = "5.1.0",

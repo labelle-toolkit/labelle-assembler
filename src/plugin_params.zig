@@ -71,6 +71,7 @@ const removed_targets = @import("removed_targets.zig");
 const removed_backends = @import("removed_backends.zig");
 const removed_scripting = @import("removed_scripting.zig");
 const removed_studio = @import("removed_studio.zig");
+const removed_gamepad = @import("removed_gamepad.zig");
 const target_keys = @import("target_keys.zig");
 
 // ============================================================================
@@ -499,6 +500,10 @@ fn parseTypedDiag(
     // `.editor_preview` (labelle-studio Play mode, labelle-assembler#916):
     // say the studio support was removed instead of "unexpected field".
     try removed_studio.check(gpa, source);
+    // `.gamepad` / `.gamepad_hidapi` (labelle-assembler#954): gamepad
+    // support moved to the labelle-gamepad plugin; say so instead of
+    // "unexpected field".
+    try removed_gamepad.check(gpa, source);
     const cfg = try zon_owned.fromSliceAlloc(config.ProjectConfig, gpa, source, diag, .{});
     // Defensive: the pre-pass only ever drops a ParseZon the typed parse
     // reproduces, so a source that reaches here has already passed the

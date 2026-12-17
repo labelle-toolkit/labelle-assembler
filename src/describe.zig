@@ -137,14 +137,14 @@ const BuiltinSnapshot = struct {
 };
 
 const builtin_snapshots = [_]BuiltinSnapshot{
-    // labelle-bgfx v0.54.0 backend.manifest.v2.zon
-    .{ .backend = .bgfx, .version = "0.54.0", .capabilities = &.{ .android, .surface_loss, .compressed_textures, .screenshots, .gamepad_polling, .raw_gui_adapter, .wasm } },
-    // labelle-wgpu v0.8.0 backend.manifest.v2.zon
-    .{ .backend = .wgpu, .version = "0.8.0", .capabilities = &.{ .compressed_textures, .gamepad_polling, .screenshots, .audio_ogg, .fonts, .wasm } },
+    // labelle-bgfx v0.56.0 backend.manifest.v2.zon
+    .{ .backend = .bgfx, .version = "0.56.0", .capabilities = &.{ .android, .surface_loss, .compressed_textures, .screenshots, .raw_gui_adapter, .wasm } },
+    // labelle-wgpu v0.9.0 backend.manifest.v2.zon
+    .{ .backend = .wgpu, .version = "0.9.0", .capabilities = &.{ .compressed_textures, .screenshots, .audio_ogg, .fonts, .wasm } },
     // labelle-null v0.5.0
     .{ .backend = .null, .version = "0.5.0", .capabilities = &.{.headless} },
-    // labelle-sdl v0.6.0
-    .{ .backend = .sdl, .version = "0.6.0", .capabilities = &.{.gamepad_polling} },
+    // labelle-sdl v0.8.0 (an explicit empty `.capabilities`: enforced)
+    .{ .backend = .sdl, .version = "0.8.0", .capabilities = &.{} },
 };
 
 /// The snapshot for `bp` when it is a first-party package at its default
@@ -641,7 +641,7 @@ test "describe: JSON shape (golden)" {
         \\    "name": "wgpu",
         \\    "id": "labelle.wgpu",
         \\    "repo": "github.com/labelle-toolkit/labelle-wgpu",
-        \\    "version": "0.8.0",
+        \\    "version": "0.9.0",
         \\    "local_path": null
         \\  },
         \\  "asset_format": "astc",
@@ -654,7 +654,7 @@ test "describe: JSON shape (golden)" {
     try testing.expectEqualStrings(golden, out.written());
 
     // And the installed, supported form carries `package_dir` and no `reason`.
-    try f.installPackage("plugins/github.com/labelle-toolkit/labelle-wgpu/0.8.0", try manifestV2(f.arena(), "labelle.wgpu", ".screenshots", loop_desktop));
+    try f.installPackage("plugins/github.com/labelle-toolkit/labelle-wgpu/0.9.0", try manifestV2(f.arena(), "labelle.wgpu", ".screenshots", loop_desktop));
     const i = try describe(f.arena(), cfg, f.dir, "desktop");
     var out2: std.Io.Writer.Allocating = .init(f.arena());
     try writeJson(&out2.writer, i);
@@ -783,6 +783,18 @@ const Case = struct {
 const ios_v2_manifest = ".{ .manifest_version = 2, .dir_name = \"x\", .dep_name = \"labelle_x\", .id = \"acme.acme\", .capabilities = .{ .screenshots }, .modules = .{}, .frameworks = .{ .ios = .{ \"UIKit\" } }, .platforms = .{ " ++ loop_desktop ++ " } }";
 const ios_legacy_manifest = ".{ .id = \"acme.acme\", .capabilities = .{ .screenshots, .ios } }";
 
+/// A project pinning a backend release from before labelle-gamepad (#954):
+/// labelle-wgpu 0.8.1, whose manifest (abridged from the real one) still
+/// declares `.gamepad_polling` and the `gamepad_enabled`/`gamepad_hidapi`
+/// dep-option value sources this assembler removed.
+const wgpu_081_cfg = ".{ .name = \"g\", .y_axis = .up, .backend = .wgpu, .backend_package = .{ .name = \"wgpu\", .repo = \"github.com/labelle-toolkit/labelle-wgpu\", .version = \"0.8.1\" } }";
+const wgpu_081_dir = "plugins/github.com/labelle-toolkit/labelle-wgpu/0.8.1";
+const wgpu_081_manifest = ".{ .manifest_version = 2, .dir_name = \"wgpu\", .dep_name = \"labelle_wgpu\", .id = \"labelle.wgpu\", " ++
+    ".capabilities = .{ .compressed_textures, .gamepad_polling, .screenshots, .audio_ogg, .fonts, .wasm }, .modules = .{}, " ++
+    ".platforms = .{ .desktop = .{ .entry = \"t/d.txt\", .loop_style = .loop, .target = .native, .package = .binary, " ++
+    ".dep_options = .{ .{ .name = \"gamepad_enabled\", .value = .gamepad_enabled }, .{ .name = \"gamepad_hidapi\", .value = .gamepad_hidapi } } } } }";
+const wgpu_081_legacy_manifest = ".{ .id = \"labelle.wgpu\", .capabilities = .{ .compressed_textures, .gamepad_polling } }";
+
 const cases = [_]Case{
     .{ .name = "happy: loop backend with its id", .cfg = wgpu_cfg, .pkg = wgpu_dir, .id = "labelle.wgpu", .expect = null, .expect_id = "labelle.wgpu" },
     .{ .name = "happy: built-in without .id derives labelle.<name>", .cfg = wgpu_cfg, .pkg = wgpu_dir, .expect = null, .expect_id = "labelle.wgpu" },
@@ -813,6 +825,10 @@ const cases = [_]Case{
     // identity manifest: a named error, not a silent drop or a bare parse error.
     .{ .name = "v2 manifest still declares ios", .cfg = acme_cfg, .pkg = acme_dir, .raw = ios_v2_manifest, .expect = "BackendManifestDeclaresRemovedTarget" },
     .{ .name = "legacy-only manifest declares the ios capability", .cfg = acme_cfg, .pkg = acme_dir, .file = manifest_splice.LEGACY_MANIFEST_NAME, .raw = ios_legacy_manifest, .expect = "BackendManifestDeclaresRemovedTarget" },
+    // A pinned backend release from before labelle-gamepad (#954): a named
+    // error with the first gamepad-free release, not a bare ZON parse error.
+    .{ .name = "pinned wgpu 0.8.1 predates labelle-gamepad (v2)", .cfg = wgpu_081_cfg, .pkg = wgpu_081_dir, .raw = wgpu_081_manifest, .expect = "BackendManifestPredatesGamepadPlugin" },
+    .{ .name = "pinned wgpu 0.8.1 predates labelle-gamepad (legacy-only)", .cfg = wgpu_081_cfg, .pkg = wgpu_081_dir, .file = manifest_splice.LEGACY_MANIFEST_NAME, .raw = wgpu_081_legacy_manifest, .expect = "BackendManifestPredatesGamepadPlugin" },
     .{ .name = "entry template is a directory", .cfg = acme_cfg, .pkg = acme_dir, .id = "acme.acme", .platforms = ".desktop = .{ .entry = \"t\", .loop_style = .loop, .target = .native, .package = .binary },", .expect = "TemplateNotFound", .expect_id = "acme.acme" },
 };
 
@@ -874,6 +890,21 @@ test "describe: a backend manifest that declares ios gets the exact removal mess
     }
 }
 
+test "describe: a pinned pre-labelle-gamepad backend names the first gamepad-free release (#954)" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    const a = f.arena();
+    try f.installFile(wgpu_081_dir, manifest_v2.V2_MANIFEST_NAME, wgpu_081_manifest);
+    const cfg = try f.parse(wgpu_081_cfg);
+    const d = try describeWith(a, cfg, f.dir, "desktop", .{});
+    try testing.expect(!d.supported);
+    const reason = d.reason.?;
+    try testing.expect(std.mem.indexOf(u8, reason, "backend 'wgpu'") != null);
+    try testing.expect(std.mem.indexOf(u8, reason, "predates labelle-gamepad") != null);
+    try testing.expect(std.mem.indexOf(u8, reason, "Pin labelle-wgpu >= 0.9.0") != null);
+    try testing.expect(std.mem.indexOf(u8, reason, "BackendManifestParseError") == null);
+}
+
 test "describe: the failing cases fail the real generate with the same error" {
     const gen = @import("root.zig");
     for (cases) |c| {
@@ -919,7 +950,7 @@ test "describe: an unknown target still reads the installed manifest for backend
 test "describe: an installed package dir with no manifest keeps capabilities_source unknown" {
     var f = try Fixture.init();
     defer f.deinit();
-    try f.installFile("plugins/github.com/labelle-toolkit/labelle-wgpu/0.8.0", null, "");
+    try f.installFile("plugins/github.com/labelle-toolkit/labelle-wgpu/0.9.0", null, "");
     const d = try describe(f.arena(), try f.parse(".{ .name = \"g\", .backend = .wgpu }"), f.dir, "desktop");
     try testing.expect(!d.supported);
     try testing.expectEqual(CapabilitySource.unknown, d.capabilities_source);
@@ -929,7 +960,7 @@ test "describe: an installed package dir with no manifest keeps capabilities_sou
 test "describe: installed-but-no-manifest human wording follows package_dir, not 'not installed' (#777)" {
     var f = try Fixture.init();
     defer f.deinit();
-    try f.installFile("plugins/github.com/labelle-toolkit/labelle-wgpu/0.8.0", null, "");
+    try f.installFile("plugins/github.com/labelle-toolkit/labelle-wgpu/0.9.0", null, "");
     const d = try describe(f.arena(), try f.parse(".{ .name = \"g\", .backend = .wgpu }"), f.dir, "desktop");
     try testing.expect(d.package_dir != null);
     try testing.expectEqual(CapabilitySource.unknown, d.capabilities_source);

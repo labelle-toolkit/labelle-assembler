@@ -1341,10 +1341,8 @@ pub const MANIFEST_V2_SDL_GOLDEN = struct {
 // `android_app` → `backend_app`), both from ONE manifest. Two golden cells:
 //
 //   - bgfx_v2 DESKTOP: HOOKLESS, generic declarative path — the `bgfx` + `glfw`
-//     artifacts linked onto exe AND test_root, the base `gui_enabled` + desktop
-//     `gamepad_*` dep_options, the generic `unifyCoreDiamond` walk (which covers the
-//     transitive `sdl_gamepad` sub-package at build time — the enum
-//     `backend_bgfx` :162 override, without a per-backend site).
+//     artifacts linked onto exe AND test_root, the base `gui_enabled`
+//     dep_option and the generic `unifyCoreDiamond` walk.
 //   - bgfx_v2 ANDROID: HOOK-BEARING — `resolve_target` (ABI) BEFORE any
 //     b.dependency + `post_wire` (the bgfx-Android NDK residual: addLibraryPath +
 //     libc.txt). The `android_app` extra module is pulled and aliased to
@@ -1395,15 +1393,13 @@ pub const MANIFEST_V2_BGFX_DESKTOP_GOLDEN = struct {
         try std.testing.expect(std.mem.indexOf(u8, out, "backend_build_hook") == null);
         try std.testing.expect(std.mem.indexOf(u8, out, "resolve_target") == null);
         try std.testing.expect(std.mem.indexOf(u8, out, "post_wire") == null);
-        // Declarative backend dep forwards gui_enabled (base) + gamepad_* (desktop
-        // append). Default bgfx cfg omits `.gamepad`, which resolves to `.none`
-        // (assembler#533 — bgfx opts OUT of SDL by default) → gamepad_enabled
-        // false; hidapi false.
-        try std.testing.expect(std.mem.indexOf(u8, out, "b.dependency(\"labelle_bgfx\", .{ .target = target, .optimize = optimize, .gui_enabled = false, .gamepad_enabled = false, .gamepad_hidapi = false });") != null);
+        // Declarative backend dep forwards only gui_enabled (base). Gamepad
+        // options went with the labelle-gamepad move (#954).
+        try std.testing.expect(std.mem.indexOf(u8, out, "b.dependency(\"labelle_bgfx\", .{ .target = target, .optimize = optimize, .gui_enabled = false });") != null);
         // BOTH artifacts declared.
         try std.testing.expect(std.mem.indexOf(u8, out, "const bgfx = backend_dep.artifact(\"bgfx\");") != null);
         try std.testing.expect(std.mem.indexOf(u8, out, "const glfw = backend_dep.artifact(\"glfw\");") != null);
-        // Generic core-diamond walk (loop form) — covers the transitive sdl_gamepad.
+        // Generic core-diamond walk (loop form).
         try std.testing.expect(std.mem.indexOf(u8, out, "fn unifyCoreDiamond(") != null);
         try std.testing.expect(std.mem.indexOf(u8, out, "unifyCoreDiamond(b.allocator, backend_input, core_mod, gfx_mod,") != null);
         // exe + test_root: link BOTH bgfx and glfw (no glfw-only, no frameworks).
@@ -1416,29 +1412,18 @@ pub const MANIFEST_V2_BGFX_DESKTOP_GOLDEN = struct {
 };
 
 // ── bgfx-desktop dep_options variants (labelle-assembler#914) ──
-// The cfg inputs the declarative `dep_options` ValueSource predicates branch on
-// (gamepad on/off, hidapi on/off), plus a plugin + zig_ecs cell to show the
-// regions around the backend dep and link stay put. These were covered by the
-// removed desktop byte anchor; they are generic manifest-v2 behaviour, so they
-// are pinned on the in-tree bgfx_v2 fixture as committed goldens. bgfx's
-// default (`.gamepad` unset → `.none`) is the plain bgfx-desktop golden above.
+// A plugin + zig_ecs cell to show the regions around the backend dep and link
+// stay put. This was covered by the removed desktop byte anchor; it is generic
+// manifest-v2 behaviour, so it is pinned on the in-tree bgfx_v2 fixture as a
+// committed golden. (The gamepad on/off and hidapi cells went with the
+// labelle-gamepad move, #954.)
 pub const MANIFEST_V2_BGFX_DESKTOP_DEP_OPTIONS = struct {
-    const golden_gamepad_auto = @embedFile("goldens/bgfx_v2_desktop_gamepad_auto.build.zig");
-    const golden_hidapi = @embedFile("goldens/bgfx_v2_desktop_hidapi.build.zig");
     const golden_plugins = @embedFile("goldens/bgfx_v2_desktop_plugins.build.zig");
 
     fn expectMatchesGolden(cfg: generate.ProjectConfig, golden: []const u8) !void {
         const out = try h.genBgfxV2BuildZig(std.testing.allocator, cfg, .{});
         defer std.testing.allocator.free(out);
         try std.testing.expectEqualStrings(golden, out);
-    }
-
-    test "golden: v2 bgfx-desktop matches committed golden, gamepad auto" {
-        try expectMatchesGolden(.{ .name = "anchor-game", .backend = .bgfx, .ecs = .mock, .gamepad = .auto }, golden_gamepad_auto);
-    }
-
-    test "golden: v2 bgfx-desktop matches committed golden, gamepad auto + hidapi on" {
-        try expectMatchesGolden(.{ .name = "anchor-game", .backend = .bgfx, .ecs = .mock, .gamepad = .auto, .gamepad_hidapi = true }, golden_hidapi);
     }
 
     test "golden: v2 bgfx-desktop matches committed golden, with plugins + zig_ecs" {
@@ -1456,13 +1441,11 @@ pub const MANIFEST_V2_BGFX_DESKTOP_DEP_OPTIONS = struct {
         }, golden_plugins);
     }
 
-    test "dep_options: the gamepad predicates reach the backend dep literal" {
-        const on = try h.genBgfxV2BuildZig(std.testing.allocator, .{ .name = "g", .backend = .bgfx, .ecs = .mock, .gamepad = .auto, .gamepad_hidapi = true }, .{});
-        defer std.testing.allocator.free(on);
-        try std.testing.expect(std.mem.indexOf(u8, on, ".gui_enabled = false, .gamepad_enabled = true, .gamepad_hidapi = true });") != null);
-        const off = try h.genBgfxV2BuildZig(std.testing.allocator, .{ .name = "g", .backend = .bgfx, .ecs = .mock, .gamepad = .none }, .{});
-        defer std.testing.allocator.free(off);
-        try std.testing.expect(std.mem.indexOf(u8, off, ".gui_enabled = false, .gamepad_enabled = false, .gamepad_hidapi = false });") != null);
+    test "dep_options: no gamepad option reaches the backend dep literal (#954)" {
+        const out = try h.genBgfxV2BuildZig(std.testing.allocator, .{ .name = "g", .backend = .bgfx, .ecs = .mock }, .{});
+        defer std.testing.allocator.free(out);
+        try std.testing.expect(std.mem.indexOf(u8, out, ".gui_enabled = false });") != null);
+        try std.testing.expect(std.mem.indexOf(u8, out, "gamepad") == null);
     }
 };
 

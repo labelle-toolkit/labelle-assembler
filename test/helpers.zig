@@ -628,8 +628,7 @@ pub fn genSdlV2BuildZig(
 // dedicated `backend.hook.zig` (the android NDK residual), no build.zig/package —
 // codegen reads them offline.
 //   - DESKTOP: HOOKLESS, generic declarative path — the `bgfx` + `glfw` artifacts,
-//     the base `gui_enabled` + desktop `gamepad_*` dep_options, the generic
-//     `unifyCoreDiamond` walk (covers the transitive sdl_gamepad at build time).
+//     the base `gui_enabled` dep_option and the generic `unifyCoreDiamond` walk.
 //   - ANDROID: HOOK-BEARING — `resolve_target` (ABI) + `post_wire` (NDK
 //     addLibraryPath + libc.txt), the `android_app` extra module aliased to
 //     `backend_app`, declarative NDK system libs, apk packaging via the packager.

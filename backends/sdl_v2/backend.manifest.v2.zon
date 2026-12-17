@@ -32,13 +32,11 @@
     .dep_name = "labelle_sdl",
     .id = "labelle.sdl",
 
-    // Carried forward UNCHANGED from the v1 manifest — sdl's ONE declared
-    // capability (SDL's native SDL_GameController polling). A non-empty set opts
-    // into resolve-time capability enforcement (design §3 review-correction #8);
-    // v2 must not drop capability negotiation.
-    .capabilities = .{
-        .gamepad_polling,
-    },
+    // sdl's one declared capability was `.gamepad_polling`, which went with
+    // gamepad support (moved to the labelle-gamepad plugin,
+    // labelle-assembler#954). An empty set declares nothing, so the
+    // resolve-time capability check does not apply to this fixture.
+    .capabilities = .{},
 
     // root_alias defaults to `backend_<name>`, so the generated root imports
     // these as `backend_gfx`/`backend_input`/… exactly as the enum path does.
@@ -49,7 +47,7 @@
         .{ .name = "window", .source = "src/window.zig" },
     },
 
-    // No dep_options: the sdl backend-dep takes no gamepad/gui/imgui toggles
+    // No dep_options: the sdl backend-dep takes no gui/imgui toggles
     // (`b.dependency("labelle_sdl", .{ .target, .optimize })`, backend_dep.txt).
     // No system_libs / frameworks — SDL2 is linked inside the backend package's
     // own window module (see the header note); the v1 link fragment is EMPTY.

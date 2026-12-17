@@ -14,11 +14,13 @@
 //!      against the resolved provider's DECLARED `.capabilities` and produces a
 //!      readable project-level error naming the missing capability + provider.
 //!
-//! Back-compat gate: enforcement is OPT-IN. A provider that declares a
-//! non-empty `.capabilities` set has its capabilities enforced (a missing
-//! required capability is a hard error). A provider that declares NONE (an
-//! old manifest that predates this field, or a built-in shipping no manifest)
-//! is only WARNED about — never failed — so existing projects keep generating.
+//! Back-compat gate: enforcement is OPT-IN. A provider whose manifest has a
+//! `.capabilities` field has its capabilities enforced (a missing required
+//! capability is a hard error), and that includes an explicitly EMPTY
+//! `.capabilities = .{}`: the provider declares it offers nothing. Only a
+//! provider with NO `.capabilities` field at all (`declared == null`: an old
+//! manifest that predates the field, or a built-in shipping no manifest) is
+//! WARNED about, never failed, so existing projects keep generating.
 //! Required-capability enforcement becomes unconditional in a later release.
 
 const std = @import("std");
@@ -110,16 +112,18 @@ fn declares(declared: []const Capability, cap: Capability) bool {
 /// `labelle.bgfx`).
 ///
 /// Back-compat gate:
-///   - `declared.len == 0` — the provider ships no `.capabilities` (old
+///   - `declared == null` — the manifest has no `.capabilities` field (old
 ///     manifest, or a built-in with no manifest). Any missing required
 ///     capability is only WARNED, never failed. Returns ok.
-///   - `declared.len > 0` — the provider OPTED IN. A missing required
-///     capability is a hard `error.UnsupportedCapability`.
+///   - `declared != null`, even EMPTY (`.capabilities = .{}`) — the provider
+///     OPTED IN and offers exactly that set. A missing required capability is
+///     a hard `error.UnsupportedCapability`.
 pub fn validate(
     required: []const Capability,
-    declared: []const Capability,
+    maybe_declared: ?[]const Capability,
     provider_id: []const u8,
 ) error{UnsupportedCapability}!void {
+    const declared = maybe_declared orelse &.{};
     // Collect the missing set (required but not declared).
     var missing_buf: [@typeInfo(Capability).@"enum".field_names.len]Capability = undefined;
     var missing_len: usize = 0;
@@ -133,7 +137,7 @@ pub fn validate(
 
     const missing = missing_buf[0..missing_len];
 
-    if (declared.len == 0) {
+    if (maybe_declared == null) {
         // Back-compat: provider predates capability declarations. Warn, don't
         // fail — enforcement is opt-in until every provider declares a set.
         for (missing) |cap| {
@@ -170,16 +174,16 @@ fn writeMissing(w: *std.Io.Writer, missing: []const Capability, provider_id: []c
 }
 
 /// The pure core of `validate` (same back-compat gate): the diagnostic for a
-/// provider that opted in (`declared.len > 0`) and misses a required
+/// provider that opted in (`declared != null`, even empty) and misses a required
 /// capability, or null when `validate` would pass. Shared with `describe`
 /// through `provider_contracts.checkProvider`. The message is `arena`-owned.
 pub fn missingMessage(
     arena: std.mem.Allocator,
     required: []const Capability,
-    declared: []const Capability,
+    maybe_declared: ?[]const Capability,
     provider_id: []const u8,
 ) !?[]const u8 {
-    if (declared.len == 0) return null;
+    const declared = maybe_declared orelse return null;
     var missing: std.ArrayList(Capability) = .empty;
     for (required) |cap| {
         if (!declares(declared, cap)) try missing.append(arena, cap);
@@ -216,8 +220,8 @@ pub fn missingMessage(
 ///     project's derived `.surface_loss` requirement spuriously fails the
 ///     `validate` gate against a backend that actually supports surface loss.
 ///
-/// Back-compat: a provider that declares NO capabilities at all
-/// (`declared.len == 0`, a pre-capability manifest) is exempt — same opt-in
+/// Back-compat: a provider with NO `.capabilities` field at all
+/// (`declared == null`, a pre-capability manifest) is exempt — same opt-in
 /// gate as `validate`; we only cross-check a provider that has OPTED IN to the
 /// capability vocabulary. `supports` is comptime-known at the call site (it is
 /// `@hasDecl`-derived), so this reads as a directional assert; the diagnostic
@@ -225,10 +229,10 @@ pub fn missingMessage(
 /// error-path test does not read as a runner failure.
 pub fn validateSurfaceLossConsistency(
     supports_surface_loss: bool,
-    declared: []const Capability,
+    maybe_declared: ?[]const Capability,
     provider_id: []const u8,
 ) error{SurfaceLossManifestMismatch}!void {
-    if (declared.len == 0) return; // opted out of the capability vocabulary — see validate.
+    const declared = maybe_declared orelse return; // opted out of the capability vocabulary — see validate.
 
     const declares_cap = declares(declared, .surface_loss);
     if (declares_cap == supports_surface_loss) return; // mirror agrees with the hooks.
@@ -429,7 +433,7 @@ test "requiredCapabilities: a raw_backend GUI on the in-backend adapter (no brid
 }
 
 test "requiredCapabilities: a raw_backend GUI rendered by a bridge does NOT derive .raw_gui_adapter" {
-    // Regression for the v2 cutover gamepad failure (#477): a backend that
+    // Regression for the v2 cutover failure (#477): a backend that
     // renders imgui via a GUI BRIDGE (a separate plugin the assembler wires —
     // `bridge_dir` is set), NOT an in-backend raw adapter, legitimately omits
     // `.raw_gui_adapter`, so deriving it here made every such imgui project
@@ -457,18 +461,18 @@ test "capability gate end-to-end: bridge-rendered imgui generates; bgfx+imgui (i
     //   bgfx declares it (in-backend case) — the requirement is derived,
     //   and a manifest that omitted it would fail.
     const bridged_declared: []const Capability = &.{
-        .screenshots, .compressed_textures, .fonts, .gamepad_polling, .wasm, .audio_ogg,
+        .screenshots, .compressed_textures, .fonts, .wasm, .audio_ogg,
     };
     const in_backend_declared: []const Capability = &.{
-        .screenshots, .compressed_textures, .fonts, .gamepad_polling, .raw_gui_adapter, .surface_loss,
+        .screenshots, .compressed_textures, .fonts, .raw_gui_adapter, .surface_loss,
     };
 
-    // imgui via a GUI bridge — the #477 gamepad scenario (bridge-rendered
+    // imgui via a GUI bridge — the #477 scenario (bridge-rendered
     // backend + imgui GUI, exe target). Must NOT require .raw_gui_adapter and
     // must validate cleanly against the backend's (adapter-less) declared set.
     {
         const cfg = ProjectConfig{
-            .name = "example_gamepad",
+            .name = "example_bridged_imgui",
             .backend = .sdl,
             .resolved_gui = .{
                 .name = "imgui",
@@ -505,7 +509,7 @@ test "capability gate end-to-end: bridge-rendered imgui generates; bgfx+imgui (i
         try validate(req, in_backend_declared, "labelle.bgfx");
         try testing.expectError(error.UnsupportedCapability, validate(
             req,
-            &.{ .screenshots, .gamepad_polling }, // opted-in but omits .raw_gui_adapter
+            &.{ .screenshots, .fonts }, // opted-in but omits .raw_gui_adapter
             "labelle.bgfx",
         ));
     }
@@ -545,14 +549,28 @@ test "validate: a missing capability against an opted-in provider is a hard erro
     ));
 }
 
-test "validate: back-compat — a provider declaring NO capabilities only warns" {
-    // declared.len == 0 ⇒ the requirement can't be verified, but we don't fail
+test "validate: back-compat — a provider with NO .capabilities field only warns" {
+    // declared == null ⇒ the requirement can't be verified, but we don't fail
     // (old manifest / no-manifest built-in). Must return ok.
-    try validate(&.{.screenshots}, &.{}, "labelle.legacy");
+    try validate(&.{.screenshots}, null, "labelle.legacy");
+    try testing.expectEqual(@as(?[]const u8, null), try missingMessage(testing.allocator, &.{.screenshots}, null, "labelle.legacy"));
+}
+
+test "validate: an explicitly EMPTY .capabilities is enforced, not back-compat" {
+    // `.capabilities = .{}` (e.g. labelle-sdl once `.gamepad_polling` left it)
+    // declares the provider offers NOTHING. A plugin requiring `.screenshots`
+    // must not resolve against it.
+    try testing.expectError(error.UnsupportedCapability, validate(&.{.screenshots}, &.{}, "labelle.sdl"));
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const msg = (try missingMessage(arena.allocator(), &.{.screenshots}, &.{}, "labelle.sdl")).?;
+    try testing.expect(std.mem.indexOf(u8, msg, "'labelle.sdl' does not support capability 'screenshots'") != null);
+    // ...and an empty declaration with an empty requirement still passes.
+    try validate(&.{}, &.{}, "labelle.sdl");
 }
 
 test "validate: no requirements is trivially ok even with no declarations" {
-    try validate(&.{}, &.{}, "labelle.whatever");
+    try validate(&.{}, null, "labelle.whatever");
 }
 
 test "validateSurfaceLossConsistency: manifest bit and hooks agree (both present)" {
@@ -599,12 +617,15 @@ test "validateSurfaceLossConsistency: under-advertised — hooks present but man
     ));
 }
 
-test "validateSurfaceLossConsistency: back-compat — a provider declaring NO capabilities is exempt" {
-    // declared.len == 0 ⇒ pre-capability manifest / no-manifest built-in. Same
+test "validateSurfaceLossConsistency: back-compat — a provider with NO .capabilities field is exempt" {
+    // declared == null ⇒ pre-capability manifest / no-manifest built-in. Same
     // opt-in gate as `validate`: we only cross-check an opted-in provider, so a
-    // hooks-implementing backend with an empty manifest must NOT error.
-    try validateSurfaceLossConsistency(true, &.{}, "labelle.legacy");
-    try validateSurfaceLossConsistency(false, &.{}, "labelle.legacy");
+    // hooks-implementing backend without the field must NOT error.
+    try validateSurfaceLossConsistency(true, null, "labelle.legacy");
+    try validateSurfaceLossConsistency(false, null, "labelle.legacy");
+    // An explicitly empty set IS opted in: no hooks agrees, hooks disagree.
+    try validateSurfaceLossConsistency(false, &.{}, "labelle.sdl");
+    try testing.expectError(error.SurfaceLossManifestMismatch, validateSurfaceLossConsistency(true, &.{}, "labelle.sdl"));
 }
 
 fn hasCap(caps: []const Capability, cap: Capability) bool {

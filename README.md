@@ -69,6 +69,22 @@ archived). `--platform ios`, `--target ios`, `.platform = .ios` and an
 `.ios` block. `describe --target ios` answers `supported: false` with the
 same reason.
 
+Gamepad support moved to the
+[labelle-gamepad](https://github.com/labelle-toolkit/labelle-gamepad) plugin
+(labelle-assembler#954, Epic labelle-gamepad#1). `.gamepad` and
+`.gamepad_hidapi` in `project.labelle` fail with a "removed" error. Delete
+them and declare the plugin instead:
+
+```zig
+.plugins = .{
+    .{ .name = "gamepad", .repo = "github.com/labelle-toolkit/labelle-gamepad", .version = "0.3.3" },
+},
+```
+
+The assembler no longer stages a gamepad source or passes gamepad options
+to the backend, and backends no longer declare `.gamepad_polling`.
+`examples/gamepad-plugin` shows a game that uses the plugin.
+
 `.asset_compression` is keyed by target name (labelle-cli RFC #471 P1):
 `.desktop`, `.android` and `.wasm` select `.png` (the default) or
 `.astc` for that target. Any other identifier key is accepted and ignored,
@@ -171,7 +187,7 @@ when `supported` is false:
     "name": "bgfx",
     "id": "labelle.bgfx",
     "repo": "github.com/labelle-toolkit/labelle-bgfx",
-    "version": "0.54.0",
+    "version": "0.56.0",
     "local_path": null
   },
   "asset_format": "png",
@@ -216,7 +232,7 @@ backend at the requested version is refused, not written.
 
 | Project has | No version given | A version given |
 |---|---|---|
-| `.backend = .<tag>` only (or no `.backend`, i.e. the default `bgfx`) | No-op: the shorthand already resolves to this assembler's default (`builtinProvider`) and follows it on every assembler upgrade | The default version is a no-op. Any other version adds an explicit `.backend_package = .{ .name, .repo, .version }` for the same first-party package, next to `.backend`. With no `.backend`, it also adds `.backend = .bgfx`, so the resolved backend tag and the gamepad default don't change. Delete `.backend_package` to go back to following the default |
+| `.backend = .<tag>` only (or no `.backend`, i.e. the default `bgfx`) | No-op: the shorthand already resolves to this assembler's default (`builtinProvider`) and follows it on every assembler upgrade | The default version is a no-op. Any other version adds an explicit `.backend_package = .{ .name, .repo, .version }` for the same first-party package, next to `.backend`. With no `.backend`, it also adds `.backend = .bgfx`, so the resolved backend tag doesn't change. Delete `.backend_package` to go back to following the default |
 | An explicit first-party `.backend_package` | `.version` set to this assembler's default for that backend (inserted when the package has no `.version`). A pin already newer than the default is left alone (never downgraded) | `.version` set to it (inserted when the package omits it) |
 | A third-party `.backend_package` | No-op with a note: there is no builtin default for it | `.version` set to it |
 | A `local:` / `@` `.backend_package` | No-op: it builds from its checkout | Refused (exit 2) |

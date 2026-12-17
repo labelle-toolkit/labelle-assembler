@@ -38,12 +38,6 @@ pub fn depOptionValue(vs: DepOption.ValueSource, cfg: ProjectConfig) []const u8 
             (if (std.mem.eql(u8, gui.name, "imgui")) "true" else "false")
         else
             "false",
-        // Route through the resolver (never read `cfg.gamepad` directly) so the
-        // codegen flag and `deps_linker.stagesSdlGamepad` can't disagree: a bgfx/wgpu
-        // project with an absent `.gamepad` resolves to `.none` → "false"
-        // (assembler#533); sdl keeps the `.auto` default → "true".
-        .gamepad_enabled => if (cfg.effectiveGamepad() == .auto) "true" else "false",
-        .gamepad_hidapi => if (cfg.gamepad_hidapi) "true" else "false",
         .true_literal => "true",
         .false_literal => "false",
     };
@@ -274,15 +268,15 @@ const testing = std.testing;
 test "mergeDepOptions: base first, then per-platform appends (declaration order)" {
     const base = [_]DepOption{.{ .name = "with_imgui", .value = .gui_is_imgui }};
     const per = [_]DepOption{
-        .{ .name = "gamepad_enabled", .value = .gamepad_enabled },
-        .{ .name = "gamepad_hidapi", .value = .gamepad_hidapi },
+        .{ .name = "probe_on", .value = .true_literal },
+        .{ .name = "probe_off", .value = .false_literal },
     };
     const merged = try mergeDepOptions(testing.allocator, &base, &per);
     defer testing.allocator.free(merged);
     try testing.expectEqual(@as(usize, 3), merged.len);
     try testing.expectEqualStrings("with_imgui", merged[0].name);
-    try testing.expectEqualStrings("gamepad_enabled", merged[1].name);
-    try testing.expectEqualStrings("gamepad_hidapi", merged[2].name);
+    try testing.expectEqualStrings("probe_on", merged[1].name);
+    try testing.expectEqualStrings("probe_off", merged[2].name);
 }
 
 test "mergeDepOptions: per-platform overrides a base entry by name, no duplicate" {
@@ -294,33 +288,9 @@ test "mergeDepOptions: per-platform overrides a base entry by name, no duplicate
     try testing.expectEqual(DepOption.ValueSource.true_literal, merged[0].value);
 }
 
-test "depOptionValue: gamepad_enabled routes through effectiveGamepad (assembler#533)" {
-    // bgfx with an ABSENT `.gamepad` resolves to `.none` → "false" (the default
-    // differs from sdl's). An explicit `.auto` on bgfx opts back in.
-    try testing.expectEqualStrings("false", depOptionValue(.gamepad_enabled, .{ .name = "g", .backend = .bgfx }));
-    try testing.expectEqualStrings("true", depOptionValue(.gamepad_enabled, .{ .name = "g", .backend = .bgfx, .gamepad = .auto }));
-    // wgpu forwards the same option since labelle-wgpu#17 and shares bgfx's
-    // default: off unless the project writes `.gamepad = .auto`.
-    try testing.expectEqualStrings("false", depOptionValue(.gamepad_enabled, .{ .name = "g", .backend = .wgpu }));
-    try testing.expectEqualStrings("true", depOptionValue(.gamepad_enabled, .{ .name = "g", .backend = .wgpu, .gamepad = .auto }));
-    // sdl keeps the historical `.auto` default when `.gamepad` is absent, and
-    // so does a third-party backend named only by `.backend_package` (#941).
-    try testing.expectEqualStrings("true", depOptionValue(.gamepad_enabled, .{ .name = "g", .backend = .sdl }));
-    try testing.expectEqualStrings("true", depOptionValue(.gamepad_enabled, .{ .name = "g", .backend_package = .{ .name = "acme_foo", .repo = "local:../acme" } }));
-    // Explicit `.none` opts out everywhere.
-    try testing.expectEqualStrings("false", depOptionValue(.gamepad_enabled, .{ .name = "g", .backend = .sdl, .gamepad = .none }));
-}
-
 test "depOptionValue: closed predicate set matches the v1 paramValue predicates" {
     const base_cfg = ProjectConfig{ .name = "g" };
-    // Default backend is bgfx (an absent `.backend` since 2026-09-27); an
-    // absent `.gamepad` on bgfx resolves to .none → gamepad_enabled false;
-    // hidapi false; no gui → false.
-    try testing.expectEqual(config.Backend.bgfx, base_cfg.effectiveBackend().?);
-    try testing.expectEqualStrings("false", depOptionValue(.gamepad_enabled, base_cfg));
-    // An explicit sdl keeps the historical `.auto` → true.
-    try testing.expectEqualStrings("true", depOptionValue(.gamepad_enabled, ProjectConfig{ .name = "g", .backend = .sdl }));
-    try testing.expectEqualStrings("false", depOptionValue(.gamepad_hidapi, base_cfg));
+    // No gui → false.
     try testing.expectEqualStrings("false", depOptionValue(.gui_is_imgui, base_cfg));
     try testing.expectEqualStrings("true", depOptionValue(.true_literal, base_cfg));
     try testing.expectEqualStrings("false", depOptionValue(.false_literal, base_cfg));

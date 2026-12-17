@@ -6,7 +6,7 @@ pub const schema = @import("material_schema.zig");
 /// Whether the selected backend can consume game-owned `.sc` materials.
 ///
 /// Keyed off the `.bgfx` ENUM TAG, never `backendName()` (PR #733 review,
-/// same reasoning as `ProjectConfig.effectiveGamepad`): the name is the
+/// the same reasoning as #534's tag-keyed defaults): the name is the
 /// resolved PACKAGE name, which a `.backend = .bgfx` project can override to
 /// anything (`.backend_package = .{ .name = "bgfx_v2", .. }` — the in-tree v2
 /// fixture — or a fork named `labelle-bgfx`). A literal `"bgfx"` string match
@@ -16,7 +16,7 @@ pub const schema = @import("material_schema.zig");
 /// (`testsTargetConfig`) force-substitutes it while the game still ships the
 /// materials module.
 ///
-/// LIMITATION (documented, like `effectiveGamepad`): a third-party bgfx-shaped
+/// LIMITATION (documented): a third-party bgfx-shaped
 /// provider selected purely via `.backend_package` with `.backend` left unset
 /// (no tag) is rejected; declare `.backend = .bgfx` alongside the
 /// package. There is no material capability in the provider manifest yet.

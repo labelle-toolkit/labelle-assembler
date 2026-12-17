@@ -120,7 +120,9 @@ fn backendPackageDir(allocator: std.mem.Allocator, cfg: ProjectConfig, project_d
 /// is the fallback for a backend that ships only a legacy `backend.manifest.zon`.)
 pub const ProviderManifest = struct {
     id: ?[]const u8 = null,
-    capabilities: []const config.Capability = &.{},
+    /// Null when the manifest has NO `.capabilities` field (back-compat: only
+    /// warned); an explicit `.{}` is an empty declaration, and is enforced.
+    capabilities: ?[]const config.Capability = null,
     /// Curated post-fx passes the backend implements (labelle-gfx#305 P2/P3) —
     /// the DATA mirror of `core.postFxCapabilities(...)` / the runtime
     /// `postPassSupported`. OPTIONAL so an OLDER manifest that predates the field
@@ -154,6 +156,8 @@ pub fn loadProviderManifest(allocator: std.mem.Allocator, cfg: ProjectConfig, pr
     // A removed target in the legacy manifest (the `.ios` capability, #951):
     // name it rather than fail as a bare parse error.
     try @import("../removed_targets.zig").checkBackendManifest(allocator, raw_z, LEGACY_MANIFEST_NAME);
+    // ...and one from before the labelle-gamepad plugin (#954).
+    try @import("../removed_gamepad.zig").checkBackendManifest(raw_z, LEGACY_MANIFEST_NAME);
 
     return zon_owned.fromSliceAlloc(ProviderManifest, allocator, raw_z, null, .{
         .ignore_unknown_fields = true,
@@ -266,9 +270,9 @@ const v1_fixture_manifest =
     \\    .loop_style = .loop,
     \\    .main_loop_template = "templates/desktop.txt",
     \\    .build_fragments = .{ .backend_dep = "build_fragments/backend_dep.txt", .link = "build_fragments/link.txt" },
-    \\    .params = .{ .backend_dep = .{ "gamepad_enabled", "gamepad_hidapi" }, .link = .{} },
+    \\    .params = .{ .backend_dep = .{ "with_imgui" }, .link = .{} },
     \\    .id = "labelle.sdl",
-    \\    .capabilities = .{ .screenshots, .compressed_textures, .fonts, .gamepad_polling, .wasm, .audio_ogg },
+    \\    .capabilities = .{ .screenshots, .compressed_textures, .fonts, .wasm, .audio_ogg },
     \\}
     \\
 ;
@@ -324,8 +328,8 @@ test "ProviderManifest: parses the id + capability slice, ignoring other fields"
     defer zon_owned.free(alloc, pm);
 
     try std.testing.expectEqualStrings("labelle.sdl", pm.id.?);
-    try std.testing.expectEqual(@as(usize, 3), pm.capabilities.len);
-    try std.testing.expectEqual(config.Capability.screenshots, pm.capabilities[0]);
+    try std.testing.expectEqual(@as(usize, 3), pm.capabilities.?.len);
+    try std.testing.expectEqual(config.Capability.screenshots, pm.capabilities.?[0]);
 }
 
 test "loadProviderManifest: reads a v1 backend.manifest.zon's id + capabilities" {
@@ -339,8 +343,8 @@ test "loadProviderManifest: reads a v1 backend.manifest.zon's id + capabilities"
     defer freeProviderManifest(alloc, pm);
 
     try std.testing.expectEqualStrings("labelle.sdl", pm.id.?);
-    try std.testing.expectEqual(@as(usize, 6), pm.capabilities.len);
-    try std.testing.expectEqual(config.Capability.screenshots, pm.capabilities[0]);
+    try std.testing.expectEqual(@as(usize, 5), pm.capabilities.?.len);
+    try std.testing.expectEqual(config.Capability.screenshots, pm.capabilities.?[0]);
 }
 
 test "ProviderManifest: reads the .post_fx_passes slice when the manifest declares it (#305 P3)" {

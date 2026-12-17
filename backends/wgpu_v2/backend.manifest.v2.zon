@@ -17,8 +17,8 @@
     //     embedded static lib references these Apple frameworks; upstream links
     //     them per-Compile, so the consuming exe must link them or the macOS link
     //     fails with undefined Metal/Foundation symbols (v1 link.txt).
-    //   - NO dep_options: the wgpu backend-dep takes no gamepad/gui toggles, and
-    //     wgpu pulls no shared gamepad sub-package (no core-diamond override).
+    //   - NO dep_options: the wgpu backend-dep takes no gui toggles (no
+    //     core-diamond override).
     //
     // This is a TEST FIXTURE dir: it ships ONLY
     // this v2 manifest, no build.zig/package — codegen reads the manifest offline.
@@ -42,7 +42,7 @@
         .{ .name = "window", .source = "src/window.zig" },
     },
 
-    // No dep_options: unlike bgfx, the wgpu fragments take no gamepad/gui toggles.
+    // No dep_options: unlike bgfx, the wgpu fragments take no gui toggles.
 
     .frameworks = .{
         // Apple frameworks wgpu-native references on Darwin — replaces the v1

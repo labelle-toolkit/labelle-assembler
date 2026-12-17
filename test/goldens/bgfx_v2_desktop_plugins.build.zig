@@ -27,7 +27,7 @@ pub fn build(b: *std.Build) void {
 
     const plugin_pathfinding_dep = b.dependency("labelle_pathfinding", .{ .target = target, .optimize = optimize });
     const plugin_pathfinding_mod = plugin_pathfinding_dep.module("labelle_pathfinding");
-    const backend_dep = b.dependency("labelle_bgfx", .{ .target = target, .optimize = optimize, .gui_enabled = false, .gamepad_enabled = false, .gamepad_hidapi = false });
+    const backend_dep = b.dependency("labelle_bgfx", .{ .target = target, .optimize = optimize, .gui_enabled = false });
     const backend_gfx = backend_dep.module("gfx");
     const backend_input = backend_dep.module("input");
     const backend_audio = backend_dep.module("audio");
