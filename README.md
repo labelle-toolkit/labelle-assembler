@@ -77,7 +77,7 @@ them and declare the plugin instead:
 
 ```zig
 .plugins = .{
-    .{ .name = "gamepad", .repo = "github.com/labelle-toolkit/labelle-gamepad", .version = "0.3.2" },
+    .{ .name = "gamepad", .repo = "github.com/labelle-toolkit/labelle-gamepad", .version = "0.3.3" },
 },
 ```
 
