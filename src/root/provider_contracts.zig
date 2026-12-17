@@ -58,6 +58,11 @@ pub fn manifestReadMessage(arena: std.mem.Allocator, err: anyerror, backend: []c
             "(`.platforms.ios`, `.frameworks.ios`, `.system_libs.ios`, the `.ios` capability).",
         .{ backend, file, pkg_dir },
     );
+    if (err == error.BackendManifestPredatesGamepadPlugin) {
+        var out: std.Io.Writer.Allocating = .init(arena);
+        try @import("../removed_gamepad.zig").writeManifestMessage(&out.writer, backend, file, pkg_dir);
+        return out.written();
+    }
     return arena.print("labelle-assembler: backend '{s}': {s} at '{s}' could not be read ({s}).", .{ backend, file, pkg_dir, @errorName(err) });
 }
 

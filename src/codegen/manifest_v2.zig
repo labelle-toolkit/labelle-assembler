@@ -508,6 +508,9 @@ pub fn parseManifest(allocator: std.mem.Allocator, raw_z: [:0]const u8) !Backend
     // `.system_libs.ios`, the `.ios` capability; #951): name it, instead of
     // the unknown field being dropped silently below.
     try removed_targets.checkBackendManifest(allocator, raw_z, V2_MANIFEST_NAME);
+    // A release from before the labelle-gamepad plugin (`.gamepad_polling`,
+    // `.value = .gamepad_enabled`; #954): name it, not a bare parse error.
+    try @import("../removed_gamepad.zig").checkBackendManifest(raw_z, V2_MANIFEST_NAME);
 
     return zon_owned.fromSliceAlloc(BackendManifestV2, allocator, raw_z, null, .{
         .ignore_unknown_fields = true,

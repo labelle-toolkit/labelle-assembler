@@ -783,6 +783,18 @@ const Case = struct {
 const ios_v2_manifest = ".{ .manifest_version = 2, .dir_name = \"x\", .dep_name = \"labelle_x\", .id = \"acme.acme\", .capabilities = .{ .screenshots }, .modules = .{}, .frameworks = .{ .ios = .{ \"UIKit\" } }, .platforms = .{ " ++ loop_desktop ++ " } }";
 const ios_legacy_manifest = ".{ .id = \"acme.acme\", .capabilities = .{ .screenshots, .ios } }";
 
+/// A project pinning a backend release from before labelle-gamepad (#954):
+/// labelle-wgpu 0.8.1, whose manifest (abridged from the real one) still
+/// declares `.gamepad_polling` and the `gamepad_enabled`/`gamepad_hidapi`
+/// dep-option value sources this assembler removed.
+const wgpu_081_cfg = ".{ .name = \"g\", .y_axis = .up, .backend = .wgpu, .backend_package = .{ .name = \"wgpu\", .repo = \"github.com/labelle-toolkit/labelle-wgpu\", .version = \"0.8.1\" } }";
+const wgpu_081_dir = "plugins/github.com/labelle-toolkit/labelle-wgpu/0.8.1";
+const wgpu_081_manifest = ".{ .manifest_version = 2, .dir_name = \"wgpu\", .dep_name = \"labelle_wgpu\", .id = \"labelle.wgpu\", " ++
+    ".capabilities = .{ .compressed_textures, .gamepad_polling, .screenshots, .audio_ogg, .fonts, .wasm }, .modules = .{}, " ++
+    ".platforms = .{ .desktop = .{ .entry = \"t/d.txt\", .loop_style = .loop, .target = .native, .package = .binary, " ++
+    ".dep_options = .{ .{ .name = \"gamepad_enabled\", .value = .gamepad_enabled }, .{ .name = \"gamepad_hidapi\", .value = .gamepad_hidapi } } } } }";
+const wgpu_081_legacy_manifest = ".{ .id = \"labelle.wgpu\", .capabilities = .{ .compressed_textures, .gamepad_polling } }";
+
 const cases = [_]Case{
     .{ .name = "happy: loop backend with its id", .cfg = wgpu_cfg, .pkg = wgpu_dir, .id = "labelle.wgpu", .expect = null, .expect_id = "labelle.wgpu" },
     .{ .name = "happy: built-in without .id derives labelle.<name>", .cfg = wgpu_cfg, .pkg = wgpu_dir, .expect = null, .expect_id = "labelle.wgpu" },
@@ -813,6 +825,10 @@ const cases = [_]Case{
     // identity manifest: a named error, not a silent drop or a bare parse error.
     .{ .name = "v2 manifest still declares ios", .cfg = acme_cfg, .pkg = acme_dir, .raw = ios_v2_manifest, .expect = "BackendManifestDeclaresRemovedTarget" },
     .{ .name = "legacy-only manifest declares the ios capability", .cfg = acme_cfg, .pkg = acme_dir, .file = manifest_splice.LEGACY_MANIFEST_NAME, .raw = ios_legacy_manifest, .expect = "BackendManifestDeclaresRemovedTarget" },
+    // A pinned backend release from before labelle-gamepad (#954): a named
+    // error with the first gamepad-free release, not a bare ZON parse error.
+    .{ .name = "pinned wgpu 0.8.1 predates labelle-gamepad (v2)", .cfg = wgpu_081_cfg, .pkg = wgpu_081_dir, .raw = wgpu_081_manifest, .expect = "BackendManifestPredatesGamepadPlugin" },
+    .{ .name = "pinned wgpu 0.8.1 predates labelle-gamepad (legacy-only)", .cfg = wgpu_081_cfg, .pkg = wgpu_081_dir, .file = manifest_splice.LEGACY_MANIFEST_NAME, .raw = wgpu_081_legacy_manifest, .expect = "BackendManifestPredatesGamepadPlugin" },
     .{ .name = "entry template is a directory", .cfg = acme_cfg, .pkg = acme_dir, .id = "acme.acme", .platforms = ".desktop = .{ .entry = \"t\", .loop_style = .loop, .target = .native, .package = .binary },", .expect = "TemplateNotFound", .expect_id = "acme.acme" },
 };
 
@@ -872,6 +888,21 @@ test "describe: a backend manifest that declares ios gets the exact removal mess
         );
         try testing.expectEqualStrings(want, d.reason.?);
     }
+}
+
+test "describe: a pinned pre-labelle-gamepad backend names the first gamepad-free release (#954)" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    const a = f.arena();
+    try f.installFile(wgpu_081_dir, manifest_v2.V2_MANIFEST_NAME, wgpu_081_manifest);
+    const cfg = try f.parse(wgpu_081_cfg);
+    const d = try describeWith(a, cfg, f.dir, "desktop", .{});
+    try testing.expect(!d.supported);
+    const reason = d.reason.?;
+    try testing.expect(std.mem.indexOf(u8, reason, "backend 'wgpu'") != null);
+    try testing.expect(std.mem.indexOf(u8, reason, "predates labelle-gamepad") != null);
+    try testing.expect(std.mem.indexOf(u8, reason, "Pin labelle-wgpu >= 0.9.0") != null);
+    try testing.expect(std.mem.indexOf(u8, reason, "BackendManifestParseError") == null);
 }
 
 test "describe: the failing cases fail the real generate with the same error" {

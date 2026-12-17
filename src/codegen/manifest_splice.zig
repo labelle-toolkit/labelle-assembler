@@ -156,6 +156,8 @@ pub fn loadProviderManifest(allocator: std.mem.Allocator, cfg: ProjectConfig, pr
     // A removed target in the legacy manifest (the `.ios` capability, #951):
     // name it rather than fail as a bare parse error.
     try @import("../removed_targets.zig").checkBackendManifest(allocator, raw_z, LEGACY_MANIFEST_NAME);
+    // ...and one from before the labelle-gamepad plugin (#954).
+    try @import("../removed_gamepad.zig").checkBackendManifest(raw_z, LEGACY_MANIFEST_NAME);
 
     return zon_owned.fromSliceAlloc(ProviderManifest, allocator, raw_z, null, .{
         .ignore_unknown_fields = true,
