@@ -98,11 +98,12 @@ test "upgrade backend and the fetch path agree on a pre-release pin (#783)" {
     try testing.expect(std.mem.indexOf(u8, r.message, "requires labelle-core >= 2.1.0") != null);
 
     // On a core that satisfies it: written, and fetched as its own tag.
-    const ok_src = ".{ .name = \"g\", .backend = .bgfx, .core_version = \"2.1.0\", .engine_version = \"3.0.0\", .gfx_version = \"2.0.0\" }";
-    const w = try upgrade_backend.plan(a, ok_src, "0.31.0-rc.1");
+    // (A release above the #986 minimum, 0.52.0, on the current trio.)
+    const ok_src = ".{ .name = \"g\", .backend = .bgfx, .core_version = \"4.0.0\", .engine_version = \"7.0.0\", .gfx_version = \"3.0.0\" }";
+    const w = try upgrade_backend.plan(a, ok_src, "0.59.0-rc.1");
     try testing.expectEqual(upgrade_backend.Outcome.Kind.rewrite, w.kind);
-    try testing.expect(std.mem.indexOf(u8, w.content, ".version = \"0.31.0-rc.1\"") != null);
-    try testing.expectEqualStrings("v0.31.0-rc.1", try config.versionToGitRef(a, "0.31.0-rc.1"));
+    try testing.expect(std.mem.indexOf(u8, w.content, ".version = \"0.59.0-rc.1\"") != null);
+    try testing.expectEqualStrings("v0.59.0-rc.1", try config.versionToGitRef(a, "0.59.0-rc.1"));
 }
 
 test "upgrade backend: isStrictSemver / isRelease, and every builtinProvider default is a release (#783)" {

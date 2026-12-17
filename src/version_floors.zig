@@ -428,6 +428,152 @@ pub fn configCoreBackendFloorViolation(cfg: config.ProjectConfig) error{Unparsab
     return null;
 }
 
+// ── minimum supported releases (#986) ─────────────────────────────────
+//
+// Releases this assembler no longer generates for at all. Each still speaks
+// a contract the assembler only keeps alive through compatibility shims:
+// the pre-0.52 bgfx / pre-0.8 wgpu wasm template declares the editor-preview
+// holes `{{editor_bind}}` / `{{editor_sim_open}}` / `{{editor_sim_close}}`
+// (removed in labelle-bgfx#278 / labelle-wgpu#23), and a pre-6.0 engine
+// still `emitSync`s `engine__editor_plugin_command` (removed in
+// labelle-engine#950). Refusing them is what lets #931 drop the empty hole
+// fills and the force-kept event. Always a compile break.
+
+/// What a minimum-release floor is about.
+pub const MinimumPackage = enum { backend, engine };
+
+pub const MinimumReleaseFloor = struct {
+    package: MinimumPackage,
+    /// Only for `.backend`: which official provider the floor applies to.
+    backend: ?config.Backend = null,
+    at_least: []const u8,
+    why: []const u8,
+};
+
+pub const minimum_release_floors = [_]MinimumReleaseFloor{
+    .{ .package = .backend, .backend = .bgfx, .at_least = "0.52.0", .why = "older releases declare the removed editor-preview wasm holes (labelle-bgfx#278)" },
+    .{ .package = .backend, .backend = .wgpu, .at_least = "0.8.0", .why = "older releases declare the removed editor-preview wasm holes (labelle-wgpu#23)" },
+    .{ .package = .engine, .at_least = "6.0.0", .why = "older releases still emit the removed engine__editor_plugin_command event (labelle-engine#950)" },
+};
+
+pub const MinimumViolation = struct {
+    package: MinimumPackage,
+    /// `"bgfx"` / `"wgpu"` for a backend, `"engine"` for the engine.
+    name: []const u8,
+    version: []const u8,
+    floor: []const u8,
+    why: []const u8,
+
+    pub fn describe(self: MinimumViolation, buf: []u8) []const u8 {
+        return switch (self.package) {
+            .backend => std.mem.print(
+                buf,
+                "labelle-{s} {s} is below the minimum supported release {s} ({s}). Run `labelle-assembler upgrade backend`, or pin labelle-{s} {s} or newer.",
+                .{ self.name, self.version, self.floor, self.why, self.name, self.floor },
+            ),
+            .engine => std.mem.print(
+                buf,
+                "labelle-engine {s} is below the minimum supported release {s} ({s}). Run `labelle-assembler upgrade engine` (or `upgrade all`), or pin .engine_version {s} or newer.",
+                .{ self.version, self.floor, self.why, self.floor },
+            ),
+        } catch "minimum supported release violated (diagnostic too long to render)";
+    }
+};
+
+/// The minimum-release floor an official backend provider pin violates, or
+/// null. A third-party provider and a non-release pin are left alone.
+pub fn backendMinimumViolation(bp: config.PluginDep) error{UnparsableVersionPin}!?MinimumViolation {
+    const backend = officialBackendOf(bp) orelse return null;
+    if (!config.isTagVersion(bp.version)) return null;
+    for (minimum_release_floors) |f| {
+        if (f.package != .backend or f.backend.? != backend) continue;
+        if (try pinAtLeast(bp.version, f.at_least)) continue;
+        return .{ .package = .backend, .name = @tagName(backend), .version = bp.version, .floor = f.at_least, .why = f.why };
+    }
+    return null;
+}
+
+/// The minimum-release floor an engine pin violates, or null. A pin that is
+/// not a release version (`local:`, a branch) is left alone.
+pub fn engineMinimumViolation(engine_version: []const u8) error{UnparsableVersionPin}!?MinimumViolation {
+    if (!config.isTagVersion(engine_version)) return null;
+    for (minimum_release_floors) |f| {
+        if (f.package != .engine) continue;
+        if (try pinAtLeast(engine_version, f.at_least)) continue;
+        return .{ .package = .engine, .name = "engine", .version = engine_version, .floor = f.at_least, .why = f.why };
+    }
+    return null;
+}
+
+/// `backendMinimumViolation` on the project's resolved backend package.
+pub fn configBackendMinimumViolation(cfg: config.ProjectConfig) error{UnparsableVersionPin}!?MinimumViolation {
+    const bp = cfg.effectiveBackendPackage() orelse return null;
+    return backendMinimumViolation(bp);
+}
+
+test "minimum supported releases: bgfx 0.52.0, wgpu 0.8.0, engine 6.0.0 — #986" {
+    const bgfx = "github.com/labelle-toolkit/labelle-bgfx";
+    try std.testing.expect((try backendMinimumViolation(.{ .name = "bgfx", .repo = bgfx, .version = "0.52.0" })) == null);
+    try std.testing.expect((try backendMinimumViolation(.{ .name = "bgfx", .repo = bgfx, .version = "0.58.0" })) == null);
+    const b = (try backendMinimumViolation(.{ .name = "bgfx", .repo = "https://github.com/labelle-toolkit/labelle-bgfx.git", .version = "0.51.9" })) orelse
+        return error.TestUnexpectedResult;
+    try std.testing.expectEqualStrings("bgfx", b.name);
+    try std.testing.expectEqualStrings("0.52.0", b.floor);
+    var buf: [512]u8 = undefined;
+    try std.testing.expect(std.mem.indexOf(u8, b.describe(&buf), "labelle-bgfx 0.51.9 is below the minimum supported release 0.52.0") != null);
+    try std.testing.expect(std.mem.indexOf(u8, b.describe(&buf), "pin labelle-bgfx 0.52.0 or newer") != null);
+
+    const wgpu = config.ProjectConfig.builtinProvider(.wgpu).?;
+    try std.testing.expect((try backendMinimumViolation(.{ .name = "wgpu", .repo = wgpu.repo, .version = "0.8.0" })) == null);
+    const w = (try backendMinimumViolation(.{ .name = "wgpu", .repo = wgpu.repo, .version = "0.7.3" })) orelse
+        return error.TestUnexpectedResult;
+    try std.testing.expectEqualStrings("wgpu", w.name);
+    try std.testing.expectEqualStrings("0.8.0", w.floor);
+
+    // A third-party provider and a non-release pin are not judged.
+    try std.testing.expect((try backendMinimumViolation(.{ .name = "acme", .repo = "github.com/acme/bgfx", .version = "0.1.0" })) == null);
+    try std.testing.expect((try backendMinimumViolation(.{ .name = "bgfx", .repo = bgfx, .version = "local:../labelle-bgfx" })) == null);
+
+    try std.testing.expect((try engineMinimumViolation("6.0.0")) == null);
+    try std.testing.expect((try engineMinimumViolation("local:../labelle-engine")) == null);
+    const e = (try engineMinimumViolation("5.9.0")) orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqualStrings("6.0.0", e.floor);
+    try std.testing.expect(std.mem.indexOf(u8, e.describe(&buf), "labelle-engine 5.9.0 is below the minimum supported release 6.0.0") != null);
+    try std.testing.expect(std.mem.indexOf(u8, e.describe(&buf), "pin .engine_version 6.0.0 or newer") != null);
+
+    // Every builtin provider default and the bundled engine clear their
+    // minimums, so `init` and a bare project never trip them.
+    for (std.enums.values(config.Backend)) |be| {
+        const bp = config.ProjectConfig.builtinProvider(be) orelse continue;
+        try std.testing.expect((try backendMinimumViolation(bp)) == null);
+    }
+    try std.testing.expect((try engineMinimumViolation(config.ENGINE_VERSION)) == null);
+
+    // Both are compile breaks in the verdict.
+    const cfg: config.ProjectConfig = .{
+        .name = "p",
+        .backend = .bgfx,
+        .backend_package = .{ .name = "bgfx", .repo = bgfx, .version = "0.51.0" },
+        .core_version = config.CORE_VERSION,
+        .engine_version = "5.0.0",
+        .gfx_version = config.GFX_VERSION,
+    };
+    const v = try verdict(cfg);
+    try std.testing.expect(v.minimum_backend != null);
+    try std.testing.expect(v.minimum_engine != null);
+    try std.testing.expect(v.refused());
+    try std.testing.expect(v.underPolicy(.warn).refused());
+    // `upgrade core/engine/gfx` cannot move the backend pin: it only warns
+    // about the backend minimum, but the engine minimum still refuses.
+    var engine_ok = cfg;
+    engine_ok.engine_version = config.ENGINE_VERSION;
+    const v2 = try verdict(engine_ok);
+    try std.testing.expect(v2.minimum_engine == null);
+    try std.testing.expect(v2.refused());
+    try std.testing.expect(!v2.underPolicy(.warn).refused());
+    try std.testing.expect(v2.underPolicy(.refuse).refused());
+}
+
 // ── core ⇄ engine ⇄ gfx trio floor validation ─────────────────────────
 //
 // PRODUCTION check (#733 review, round 3 — the same shape #736's Major had):
@@ -826,6 +972,12 @@ pub const Verdict = struct {
     platform: ?PlatformViolation = null,
     /// Core ⇄ backend (labelle-core#90). Always a compile break.
     core_backend: ?CoreBackendViolation = null,
+    /// Backend provider below its minimum supported release (#986).
+    /// Always a compile break.
+    minimum_backend: ?MinimumViolation = null,
+    /// Engine below its minimum supported release (#986). Always a
+    /// compile break.
+    minimum_engine: ?MinimumViolation = null,
 
     /// A compile break on any table: the pairing cannot build.
     pub fn refused(self: Verdict) bool {
@@ -833,7 +985,21 @@ pub const Verdict = struct {
         if (self.trio) |v| if (v.severity() == .compile_break) return true;
         if (self.platform != null) return true;
         if (self.core_backend != null) return true;
+        if (self.minimum_backend != null) return true;
+        if (self.minimum_engine != null) return true;
         return false;
+    }
+
+    /// The verdict a caller with `policy` refuses on: under `.warn`
+    /// (`upgrade core/engine/gfx`, which cannot move a provider or
+    /// assembler pin) the platform table and the backend minimum only warn.
+    pub fn underPolicy(self: Verdict, policy: PlatformPolicy) Verdict {
+        var v = self;
+        if (policy == .warn) {
+            v.platform = null;
+            v.minimum_backend = null;
+        }
+        return v;
     }
 
     /// A curated floor tripped with no compile break: it builds, but it is
@@ -850,6 +1016,8 @@ pub fn verdict(cfg: config.ProjectConfig) error{UnparsableVersionPin}!Verdict {
         .trio = try trioFloorViolation(cfg.core_version, cfg.engine_version, cfg.gfx_version),
         .platform = try configPlatformFloorViolation(cfg),
         .core_backend = try configCoreBackendFloorViolation(cfg),
+        .minimum_backend = try configBackendMinimumViolation(cfg),
+        .minimum_engine = try engineMinimumViolation(cfg.engine_version),
     };
 }
 
@@ -872,7 +1040,7 @@ pub const PlatformPolicy = enum { refuse, warn };
 /// `upgrade core/engine/gfx` cannot move a provider or assembler pin, so a
 /// platform violation already in the file only warns there.
 pub fn enforceWith(cfg: config.ProjectConfig, ctx: []const u8, platform_policy: PlatformPolicy) EnforceError!void {
-    var v = try verdict(cfg);
+    const v = try verdict(cfg);
     // Both diagnostics are printed before refusing: a hand-edited project
     // that broke both pairings should learn both in one run.
     if (v.backend) |b| {
@@ -893,17 +1061,25 @@ pub fn enforceWith(cfg: config.ProjectConfig, ctx: []const u8, platform_policy: 
         var buf: [512]u8 = undefined;
         switch (platform_policy) {
             .refuse => std.log.err("{s}: {s}", .{ ctx, p.describe(&buf) }),
-            .warn => {
-                std.log.warn("{s}: {s}", .{ ctx, p.describe(&buf) });
-                v.platform = null;
-            },
+            .warn => std.log.warn("{s}: {s}", .{ ctx, p.describe(&buf) }),
         }
     }
     if (v.core_backend) |c| {
         var buf: [512]u8 = undefined;
         std.log.err("{s}: {s}", .{ ctx, c.describe(&buf) });
     }
-    if (v.refused()) return error.VersionFloorViolation;
+    if (v.minimum_backend) |m| {
+        var buf: [512]u8 = undefined;
+        switch (platform_policy) {
+            .refuse => std.log.err("{s}: {s}", .{ ctx, m.describe(&buf) }),
+            .warn => std.log.warn("{s}: {s}", .{ ctx, m.describe(&buf) }),
+        }
+    }
+    if (v.minimum_engine) |m| {
+        var buf: [512]u8 = undefined;
+        std.log.err("{s}: {s}", .{ ctx, m.describe(&buf) });
+    }
+    if (v.underPolicy(platform_policy).refused()) return error.VersionFloorViolation;
 }
 
 test "bgfx >= 0.57.0 floors the android provider at 0.11.0 and the assembler at 0.144.0 — labelle-bgfx#303" {
@@ -1163,9 +1339,13 @@ test "the resolved-config gate judges an explicit .backend_package init can neve
     curated.gfx_version = "1.30.1";
     const c = (try configBackendCoreFloorViolation(curated)) orelse return error.TestUnexpectedResult;
     try std.testing.expectEqual(FloorSeverity.curated, c.severity);
-    // Curated = WARN, not refuse: the project still generates.
-    try std.testing.expect(!(try verdict(curated)).refused());
-    try std.testing.expect((try verdict(curated)).warned());
+    // Curated = WARN, not refuse, on the backend/core table. (bgfx 0.20.0
+    // and engine 2.12.2 are below their minimum supported releases, #986,
+    // so the full verdict refuses on that table instead.)
+    const cv = try verdict(curated);
+    try std.testing.expect(cv.minimum_backend != null and cv.minimum_engine != null);
+    try std.testing.expect(!withoutMinimums(cv).refused());
+    try std.testing.expect(withoutMinimums(cv).warned());
 
     // Not this validator's business: a CUSTOM provider (its own semver), a
     // `local:` checkout, a backend with no floors, and a non-release core.
@@ -1181,7 +1361,8 @@ test "the resolved-config gate judges an explicit .backend_package init can neve
     sdl.engine_version = "2.6.0";
     sdl.gfx_version = "1.28.1";
     try std.testing.expect((try configBackendCoreFloorViolation(sdl)) == null);
-    try std.testing.expect(!(try verdict(sdl)).refused());
+    // (engine 2.6.0 is below its minimum supported release, #986.)
+    try std.testing.expect(!withoutMinimums(try verdict(sdl)).refused());
     var local_core = base;
     local_core.core_version = "local:../labelle-core";
     try std.testing.expect((try configBackendCoreFloorViolation(local_core)) == null);
@@ -1520,10 +1701,22 @@ test "a project with NO .backend and a core below bgfx's floor is refused with a
     // (`enforce` is `verdict` + the log line; calling it here would log an
     // error, which the test runner counts as a failure.)
 
-    // The same pins with a floorless `.backend = .sdl` added pass.
+    // The same pins with a floorless `.backend = .sdl` added pass the
+    // backend table (engine 3.0.1 is below its minimum release, #986).
     var floorless = cfg;
     floorless.backend = .sdl;
-    try std.testing.expect(!(try verdict(floorless)).refused());
+    const fv = try verdict(floorless);
+    try std.testing.expect(fv.minimum_engine != null);
+    try std.testing.expect(!withoutMinimums(fv).refused());
+}
+
+/// A verdict with the #986 minimum-release floors cleared, for the tests
+/// that pin an older table's behaviour on releases now below the minimum.
+fn withoutMinimums(v: Verdict) Verdict {
+    var w = v;
+    w.minimum_backend = null;
+    w.minimum_engine = null;
+    return w;
 }
 
 test "shared cursor engine requires core 2.2.0" {

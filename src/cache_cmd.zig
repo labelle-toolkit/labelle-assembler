@@ -737,7 +737,13 @@ pub fn cmdUpgrade(allocator: std.mem.Allocator, io: std.Io, args: *std.process.A
                 var buf: [512]u8 = undefined;
                 std.log.warn("labelle-assembler upgrade: {s}", .{cv.describe(&buf)});
             }
-            const pins_refused = (version_floors.Verdict{ .backend = v.backend, .trio = v.trio }).refused();
+            inline for (.{ v.minimum_backend, v.minimum_engine }) |opt| {
+                if (opt) |mv| {
+                    var buf: [512]u8 = undefined;
+                    std.log.warn("labelle-assembler upgrade: {s}", .{mv.describe(&buf)});
+                }
+            }
+            const pins_refused = (version_floors.Verdict{ .backend = v.backend, .trio = v.trio, .minimum_engine = v.minimum_engine }).refused();
             if (pins_refused) std.log.warn("labelle-assembler upgrade: this project's core/engine/gfx pins are already below a hard floor and cannot build — run 'labelle-assembler upgrade all' to snap them to the compatible set (this upgrade changes none of them)", .{});
         }
     }

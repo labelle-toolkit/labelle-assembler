@@ -116,6 +116,12 @@ fn currentFloorWarnings(a: std.mem.Allocator, cfg: ProjectConfig) ![]const []con
         var buf: [512]u8 = undefined;
         try warnings.append(a, try a.print("this project's backend is already below what its core needs: {s}", .{c.describe(&buf)}));
     }
+    inline for (.{ v.minimum_backend, v.minimum_engine }) |opt| {
+        if (opt) |m| {
+            var buf: [512]u8 = undefined;
+            try warnings.append(a, try a.print("this project is already below a minimum supported release: {s}", .{m.describe(&buf)}));
+        }
+    }
     return warnings.items;
 }
 
@@ -230,6 +236,17 @@ fn floorGate(a: std.mem.Allocator, prospective: ProjectConfig, warnings: *std.Ar
         var buf: [512]u8 = undefined;
         const msg = try a.dupe(u8, c.describe(&buf));
         return try refuse(a, 2, "{s} Choose labelle-{s} {s} or newer", .{ msg, c.backend, c.floor });
+    }
+    // The backend version this upgrade writes is below the minimum
+    // supported release (#986): refuse.
+    if (v.minimum_backend) |m| {
+        var buf: [512]u8 = undefined;
+        return try refuse(a, 2, "{s}", .{try a.dupe(u8, m.describe(&buf))});
+    }
+    // The engine is not moved by this command: warn, as for the trio.
+    if (v.minimum_engine) |m| {
+        var buf: [512]u8 = undefined;
+        try warnings.append(a, try a.print("this project's engine is below its minimum supported release (this upgrade does not change it): {s}", .{m.describe(&buf)}));
     }
     return null;
 }
@@ -666,18 +683,18 @@ test "upgrade backend: shorthand-only with a version writes an explicit .backend
 test "upgrade backend: no .backend at all inserts .backend = .bgfx with the package, so effectiveBackend does not move" {
     var ar = Arena.init();
     defer ar.deinit();
-    const src = ".{ .name = \"g\", .core_version = \"2.1.0\", .engine_version = \"3.4.1\", .gfx_version = \"2.2.0\" }";
+    const src = ".{ .name = \"g\", .core_version = \"4.0.0\", .engine_version = \"7.0.0\", .gfx_version = \"3.0.0\" }";
     const before = try parse(ar.a(), src);
-    const out = try plan(ar.a(), src, "0.31.0");
+    const out = try plan(ar.a(), src, "0.59.0");
     try testing.expectEqual(Outcome.Kind.rewrite, out.kind);
     try testing.expectEqualStrings(
-        ".{ .name = \"g\", .core_version = \"2.1.0\", .engine_version = \"3.4.1\", .gfx_version = \"2.2.0\", .backend = .bgfx, .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.31.0\" } }",
+        ".{ .name = \"g\", .core_version = \"4.0.0\", .engine_version = \"7.0.0\", .gfx_version = \"3.0.0\", .backend = .bgfx, .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.59.0\" } }",
         out.content,
     );
     const after = try parse(ar.a(), out.content);
     try testing.expectEqual(config.Backend.bgfx, after.effectiveBackend().?);
     try testing.expectEqual(before.effectiveBackend(), after.effectiveBackend());
-    try testing.expectEqualStrings("0.31.0", after.backend_package.?.version);
+    try testing.expectEqualStrings("0.59.0", after.backend_package.?.version);
 }
 
 test "upgrade backend: an explicit first-party package is bumped in place to the builtin default; only the version bytes change" {
@@ -798,8 +815,11 @@ test "upgrade backend: a pairing below the backend's core floor is refused with 
     const s = try plan(ar.a(), shorthand, "0.26.0");
     try testing.expectEqual(Outcome.Kind.refuse, s.kind);
     try testing.expect(std.mem.indexOf(u8, s.message, "requires labelle-core >= 2.1.0") != null);
-    // ...and a version on the right side of the floor passes.
-    try testing.expectEqual(Outcome.Kind.rewrite, (try plan(ar.a(), shorthand, "0.25.0")).kind);
+    // A version on the right side of that core floor is still refused: it
+    // is below bgfx's minimum supported release (#986).
+    const below_min = try plan(ar.a(), shorthand, "0.25.0");
+    try testing.expectEqual(Outcome.Kind.refuse, below_min.kind);
+    try testing.expect(std.mem.indexOf(u8, below_min.message, "labelle-bgfx 0.25.0 is below the minimum supported release 0.52.0") != null);
 }
 
 test "upgrade backend: bgfx 0.57.0 with labelle-android 0.10.0 is refused, nothing written (labelle-bgfx#303)" {
@@ -827,23 +847,45 @@ test "upgrade backend: a no-op still reports a pairing that is already below a f
     // write, but the project cannot build as it stands.
     const out = try plan(ar.a(), ".{ .name = \"g\", .backend = .bgfx, .core_version = \"2.0.0\", .engine_version = \"3.0.0\", .gfx_version = \"2.0.0\" }", null);
     try testing.expectEqual(Outcome.Kind.noop, out.kind);
-    try testing.expectEqual(@as(usize, 1), out.warnings.len);
+    try testing.expectEqual(@as(usize, 2), out.warnings.len);
     try testing.expect(std.mem.indexOf(u8, out.warnings[0], "already trips a floor") != null);
     try testing.expect(std.mem.indexOf(u8, out.warnings[0], "requires labelle-core >= 3.2.0") != null);
+    // engine 3.0.0 is below its minimum supported release (#986).
+    try testing.expect(std.mem.indexOf(u8, out.warnings[1], "labelle-engine 3.0.0 is below the minimum supported release 6.0.0") != null);
     // A coherent project's no-op is silent.
     const ok = try plan(ar.a(), ".{ .name = \"g\", .backend = .null }", null);
     try testing.expectEqual(@as(usize, 0), ok.warnings.len);
 }
 
-test "upgrade backend: a curated floor warns and proceeds" {
+test "upgrade backend: the curated-floor pairing is below the minimum supported release and refused (#986)" {
     var ar = Arena.init();
     defer ar.deinit();
-    // bgfx 0.20.0 on core 1.28.0 builds but is not its released pairing.
+    // bgfx 0.20.0 on core 1.28.0 trips only the curated backend/core floor,
+    // but bgfx 0.20.0 is below the minimum supported release 0.52.0.
     const src = ".{ .name = \"g\", .backend = .bgfx, .core_version = \"1.28.0\", .engine_version = \"2.11.0\", .gfx_version = \"1.28.1\", .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.15.0\" } }";
     const out = try plan(ar.a(), src, "0.20.0");
+    try testing.expectEqual(Outcome.Kind.refuse, out.kind);
+    try testing.expectEqual(@as(u8, 2), out.code);
+    try testing.expectEqualStrings("", out.content);
+    try testing.expect(std.mem.indexOf(u8, out.message, "labelle-bgfx 0.20.0 is below the minimum supported release 0.52.0") != null);
+    try testing.expect(std.mem.indexOf(u8, out.message, "pin labelle-bgfx 0.52.0 or newer") != null);
+}
+
+test "upgrade backend: a release above the minimum is written; an engine below its minimum only warns (#986)" {
+    var ar = Arena.init();
+    defer ar.deinit();
+    const src = ".{ .name = \"g\", .backend = .bgfx, .core_version = \"4.0.0\", .engine_version = \"5.0.0\", .gfx_version = \"3.0.0\" }";
+    const out = try plan(ar.a(), src, "0.59.0");
     try testing.expectEqual(Outcome.Kind.rewrite, out.kind);
-    try testing.expectEqual(@as(usize, 1), out.warnings.len);
-    try testing.expect(std.mem.indexOf(u8, out.warnings[0], "is released against labelle-core >= 1.32.0") != null);
+    var found = false;
+    for (out.warnings) |w| {
+        if (std.mem.indexOf(u8, w, "labelle-engine 5.0.0 is below the minimum supported release 6.0.0") != null) found = true;
+    }
+    try testing.expect(found);
+    // Below the minimum: refused, nothing written.
+    const old = try plan(ar.a(), src, "0.51.0");
+    try testing.expectEqual(Outcome.Kind.refuse, old.kind);
+    try testing.expectEqualStrings("", old.content);
 }
 
 test "upgrade backend: idempotent — a second run is a no-op and leaves the bytes alone" {
@@ -927,7 +969,8 @@ test "upgrade backend: a no-op judges a pre-release pin already in the file by i
     const src = ".{ .name = \"g\", .backend = .bgfx, .core_version = \"2.0.0\", .engine_version = \"3.0.0\", .gfx_version = \"2.0.0\", .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.59.0-rc.1\" } }";
     const out = try plan(ar.a(), src, null);
     try testing.expectEqual(Outcome.Kind.noop, out.kind);
-    try testing.expectEqual(@as(usize, 1), out.warnings.len);
+    // Plus engine 3.0.0 below its minimum supported release (#986).
+    try testing.expectEqual(@as(usize, 2), out.warnings.len);
     try testing.expect(std.mem.indexOf(u8, out.warnings[0], "already trips a floor") != null);
     try testing.expect(std.mem.indexOf(u8, out.warnings[0], "requires labelle-core >= 3.2.0") != null);
     // Mechanism: the floor table itself judges the raw pin (the same verdict

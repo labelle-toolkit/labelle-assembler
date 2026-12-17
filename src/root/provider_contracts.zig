@@ -273,6 +273,13 @@ pub fn floorProblem(arena: std.mem.Allocator, cfg: ProjectConfig, emit_warnings:
         if (out.written().len != 0) try out.writer.writeAll("\n");
         try out.writer.print("{s}: {s}", .{ ctx, c.describe(&buf) });
     }
+    inline for (.{ fv.minimum_backend, fv.minimum_engine }) |opt| {
+        if (opt) |m| {
+            var buf: [512]u8 = undefined;
+            if (out.written().len != 0) try out.writer.writeAll("\n");
+            try out.writer.print("{s}: {s}", .{ ctx, m.describe(&buf) });
+        }
+    }
     return .{ .err = error.VersionFloorViolation, .message = out.written() };
 }
 

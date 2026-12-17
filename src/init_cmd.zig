@@ -223,6 +223,18 @@ pub fn cmdInit(allocator: std.mem.Allocator, io: std.Io, args: *std.process.Args
         }
     }
 
+    // #986: an engine below its minimum supported release cannot build
+    // against this assembler. (The backend is the builtin provider's
+    // default here, which the version_floors tests keep above its minimum.)
+    if (version_floors.engineMinimumViolation(opts.engine_version) catch |err| {
+        std.log.err("labelle-assembler init: --engine-version={s}: {s}", .{ opts.engine_version, @errorName(err) });
+        std.process.exit(2);
+    }) |v| {
+        var buf: [512]u8 = undefined;
+        std.log.err("labelle-assembler init: {s}", .{v.describe(&buf)});
+        std.process.exit(2);
+    }
+
     try scaffold(allocator, io, opts);
 }
 
