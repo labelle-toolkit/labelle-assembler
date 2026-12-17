@@ -25,11 +25,11 @@ const Engine = struct {
     pub const AudioLoader = ImageLoader;
     pub const FontLoader = ImageLoader;
 };
+// labelle-core's `core.android` seam (labelle-assembler#1001).
 const Android = struct {
-    const Context = struct { get_native_activity: *const fn () callconv(.c) ?*anyopaque };
     extern fn activity() callconv(.c) ?*anyopaque;
-    pub fn get() ?Context {
-        return .{ .get_native_activity = activity };
+    pub fn nativeActivity() ?*anyopaque {
+        return activity();
     }
 };
 const Runtime = @import("apk").Runtime(Engine, Android);

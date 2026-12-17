@@ -6,21 +6,21 @@ labelle-toolkit/labelle-gamepad#1).
 
 The game declares the plugin in `project.labelle` instead of the old
 `.gamepad = ...` key. `scripts/playing/01_gamepad_log.zig` logs what the plugin
-reports through its public API (`[gamepad] ...` lines), and what the engine's own
-gamepad input reports (`[engine] ...` lines). The run ends after 12 s of game time.
+reports through its public API (`[gamepad] ...` lines). Gamepads are the plugin's
+alone: the backends and the engine no longer read them. The run ends after 12 s
+of game time.
 
 ## In CI (Linux)
 
-`tools/run_with_pad.sh <binary> [--engine]` starts the game next to one virtual
+`tools/run_with_pad.sh <binary>` starts the game next to one virtual
 pad (`tools/uinput_pad.py`: plug, press the bottom face button, unplug), then
 checks the log. It needs root (uinput and `/dev/input/event*`) and `python3-evdev`.
 
 - **Null backend**, as checked in (`e2e.yml`, examples-integration): the plugin
   sees the pad connect, the press and the disconnect.
 - **bgfx**, retargeted to the curated pins (`e2e.yml`, `gamepad-plugin-bgfx`):
-  runs under xvfb with `--engine`. The engine's own path (GLFW and labelle-core's
-  evdev fallback) sees the pad and the press while the plugin has it open, so
-  both read the same evdev nodes at once. wgpu is built only.
+  runs under xvfb, with the same checks, on a windowed backend. wgpu is built
+  only.
 
 ## Run it locally
 

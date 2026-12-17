@@ -1,17 +1,13 @@
-//! Logs what the labelle-gamepad plugin reports through its public API, and
-//! what the engine's own gamepad input reports, so CI can assert both
-//! (labelle-assembler#953):
+//! Logs what the labelle-gamepad plugin reports through its public API, so
+//! CI can assert it (labelle-assembler#953):
 //!
-//!   [gamepad] connected id=<id>                    the plugin
+//!   [gamepad] connected id=<id>
 //!   [gamepad] pressed id=<id> button=right_face_down
 //!   [gamepad] disconnected id=<id>
-//!   [engine] connected id=<id>                     the backend's own path
-//!   [engine] pressed id=<id> button=right_face_down
 //!
-//! The `[engine]` lines are what proves coexistence on bgfx: the backend
-//! (GLFW joysticks) and labelle-core's evdev fallback keep reading the same
-//! pad while the plugin has it open. On the null backend the engine has no
-//! gamepad input, so only `[gamepad]` lines appear there.
+//! Gamepads are the plugin's alone: the backends dropped their own gamepad
+//! paths (labelle-gamepad#1 Phase D) and engine v7 drops its gamepad API
+//! (labelle-assembler#1001), so there is no engine-side reading to compare.
 //!
 //! The run ends by itself after `RUN_SECONDS` of game time (`game.quit()`),
 //! which a windowed backend needs. The null backend's loop never sleeps, so
@@ -39,8 +35,7 @@ pub fn State(comptime EcsBackend: type) type {
         frame: u32 = 0,
         elapsed: f32 = 0,
         done: bool = false,
-        plugin_seen: [WATCHED]bool = @splat(false),
-        engine_seen: [WATCHED]bool = @splat(false),
+        seen: [WATCHED]bool = @splat(false),
     };
 }
 
@@ -52,22 +47,13 @@ pub fn tick(game: anytype, state: anytype, _: anytype, dt: f32) void {
     for (0..WATCHED) |i| {
         const id: u32 = @intCast(i);
 
-        const plugin_now = gamepad.isAvailable(id);
-        if (plugin_now != state.plugin_seen[i]) {
-            game.log.info("[gamepad] {s} id={d}", .{ if (plugin_now) "connected" else "disconnected", id });
-            state.plugin_seen[i] = plugin_now;
+        const now = gamepad.isAvailable(id);
+        if (now != state.seen[i]) {
+            game.log.info("[gamepad] {s} id={d}", .{ if (now) "connected" else "disconnected", id });
+            state.seen[i] = now;
         }
-        if (plugin_now and gamepad.isButtonPressed(id, .right_face_down)) {
+        if (now and gamepad.isButtonPressed(id, .right_face_down)) {
             game.log.info("[gamepad] pressed id={d} button=right_face_down", .{id});
-        }
-
-        const engine_now = game.isGamepadAvailable(id);
-        if (engine_now != state.engine_seen[i]) {
-            game.log.info("[engine] {s} id={d}", .{ if (engine_now) "connected" else "disconnected", id });
-            state.engine_seen[i] = engine_now;
-        }
-        if (engine_now and game.isGamepadButtonPressed(id, .right_face_down)) {
-            game.log.info("[engine] pressed id={d} button=right_face_down", .{id});
         }
     }
 

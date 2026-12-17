@@ -167,7 +167,6 @@ const new_form_on_event_flow_body =
 const oncall_subgraph_flow_body =
     \\{
     \\  "name": "compute",
-    \\  "event": { "type": "OnCall" },
     \\  "params": [ { "name": "x", "type": "f32" } ],
     \\  "nodes": [
     \\    { "id": 1, "type": "Param", "pos": [0, 0], "param": "x" },

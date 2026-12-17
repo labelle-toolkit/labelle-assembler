@@ -83,6 +83,21 @@ pub fn scanAndEmit(
     target_dir: []const u8,
     flow_nodes: []const PluginFlowNode,
 ) !FlowScanResult {
+    return scanAndEmitFor(allocator, game_dir, target_dir, flow_nodes, null);
+}
+
+/// `scanAndEmit` with the plugin names the project declares in `.plugins`
+/// (labelle-assembler#1001). flow-codegen checks nodes that lower to a
+/// plugin's API against them: such a node in a project that does not
+/// declare its plugin fails with `MissingPlugin` (flow-codegen#57). `null`
+/// checks nothing.
+pub fn scanAndEmitFor(
+    allocator: std.mem.Allocator,
+    game_dir: []const u8,
+    target_dir: []const u8,
+    flow_nodes: []const PluginFlowNode,
+    plugins: ?[]const []const u8,
+) !FlowScanResult {
     const io = config.globalIo();
 
     var arena = std.heap.ArenaAllocator.init(allocator);
@@ -277,7 +292,7 @@ pub fn scanAndEmit(
             allocator,
             loaded.flow,
             &flow_registry,
-            .{ .flow_name = display_name, .custom_nodes = &registry },
+            .{ .flow_name = display_name, .custom_nodes = &registry, .plugins = plugins },
         ) catch |err| {
             reportFlowError(rel, err);
             return err;
@@ -319,7 +334,8 @@ pub fn scanAndEmit(
         // Mark them so phase 4's assembler wiring (`main_zig.zig`
         // game_hooks/hooks_init blocks) can pick them out and append a
         // `*FlowEventHandler` into the `GameHooks` receiver tuple.
-        // `OnCall` subgraph entry points keep the default `false` and
+        // Subgraph entry points (no `Event` node; flow-codegen >= 0.3.0
+        // rejects the retired `OnCall` header) keep the default `false` and
         // are skipped. Post Phase 6 (RFC-FLOW-VOCABULARY) the only way
         // to produce an `OnEvent` event is from an in-graph `Event`
         // node — the legacy header form (lifecycle + bare `OnEvent`)
@@ -521,4 +537,20 @@ fn reportFlowError(rel_path: []const u8, err: anyerror) void {
     stderr.writeStreamingAll(io, ": ") catch {};
     stderr.writeStreamingAll(io, @errorName(err)) catch {};
     stderr.writeStreamingAll(io, "\n") catch {};
+    if (flowErrorHint(err)) |hint| {
+        stderr.writeStreamingAll(io, "  ") catch {};
+        stderr.writeStreamingAll(io, hint) catch {};
+        stderr.writeStreamingAll(io, "\n") catch {};
+    }
+}
+
+/// A second line for flow-codegen errors whose name alone does not say
+/// what to do (labelle-assembler#1001). Generic on purpose: the assembler
+/// knows no particular plugin, so the hints name none.
+pub fn flowErrorHint(err: anyerror) ?[]const u8 {
+    return switch (err) {
+        error.MissingPlugin => "a node in this flow needs a plugin the project does not declare: add that plugin to `.plugins` in project.labelle",
+        error.UnsupportedFlowNode => "a node in this flow has nothing to lower to in this flow-codegen version: remove the node or update flow-codegen",
+        else => null,
+    };
 }
