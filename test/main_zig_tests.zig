@@ -1203,13 +1203,12 @@ pub const GAME_EVENT_VARIANT_NAMES = struct {
     }
 };
 
-// ── Legacy editor-preview holes (labelle-assembler#916) ────────────────────
-// labelle-studio's Play mode (the editor-preview splice) was removed, but the
-// released bgfx/wgpu wasm templates still declare `{{editor_bind}}` /
-// `{{editor_sim_open}}` / `{{editor_sim_close}}`. The assembler fills them
-// EMPTY so those templates keep generating the plain game loop, with no
-// leaked placeholder and no editor code.
-pub const LEGACY_EDITOR_HOLES = struct {
+// ── bgfx wasm template (labelle-assembler#916 / #931) ──────────────────────
+// labelle-studio's Play mode (the editor-preview splice) was removed, and the
+// supported bgfx/wgpu releases no longer declare its holes, so the assembler
+// no longer fills them: the template generates the plain game loop with no
+// editor code.
+pub const BGFX_WASM = struct {
     fn genBgfxWasm() ![]const u8 {
         return generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
@@ -1220,10 +1219,10 @@ pub const LEGACY_EDITOR_HOLES = struct {
         }, h.bgfx_wasm_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
     }
 
-    test "a wasm template with the legacy editor holes generates NO editor code" {
-        // The holes collapse to the plain shape (`g.tick(dt);` followed by a
-        // blank line, `{{setup_code}}` directly followed by the
-        // emscripten_set_main_loop call).
+    test "the bgfx wasm template generates NO editor code" {
+        // The plain shape: `g.tick(dt);` followed by a blank line,
+        // `{{setup_code}}` directly followed by the emscripten_set_main_loop
+        // call.
         const main_zig = try genBgfxWasm();
         defer std.testing.allocator.free(main_zig);
 
@@ -1233,7 +1232,7 @@ pub const LEGACY_EDITOR_HOLES = struct {
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "    emscripten_set_main_loop(&gameFrame, 0, 1);") != null);
     }
 
-    test "the main.zig generated from the legacy-hole template is syntactically valid Zig" {
+    test "the main.zig generated from the bgfx wasm template is syntactically valid Zig" {
         const main_zig = try genBgfxWasm();
         defer std.testing.allocator.free(main_zig);
         const dup = try std.testing.allocator.dupeSentinel(u8, main_zig, 0);
@@ -1534,7 +1533,7 @@ pub const WASM_STD_LOG = struct {
     }
 
     test "backend panic without std_options receives only the logger component" {
-        const source = try LEGACY_EDITOR_HOLES.genBgfxWasm();
+        const source = try BGFX_WASM.genBgfxWasm();
         defer std.testing.allocator.free(source);
 
         try std.testing.expect(std.mem.indexOf(u8, source, "pub const std_options_debug_io = std.Io.failing;") != null);

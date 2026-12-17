@@ -283,7 +283,7 @@ pub const EventConsumption = struct {
 /// consumption via shipped scripts keeps working; only the module source
 /// is skipped, same as a published plugin's cache dir.
 ///
-/// `force_consumed`: qualified tags (`engine__editor_plugin_command`)
+/// `force_consumed`: qualified tags (`<plugin>__<event>`)
 /// that are ALWAYS treated as consumed, regardless of what the text
 /// scan finds. These are the RUNTIME-subscribed channels (#631 codex):
 /// their handlers register at runtime (script-contract subscriptions,
@@ -1666,8 +1666,8 @@ test "filterConsumedEvents: a force-kept runtime channel survives with NO textua
     });
 
     const entries = [_]PluginEvent{
-        .{ .plugin_import_name = "engine", .plugin_sanitized = "engine", .event_name = "editor_plugin_command" },
-        .{ .plugin_import_name = "engine", .plugin_sanitized = "engine", .event_name = "tick" },
+        .{ .plugin_import_name = "acme", .plugin_sanitized = "acme", .event_name = "runtime_command" },
+        .{ .plugin_import_name = "acme", .plugin_sanitized = "acme", .event_name = "tick" },
     };
     const root = try tmp.dir.realPathFileAlloc(io, ".", allocator);
     defer allocator.free(root);
@@ -1676,12 +1676,12 @@ test "filterConsumedEvents: a force-kept runtime channel survives with NO textua
         &entries,
         &.{root},
         &.{},
-        &.{"engine__editor_plugin_command"},
+        &.{"acme__runtime_command"},
         .consumed,
     );
     defer result.deinit();
     try testing.expectEqual(@as(usize, 1), result.kept.len);
-    try testing.expectEqualStrings("editor_plugin_command", result.kept[0].event_name);
+    try testing.expectEqualStrings("runtime_command", result.kept[0].event_name);
     try testing.expectEqual(@as(usize, 1), result.elided.len);
     try testing.expectEqualStrings("tick", result.elided[0].event_name);
 }

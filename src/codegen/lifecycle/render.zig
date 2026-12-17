@@ -138,16 +138,6 @@ pub fn Mixin(comptime Self: type) type {
             const cfg = self.cfg;
             const bw = w;
 
-            // ── Legacy editor-preview holes (labelle-assembler#916) ──
-            // labelle-studio's Play mode, and with it the editor-preview
-            // splice, was removed. Released bgfx/wgpu wasm templates still
-            // declare `{{editor_bind}}` / `{{editor_sim_open}}` /
-            // `{{editor_sim_close}}`, and `tpl.render` writes an unknown hole
-            // out verbatim, so they are filled EMPTY: the hole placement makes
-            // an empty fill the plain game loop. Drop these once no supported
-            // backend release carries the holes.
-            const legacy_editor_hole: []const u8 = "";
-
             // The plugins tick block: the always-run plugin phase
             // (engine#957 `frameBegin`: every frame, paused or not, real
             // dt), then runner + plugin systems inside the `scaled_dt > 0`
@@ -425,11 +415,6 @@ pub fn Mixin(comptime Self: type) type {
                     .preview_heartbeat = preview_heartbeat,
                     .android_backend_register = android_backend_register,
                     .immersive_register = immersive_register,
-                    // Legacy editor-preview holes, always empty (see above).
-                    // Templates without the holes ignore the keys.
-                    .editor_bind = legacy_editor_hole,
-                    .editor_sim_open = legacy_editor_hole,
-                    .editor_sim_close = legacy_editor_hole,
                 }, bw);
             } else {
                 const setup_code = try self.buildSetupCode();
@@ -481,12 +466,6 @@ pub fn Mixin(comptime Self: type) type {
                     .preview_setup = preview_setup_loop,
                     .preview_heartbeat = PREVIEW_HEARTBEAT_LOOP,
                     .preview_readback = readback_block,
-                    // Legacy editor-preview holes — see the callback render
-                    // above. Filled empty so a template carrying them never
-                    // leaks a literal `{{editor_*}}` into generated code.
-                    .editor_bind = legacy_editor_hole,
-                    .editor_sim_open = legacy_editor_hole,
-                    .editor_sim_close = legacy_editor_hole,
                 }, bw);
             }
         }

@@ -1722,38 +1722,12 @@ pub fn generate(
         try excluded_dep_roots.append(allocator, dep_dir);
     }
 
-    // Force-kept RUNTIME channels (#631 codex): tags whose consumers
-    // register at runtime rather than in authored text, so the scan
-    // structurally cannot prove non-consumption. Survey result (engine
-    // origin/main + assembler codegen seams): exactly ONE such channel
-    // exists today —
-    //
-    //   `engine__editor_plugin_command` (labelle-engine#729, editor-
-    //   contract v1.7 / bridge v1.8, script contract v1.2): the studio's
-    //   panel actions and script-language `labelle_plugin_call` wrappers
-    //   dispatch through the engine's `editor_plugin_command` bridge
-    //   export, which `emitSync`s this variant
-    //   (`src/game/editor_command_mixin.zig` in labelle-engine).
-    //   Handlers register by RUNTIME subscription (script-contract subs)
-    //   or by plugin hooks whose module source this scan deliberately
-    //   excludes as a dependency emit-site — no game-authored text need
-    //   ever name the tag. Force-kept UNCONDITIONALLY (not just for
-    //   editor-preview builds): the script `plugin_call` channel works
-    //   on every platform, presence-detection of panels/handlers at
-    //   generate time is unreliable, and one kept `emitSync`-only
-    //   variant has zero steady-state cost — vs silently dead studio
-    //   panels. Every other engine event (input/lifecycle families) is
-    //   delivered to authored hooks/flows/scripts and stays under the
-    //   text scan.
-    //
-    //   labelle-studio and labelle-scripting were removed (labelle-
-    //   assembler#915/#916), so nothing in labelle dispatches through it
-    //   any more. It stays force-kept while the pinned engines still
-    //   `emitSync` the variant; it goes with the engine's
-    //   `editor_plugin_command` bridge (labelle-engine#950).
-    const static_force_consumed_tags = [_][]const u8{
-        "engine__editor_plugin_command",
-    };
+    // Force-kept RUNTIME channels (#631 codex) used to include
+    // `engine__editor_plugin_command`, dispatched by the engine's editor
+    // bridge. That bridge is gone (labelle-engine#950) and engines older
+    // than it are refused by the minimum-release floor (#986), so no
+    // runtime channel is force-kept any more (#931). The `force_consumed`
+    // mechanism stays for the ungated-emit case below.
 
     // Ungated-emit force-keep (#630 follow-up — the flying-platform
     // v0.93.0 breakage): a provider that emits with raw anonymous
@@ -1824,11 +1798,6 @@ pub fn generate(
     defer {
         for (force_consumed_tags.items) |t| allocator.free(t);
         force_consumed_tags.deinit(allocator);
-    }
-    for (static_force_consumed_tags) |tag| {
-        const dup = try allocator.dupe(u8, tag);
-        errdefer allocator.free(dup);
-        try force_consumed_tags.append(allocator, dup);
     }
     var force_kept_ungated: std.ArrayList(main_zig.PluginEvent) = .empty;
     defer force_kept_ungated.deinit(allocator);
