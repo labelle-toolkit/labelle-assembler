@@ -32,12 +32,9 @@
     .hooks = .{ .trace = .{ .ring_capacity = 64, .payload_capacity = 0 } },
     .core_version = "local:../../../labelle-core",
     // A DEDICATED engine checkout, not the shared `labelle-engine`
-    // sibling: this example needs the #727 table consumer, which is not on
-    // engine `main` until engine#866 lands. CI clones the consumer branch
-    // here and falls back to `main`, the same branch-first pattern the
-    // workflow already uses for stacked cross-repo work — so this keeps
-    // working both before and after that merge, without changing the
-    // engine every other example builds against.
+    // sibling. CI clones engine `main` here, which carries the #727 table
+    // consumer since engine#866, without changing the engine every other
+    // example builds against.
     .engine_version = "local:../../../labelle-engine-727",
     .gfx_version = "local:../../../labelle-gfx",
     .labelle_version = "local:../../../labelle-cli",
