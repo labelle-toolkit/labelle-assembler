@@ -268,6 +268,11 @@ pub fn floorProblem(arena: std.mem.Allocator, cfg: ProjectConfig, emit_warnings:
         if (out.written().len != 0) try out.writer.writeAll("\n");
         try out.writer.print("{s}: {s}", .{ ctx, p.describe(&buf) });
     }
+    if (fv.core_backend) |c| {
+        var buf: [512]u8 = undefined;
+        if (out.written().len != 0) try out.writer.writeAll("\n");
+        try out.writer.print("{s}: {s}", .{ ctx, c.describe(&buf) });
+    }
     return .{ .err = error.VersionFloorViolation, .message = out.written() };
 }
 
