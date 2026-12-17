@@ -22,8 +22,10 @@ checks every row on real released packages.
 
 On **Android**, core 4.0.0 also needs bgfx ≥ 0.58.0: core 4.0.0 deletes
 `AndroidBackendContext`, which an older bgfx returns (labelle-core#90). A
-desktop build is not affected. The current curated set (assembler 0.147.0,
-CLI v6.1.0) is core 4.0.0, engine 7.0.0, gfx 3.0.0, with bgfx ≥ 0.58.0.
+desktop build is not affected. The curated set at the end of this migration
+(assembler 0.147.0, CLI v6.1.0) was core 4.0.0, engine 7.0.0, gfx 3.0.0, with
+bgfx ≥ 0.58.0. From assembler 0.150.0 it is core 4.0.0, engine 8.0.0, gfx
+4.0.0 and bgfx 0.59.2 (labelle-gfx#328 typed texture handles).
 
 ### Refused combinations
 

@@ -145,13 +145,20 @@ pub fn build(b: *std.Build) void {
     // without `backendContext()` (core 4.0.0 floors bgfx >= 0.58.0 on
     // Android). gfx 3.0.0 builds on core 4.0.0 unchanged, so it stays.
     //
+    // engine 8.0.0 / gfx 4.0.0 (labelle-gfx#328 P4, labelle-engine#983):
+    // texture handles are labelle-core's typed `TextureId` end to end, and
+    // the runtime hot-reload Game APIs are gone (labelle-engine#951). gfx
+    // 4.0.0 hard-floors engine >= 8.0.0 (`version_floors`). core 4.0.0
+    // stays. The bgfx default moves to 0.59.2 (verified building and
+    // running a game on core 4 / engine 8 / gfx 4).
+    //
     // Bump all three together when moving the engine default (their
     // build.zig.zon pins/floors must agree — read them from the tags), and
     // keep `src/version_floors.zig`'s "scaffold pins a MUTUALLY COMPATIBLE trio"
     // test satisfied — it encodes the floors below as assertions.
     const core_version: []const u8 = b.option([]const u8, "core_version", "Default core library version") orelse "4.0.0";
-    const engine_version: []const u8 = b.option([]const u8, "engine_version", "Default engine library version") orelse "7.0.0";
-    const gfx_version: []const u8 = b.option([]const u8, "gfx_version", "Default gfx library version") orelse "3.0.0";
+    const engine_version: []const u8 = b.option([]const u8, "engine_version", "Default engine library version") orelse "8.0.0";
+    const gfx_version: []const u8 = b.option([]const u8, "gfx_version", "Default gfx library version") orelse "4.0.0";
     // Version this assembler binary stamps into a freshly scaffolded
     // project.labelle's `assembler_version` field.
     //
