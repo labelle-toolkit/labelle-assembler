@@ -13,19 +13,23 @@ const std = @import("std");
 const config = @import("../config.zig");
 const main_zig = @import("../main_zig.zig");
 
-/// Static prelude of the per-project `game.zig` shim. Re-exports the
-/// engine's default `Game` type and its associated `EntityId` so
-/// generated flow files (emitted by `flow-codegen`) can satisfy
-/// `@import("game")` with `Game` and `EntityId` decls at the module
-/// root. Closes the remaining gap on labelle-gui#96 / labelle-assembler#116.
+/// Static prelude of the per-project `game.zig` shim. Exports the
+/// project's assembled `Game` type and its `EntityId` so generated flow
+/// files (emitted by `flow-codegen`) can satisfy `@import("game")` with
+/// `Game` and `EntityId` decls at the module root (labelle-gui#96 /
+/// labelle-assembler#116).
 ///
-/// Limitation: this re-exports `engine.Game = GameWith(void)`, which
-/// won't match the project's own `AssembledGame = engine.GameConfig(...)`
-/// instantiation. Flow files compile in isolation (the `@import("game")`
-/// resolves and `Game` / `EntityId` are valid decls), but a full
-/// `zig build` will still fail when codegen emits bare identifiers like
-/// `Position` that aren't in the flow file's lexical scope — that's a
-/// separate codegen-side gap tracked on labelle-gui (see PR body).
+/// `Game` MUST be the project's own `AssembledGame`: a flow handler casts
+/// the injected `game_ptr` (which points at that instance) to `*Game`
+/// and reads its fields (`game.scheduler`, `game.preview`, ...). Before
+/// labelle-assembler#1025 the shim re-exported the default `engine.Game`,
+/// a different instantiation with a different layout, so those reads
+/// landed on the wrong offsets: a Bus error from a `Delay` node on
+/// desktop, `unreachable` on wasm. The generated `main.zig` exports
+/// `pub const Game = AssembledGame;` and is the compilation root, the
+/// same contract labelle-engine's `HookContext` relies on, so the shim
+/// takes `@import("root").Game`. A root without `Game` (a backend
+/// template that predates the export) falls back to `engine.Game`.
 ///
 /// `generateGameShim` (below) appends a `PluginEvents` re-export when
 /// the project declares plugins; flow-codegen's new-form `OnEvent`
@@ -40,17 +44,15 @@ const game_shim_prelude =
     \\const std = @import("std");
     \\const engine = @import("labelle-engine");
     \\
-    \\/// Default engine game type. Codegen emits `game: *Game` parameters
-    \\/// at hook entry points; the value passed at runtime is the
-    \\/// project's `AssembledGame` instantiation (declared in main.zig).
-    \\/// These two types are not identical — see the file header on
-    \\/// labelle-assembler#116 for the documented limitation.
-    \\pub const Game = engine.Game;
+    \\/// The project's assembled game type: the instance a flow handler's
+    \\/// `game_ptr` points at. `main.zig` (the compilation root) exports it
+    \\/// as `pub const Game = AssembledGame;` (labelle-assembler#1025).
+    \\pub const Game = if (@hasDecl(@import("root"), "Game")) @import("root").Game else engine.Game;
     \\
     \\/// Entity identifier type. Mirrors `Game.EntityType` so flow files
     \\/// can declare `entity: EntityId` parameters without reaching into
     \\/// the engine module directly.
-    \\pub const EntityId = engine.Game.EntityType;
+    \\pub const EntityId = Game.EntityType;
     \\
     \\
 ;
@@ -77,7 +79,7 @@ const game_shim_prelude =
 ///
 /// Everything else stays a stub: `StubRender` (no GPU; provides the
 /// no-op `markPositionDirty` plugins call from `postTick`), `StubInput`
-/// / `StubAudio` / `StubGui`, no hooks (`void`), and `void` `GameEvents`
+/// / `StubAudio` / `StubVideo` / `StubGui`, no hooks (`void`), and `void` `GameEvents`
 /// (so a plugin's tolerant `emitGameEvent` folds to a no-op exactly as it
 /// does for `engine.Game`). The empty `Components` registry is fine: the
 /// engine's generic `addComponent`/`getComponent`/`query` are type-driven
@@ -110,12 +112,13 @@ const game_shim_tests_prelude_body =
     \\
     \\/// The project's configured game, instantiated for headless tests:
     \\/// REAL ecs backend (matches the plugin's core) + stubs for render,
-    \\/// input, audio, gui. See the file header / labelle-assembler#275.
+    \\/// input, audio, video, gui. See the file header / labelle-assembler#275.
     \\pub const Game = engine.GameConfig(
     \\    engine.core.StubRender(EcsBackend.Entity),
     \\    EcsBackend,
     \\    engine.StubInput,
     \\    engine.StubAudio,
+    \\    engine.StubVideo,
     \\    engine.StubGui,
     \\    void,
     \\    engine.core.StubLogSink,
