@@ -73,6 +73,17 @@ comptime {
     _backend_contract_core.assertInput(@import("backend_input"));
 }
 
+// --- Persistent storage (labelle-assembler#998) ---
+// Game code: `@import("root").DefaultStorage.init(allocator, .{ .app_id = ... })`.
+// Browser bindings come from the project's platform provider, not the renderer.
+const labelle_storage_web_bindings: ?type = null;
+pub const DefaultStorage = if (!@hasDecl(engine, "storage"))
+    struct {}
+else if (@hasDecl(engine.storage, "DefaultWith"))
+    engine.storage.DefaultWith(.{ .web_bindings = labelle_storage_web_bindings, .backend = BackendGfx })
+else
+    engine.storage.Default(BackendGfx);
+
 const gfx = @import("labelle-gfx");
 
 const GameLayers = enum(u8) {

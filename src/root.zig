@@ -2090,6 +2090,11 @@ pub fn generate(
         defer main_zig.main_template.i18n_enabled = false;
         main_zig.main_template.i18n_enabled = has_i18n;
 
+        // Platform provider module (#996) → wasm storage bindings (#998).
+        // Same scoped pattern; false when the target has no provider module.
+        defer main_zig.main_template.platform_provider_module = false;
+        main_zig.main_template.platform_provider_module = if (platform_sel) |sel| sel.module != null else false;
+
         // Elided plugin events (#630) — same scoped pattern. The
         // positional `plugin_events` arg below carries only the CONSUMED
         // entries (`event_consumption.kept`); this threads the elided
