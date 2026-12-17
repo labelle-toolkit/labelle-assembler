@@ -43,13 +43,13 @@ import subprocess
 import sys
 import tempfile
 
-# The curated set a new project gets (assembler >= 0.147.0, CLI >= 6.1.0);
-# --core/--engine/--gfx override it.
-CORE, ENGINE, GFX = '4.0.0', '7.0.0', '3.0.0'
+# The curated set a new project gets (assembler >= 0.150.0, labelle-assembler#1029);
+# --core/--engine/--gfx override it. gfx 4.0.0 hard-floors engine >= 8.0.0.
+CORE, ENGINE, GFX = '4.0.0', '8.0.0', '4.0.0'
 # Only where a scenario needs the previous set: bgfx < 0.58.0 on Android (core
 # 4.0.0 floors bgfx >= 0.58.0 there) and the bgfx 0.58.0 save writer.
-LEGACY_CORE, LEGACY_ENGINE = '3.2.0', '6.3.0'
-BGFX = '0.59.0'                # no labelle-android / labelle-web dependency (#303, #304)
+LEGACY_CORE, LEGACY_ENGINE, LEGACY_GFX = '3.2.0', '6.3.0', '3.0.0'  # gfx 4 would floor engine >= 8
+BGFX = '0.59.2'                # the scaffold default; no labelle-android / labelle-web dependency (#303, #304)
 BGFX_BUNDLED_STORAGE = '0.58.0'  # last release that ships browser storage itself
 BGFX_PRE_PROVIDER = '0.56.0'   # last release that pins labelle-android itself
 ANDROID, ANDROID_PRE_CONTRACT = '0.11.0', '0.8.0'
@@ -124,6 +124,7 @@ class Run:
         core/engine set instead of the one under test."""
         core = LEGACY_CORE if legacy else self.args.core
         engine = LEGACY_ENGINE if legacy else self.args.engine
+        gfx = LEGACY_GFX if legacy else self.args.gfx
         d = self.root / name / 'project'
         shutil.rmtree(d, ignore_errors=True)
         (d / 'scenes').mkdir(parents=True)
@@ -146,7 +147,7 @@ class Run:
     .layers = .{{ .{{ .name = "world", .order = 0, .space = .world }} }},
 {plugin_block}    .core_version = "{core}",
     .engine_version = "{engine}",
-    .gfx_version = "{self.args.gfx}",
+    .gfx_version = "{gfx}",
     .assembler_version = "{self.args.assembler_version}",
 }}
 ''')
@@ -454,7 +455,7 @@ def main():
     print('Versions under test:')
     print(f'  assembler {args.assembler_version} (bundle) / {args.assembler}; zig {zig}')
     print(f'  core {args.core}, engine {args.engine}, gfx {args.gfx}'
-          f' (core {LEGACY_CORE} / engine {LEGACY_ENGINE} only for bgfx {BGFX_PRE_PROVIDER} on Android and the bgfx {BGFX_BUNDLED_STORAGE} save writer)')
+          f' (core {LEGACY_CORE} / engine {LEGACY_ENGINE} / gfx {LEGACY_GFX} only for bgfx {BGFX_PRE_PROVIDER} on Android and the bgfx {BGFX_BUNDLED_STORAGE} save writer)')
     print(f'  bgfx {BGFX} (new), {BGFX_BUNDLED_STORAGE} (bundled storage), {BGFX_PRE_PROVIDER} (pre-provider)')
     print(f'  labelle-android {ANDROID} (provider), {ANDROID_PRE_CONTRACT} (pre-contract); labelle-web {WEB}')
     print('  labelle-cli: not used (assembler-level gate; CLI provider paths: labelle-cli#604)')

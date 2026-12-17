@@ -1422,14 +1422,16 @@ test "init refuses --engine-version=2.12.2 under the 2.0.0 core/gfx defaults wit
     // The front-door failure: the explicit engine pin against the curated
     // core/gfx defaults trips a COMPILE-BREAK floor (refused, not warned),
     // and the diagnostic names all three pins, the floor, and the flag.
-    const v = (try trioFloorViolation(config.CORE_VERSION, "2.12.2", config.GFX_VERSION)) orelse return error.TestUnexpectedResult;
+    // gfx pinned to a literal 4.0.0 (not `config.GFX_VERSION`) so a
+    // `-Dgfx_version=` override cannot change which floor is hit first.
+    const v = (try trioFloorViolation(config.CORE_VERSION, "2.12.2", "4.0.0")) orelse return error.TestUnexpectedResult;
     try std.testing.expectEqual(FloorSeverity.compile_break, v.severity());
     try std.testing.expectEqual(TrioPackage.engine, v.floor.requires);
-    // Under the gfx 4.0.0 default the FIRST floor hit is the newest one
-    // (gfx >= 4.0.0 needs engine >= 8.0.0), the most useful to name.
+    // Under gfx 4.0.0 the FIRST floor hit is the newest one (gfx >= 4.0.0
+    // needs engine >= 8.0.0), the most useful to name.
     try std.testing.expectEqualStrings("8.0.0", v.floor.floor);
     const msg = v.describe(&buf);
-    try std.testing.expect(std.mem.startsWith(u8, msg, "labelle-gfx " ++ config.GFX_VERSION ++ " requires labelle-engine >= 8.0.0; got core " ++ config.CORE_VERSION ++ " / engine 2.12.2 / gfx " ++ config.GFX_VERSION ++ " ("));
+    try std.testing.expect(std.mem.startsWith(u8, msg, "labelle-gfx 4.0.0 requires labelle-engine >= 8.0.0; got core " ++ config.CORE_VERSION ++ " / engine 2.12.2 / gfx 4.0.0 ("));
     try std.testing.expect(std.mem.indexOf(u8, msg, "TextureId") != null);
     try std.testing.expect(std.mem.indexOf(u8, msg, "Pass --engine-version=" ++ config.ENGINE_VERSION) != null);
 

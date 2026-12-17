@@ -130,9 +130,11 @@ python3 test/bgfx_decoupling_e2e.py --assembler-version 0.147.0 \
     desktop desktop-video wasm wasm-upgrade android-matrix android-build
 ```
 
-Every scenario runs on the curated set (core 4.0.0, engine 7.0.0, gfx 3.0.0;
+Every scenario runs on the curated set (core 4.0.0, engine 8.0.0, gfx 4.0.0,
+bgfx 0.59.2 since assembler 0.150.0;
 `--core`/`--engine`/`--gfx` override it). Only the transition pair (bgfx
-0.56.0 on Android) and the bgfx 0.58.0 save writer pin core 3.2.0 / engine 6.3.0.
+0.56.0 on Android) and the bgfx 0.58.0 save writer pin core 3.2.0 / engine 6.3.0 /
+gfx 3.0.0.
 
 | Scenario | Checks |
 |---|---|
