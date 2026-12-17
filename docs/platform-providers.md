@@ -119,9 +119,11 @@ a warning. If a plugin declares `.web_js` and the project has no wasm provider,
 anywhere keeps the generated `build.zig` byte-identical.
 
 **labelle-web's `link`** adds `--js-library` / `--pre-js` to every `Run` step
-named **`emcc`** (labelle-web#61). That step name is part of the contract: a
-backend's Emscripten link step must keep it. labelle-bgfx and labelle-wgpu
-create theirs with `std.Build.Step.Run.create(b, "emcc")`. When there is
+created with the name **`emcc`** (labelle-web#61). Zig renames a `Run` step
+once it gets an output file argument (`emcc (game.html)`), and that form
+matches too. The name is part of the contract: a backend's Emscripten link
+step must be created with it. labelle-bgfx and labelle-wgpu create theirs
+with `std.Build.Step.Run.create(b, "emcc")`. When there is
 JavaScript and no such step, the build fails instead of dropping the
 JavaScript.
 
