@@ -404,7 +404,9 @@ class Run:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--assembler', default='zig-out/bin/labelle-assembler')
+    # `zig build` names the binary labelle-assembler.exe on Windows; an explicit
+    # --assembler is used as given.
+    parser.add_argument('--assembler', default='zig-out/bin/labelle-assembler' + ('.exe' if os.name == 'nt' else ''))
     parser.add_argument('--assembler-version', required=True,
                         help='released assembler the projects pin (its bundled packages are fetched)')
     parser.add_argument('--core', default=CORE, help=f'core pin under test (default {CORE})')

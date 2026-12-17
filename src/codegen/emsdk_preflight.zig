@@ -56,27 +56,31 @@ const std = @import("std");
 /// unit-testable without a real build, a real emsdk install, or the env.
 ///
 /// Returns `true` (⇒ preflight passes, skip the zig-pkg activation check) iff
-/// `EMSDK` is set, non-empty, and both `<EMSDK>/upstream/emscripten/<emcc_name>`
-/// and `<EMSDK>/.emscripten` exist per `probe` (#787, labelle-bgfx's rule; the
+/// `EMSDK` is set, non-empty, and both `<EMSDK>/upstream/emscripten/<name>` (for
+/// any `name` in `emcc_names`) and `<EMSDK>/.emscripten` exist per `probe` (#787, labelle-bgfx's rule; the
 /// sysroot is not probed). Otherwise `false` ⇒ the caller falls through to the
 /// zig-pkg check (which emits the #492 message when that too is un-activated).
 /// A bogus/empty `EMSDK`, or one that is not installed or not activated, never
 /// silently passes.
 ///
-/// `emcc_name` is the host's wrapper (`emcc`, or `emcc.bat` on Windows). `probe`
+/// `emcc_names` are the host's wrappers (`emcc`; `emcc.bat` or `emcc.exe` on
+/// Windows, where a newer emsdk may ship the `.exe`). `probe`
 /// is injected so tests can supply a fake filesystem; the emitted helper uses
 /// `std.Io.Dir.cwd().access` for the real probe.
 pub fn managedToolchainReady(
     emsdk_env: ?[]const u8,
-    emcc_name: []const u8,
+    emcc_names: []const []const u8,
     context: anytype,
     probe: *const fn (@TypeOf(context), []const u8) bool,
 ) bool {
     const root = emsdk_env orelse return false;
     if (root.len == 0) return false;
     var buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
-    const managed_emcc = std.mem.print(&buf, "{s}/upstream/emscripten/{s}", .{ root, emcc_name }) catch return false;
-    if (!probe(context, managed_emcc)) return false;
+    const has_emcc = for (emcc_names) |emcc_name| {
+        const managed_emcc = std.mem.print(&buf, "{s}/upstream/emscripten/{s}", .{ root, emcc_name }) catch return false;
+        if (probe(context, managed_emcc)) break true;
+    } else false;
+    if (!has_emcc) return false;
     const em_config = std.mem.print(&buf, "{s}/.emscripten", .{root}) catch return false;
     return probe(context, em_config);
 }
@@ -114,15 +118,18 @@ pub const helper_fn =
     \\    // at configure time. Anything less falls through to the zig-pkg check,
     \\    // as the backend falls back to the package then.
     \\    // A Windows emsdk installs `emcc.bat` (and `.py`/`.ps1`), never an
-    \\    // extensionless `emcc`: both probes below look for the host's name.
-    \\    const emcc_name = if (@import("builtin").os.tag == .windows) "emcc.bat" else "emcc";
+    \\    // extensionless `emcc`; a newer one may ship `emcc.exe` instead. Both
+    \\    // probes below accept any of the host's names.
+    \\    const emcc_names: []const []const u8 = if (@import("builtin").os.tag == .windows) &.{ "emcc.bat", "emcc.exe" } else &.{"emcc"};
     \\    if (b.graph.environ_map.get("EMSDK")) |emsdk_root| {
     \\        if (emsdk_root.len != 0) {
-    \\            const managed_emcc = b.pathJoin(&.{ emsdk_root, "upstream", "emscripten", emcc_name });
     \\            const em_config = b.pathJoin(&.{ emsdk_root, ".emscripten" });
-    \\            if (std.Io.Dir.cwd().access(io, managed_emcc, .{})) |_| {
-    \\                if (std.Io.Dir.cwd().access(io, em_config, .{})) |_| return else |_| {}
-    \\            } else |_| {}
+    \\            for (emcc_names) |emcc_name| {
+    \\                const managed_emcc = b.pathJoin(&.{ emsdk_root, "upstream", "emscripten", emcc_name });
+    \\                if (std.Io.Dir.cwd().access(io, managed_emcc, .{})) |_| {
+    \\                    if (std.Io.Dir.cwd().access(io, em_config, .{})) |_| return else |_| {}
+    \\                } else |_| {}
+    \\            }
     \\        }
     \\    }
     \\    // `lazyDependency`, not `dependency`: the root zon may declare emsdk
@@ -134,7 +141,10 @@ pub const helper_fn =
     \\    // path), not a string: probe through it so the answer does not
     \\    // depend on the directory `zig build` was started from.
     \\    const root = emsdk_dep.builder.root;
-    \\    root.access(io, b.pathJoin(&.{ "upstream", "emscripten", emcc_name }), .{}) catch {
+    \\    const activated = for (emcc_names) |emcc_name| {
+    \\        if (root.access(io, b.pathJoin(&.{ "upstream", "emscripten", emcc_name }), .{})) |_| break true else |_| {}
+    \\    } else false;
+    \\    if (!activated) {
     \\        std.debug.print(
     \\            \\
     \\            \\[labelle] Emscripten (emsdk) is fetched but not activated — the wasm
@@ -147,7 +157,7 @@ pub const helper_fn =
     \\            \\
     \\        , .{root});
     \\        std.process.exit(1);
-    \\    };
+    \\    }
     \\}
     \\
 ;
@@ -182,8 +192,10 @@ test "helper_fn checks the emcc path the opaque error complains about" {
     // On a Windows host that file is `emcc.bat`: an activated Windows emsdk has
     // no extensionless `emcc`, and probing for one reported every activated
     // zig-pkg emsdk as not activated (labelle-bgfx#315).
-    try std.testing.expect(std.mem.indexOf(u8, helper_fn, "const emcc_name = if (@import(\"builtin\").os.tag == .windows) \"emcc.bat\" else \"emcc\";") != null);
-    try std.testing.expect(std.mem.indexOf(u8, helper_fn, "root.access(io, b.pathJoin(&.{ \"upstream\", \"emscripten\", emcc_name }), .{})") != null);
+    // A newer Windows emsdk may ship `emcc.exe` instead, so either is accepted.
+    try std.testing.expect(std.mem.indexOf(u8, helper_fn, "const emcc_names: []const []const u8 = if (@import(\"builtin\").os.tag == .windows) &.{ \"emcc.bat\", \"emcc.exe\" } else &.{\"emcc\"};") != null);
+    try std.testing.expect(std.mem.indexOf(u8, helper_fn, "const activated = for (emcc_names) |emcc_name| {") != null);
+    try std.testing.expect(std.mem.indexOf(u8, helper_fn, "root.access(io, b.pathJoin(&.{ \"upstream\", \"emscripten\", emcc_name }), .{})) |_| break true") != null);
     // One probe name for both the managed EMSDK and the zig-pkg emsdk.
     try std.testing.expect(std.mem.indexOf(u8, helper_fn, "\"emscripten\", \"emcc\"") == null);
 }
@@ -221,12 +233,12 @@ const valid_layout = [_][]const u8{
 
 test "managedToolchainReady: unset EMSDK never passes (⇒ zig-pkg check + #492)" {
     const ctx = ProbeCtx{ .present = &valid_layout };
-    try std.testing.expect(!managedToolchainReady(null, "emcc", ctx, ProbeCtx.exists));
+    try std.testing.expect(!managedToolchainReady(null, &.{"emcc"}, ctx, ProbeCtx.exists));
 }
 
 test "managedToolchainReady: empty EMSDK never passes" {
     const ctx = ProbeCtx{ .present = &.{ "/upstream/emscripten/emcc", "/.emscripten" } };
-    try std.testing.expect(!managedToolchainReady("", "emcc", ctx, ProbeCtx.exists));
+    try std.testing.expect(!managedToolchainReady("", &.{"emcc"}, ctx, ProbeCtx.exists));
 }
 
 test "managedToolchainReady: installed + activated EMSDK passes, with no sysroot (#787)" {
@@ -234,31 +246,38 @@ test "managedToolchainReady: installed + activated EMSDK passes, with no sysroot
     // cold cache, or one under EM_CACHE): the backend fills it, so it must not
     // be required.
     const ctx = ProbeCtx{ .present = &valid_layout };
-    try std.testing.expect(managedToolchainReady("/opt/emsdk", "emcc", ctx, ProbeCtx.exists));
+    try std.testing.expect(managedToolchainReady("/opt/emsdk", &.{"emcc"}, ctx, ProbeCtx.exists));
 }
 
 test "managedToolchainReady: EMSDK set but managed emcc missing ⇒ falls through" {
     // A bogus EMSDK (no emcc under it) must NOT silently pass — the caller then
     // runs the zig-pkg activation check rather than assuming a managed toolchain.
     const ctx = ProbeCtx{ .present = &.{"/opt/emsdk/.emscripten"} };
-    try std.testing.expect(!managedToolchainReady("/opt/emsdk", "emcc", ctx, ProbeCtx.exists));
+    try std.testing.expect(!managedToolchainReady("/opt/emsdk", &.{"emcc"}, ctx, ProbeCtx.exists));
 }
 
 test "managedToolchainReady: installed but not activated (no .emscripten) ⇒ falls through (#787)" {
     // The backend falls back to the package for this EMSDK, so the preflight
     // must not report it as activated.
     const ctx = ProbeCtx{ .present = &.{"/opt/emsdk/upstream/emscripten/emcc"} };
-    try std.testing.expect(!managedToolchainReady("/opt/emsdk", "emcc", ctx, ProbeCtx.exists));
+    try std.testing.expect(!managedToolchainReady("/opt/emsdk", &.{"emcc"}, ctx, ProbeCtx.exists));
 }
 
-test "managedToolchainReady: probes the host's emcc wrapper (emcc.bat on Windows)" {
-    const win = ProbeCtx{ .present = &.{ "C:/emsdk/upstream/emscripten/emcc.bat", "C:/emsdk/.emscripten" } };
-    try std.testing.expect(managedToolchainReady("C:/emsdk", "emcc.bat", win, ProbeCtx.exists));
-    try std.testing.expect(!managedToolchainReady("C:/emsdk", "emcc", win, ProbeCtx.exists));
+test "managedToolchainReady: probes the host's emcc wrappers (emcc.bat or emcc.exe on Windows)" {
+    const windows_names: []const []const u8 = &.{ "emcc.bat", "emcc.exe" };
+    const bat = ProbeCtx{ .present = &.{ "C:/emsdk/upstream/emscripten/emcc.bat", "C:/emsdk/.emscripten" } };
+    try std.testing.expect(managedToolchainReady("C:/emsdk", windows_names, bat, ProbeCtx.exists));
+    try std.testing.expect(!managedToolchainReady("C:/emsdk", &.{"emcc"}, bat, ProbeCtx.exists));
+    const exe = ProbeCtx{ .present = &.{ "C:/emsdk/upstream/emscripten/emcc.exe", "C:/emsdk/.emscripten" } };
+    try std.testing.expect(managedToolchainReady("C:/emsdk", windows_names, exe, ProbeCtx.exists));
+    // A wrapper without `.emscripten` is still not activated.
+    const no_config = ProbeCtx{ .present = &.{"C:/emsdk/upstream/emscripten/emcc.exe"} };
+    try std.testing.expect(!managedToolchainReady("C:/emsdk", windows_names, no_config, ProbeCtx.exists));
 }
 
 test "emitted helper applies the bgfx EMSDK rule: emcc (host wrapper) + .emscripten, no sysroot (#787)" {
-    try std.testing.expect(std.mem.indexOf(u8, helper_fn, "if (@import(\"builtin\").os.tag == .windows) \"emcc.bat\" else \"emcc\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, helper_fn, "if (@import(\"builtin\").os.tag == .windows) &.{ \"emcc.bat\", \"emcc.exe\" } else &.{\"emcc\"}") != null);
+    try std.testing.expect(std.mem.indexOf(u8, helper_fn, "for (emcc_names) |emcc_name| {") != null);
     try std.testing.expect(std.mem.indexOf(u8, helper_fn, "b.pathJoin(&.{ emsdk_root, \"upstream\", \"emscripten\", emcc_name })") != null);
     try std.testing.expect(std.mem.indexOf(u8, helper_fn, "b.pathJoin(&.{ emsdk_root, \".emscripten\" })") != null);
     try std.testing.expect(std.mem.indexOf(u8, helper_fn, "std.Io.Dir.cwd().access(io, em_config, .{})) |_| return") != null);
