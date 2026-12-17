@@ -727,7 +727,12 @@ pub fn cmdUpgrade(allocator: std.mem.Allocator, io: std.Io, args: *std.process.A
                 std.log.err("labelle-assembler upgrade: version pins: {s}", .{@errorName(err)});
                 std.process.exit(2);
             };
-            if (v.refused()) std.log.warn("labelle-assembler upgrade: this project's core/engine/gfx pins are already below a hard floor and cannot build — run 'labelle-assembler upgrade all' to snap them to the compatible set (this upgrade changes none of them)", .{});
+            if (v.platform) |pv| {
+                var buf: [512]u8 = undefined;
+                std.log.warn("labelle-assembler upgrade: {s}", .{pv.describe(&buf)});
+            }
+            const pins_refused = (version_floors.Verdict{ .backend = v.backend, .trio = v.trio }).refused();
+            if (pins_refused) std.log.warn("labelle-assembler upgrade: this project's core/engine/gfx pins are already below a hard floor and cannot build — run 'labelle-assembler upgrade all' to snap them to the compatible set (this upgrade changes none of them)", .{});
         }
     }
 

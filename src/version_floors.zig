@@ -211,6 +211,123 @@ fn providerCoreFloorViolation(backend: config.Backend, backend_version: []const 
     return worst;
 }
 
+// ── backend ⇄ platform provider / assembler floors (labelle-bgfx#303) ──
+//
+// From labelle-bgfx 0.57.0 bgfx builds for Android only through the
+// `android` platform provider: labelle-android's NativeActivity runtime
+// (>= 0.11.0) behind platform provider contract v1, which the assembler
+// implements from 0.144.0 (forwarding `.platform_options`, injecting
+// `platform_provider`, labelle-assembler#996). An older pin of either breaks
+// the Android build, so both are compile breaks.
+//
+// Judged only where the project pins them: a project with no labelle-android
+// plugin is not an Android project here (bgfx's own build stops an Android
+// build without the provider, naming both floors), and a project with no
+// release `.assembler_version` (unset, `local:`) is resolved elsewhere.
+
+/// What a backend floor applies to, besides core.
+pub const PlatformRequirement = enum {
+    /// The official `android` platform provider plugin (labelle-android).
+    android_provider,
+    /// The project's `.assembler_version`.
+    assembler,
+
+    fn label(self: PlatformRequirement) []const u8 {
+        return switch (self) {
+            .android_provider => "labelle-android",
+            .assembler => "labelle-assembler",
+        };
+    }
+};
+
+const BackendPlatformFloor = struct {
+    backend_at_least: []const u8,
+    requires: PlatformRequirement,
+    floor: []const u8,
+    why: []const u8,
+};
+
+const bgfx_platform_floors = [_]BackendPlatformFloor{
+    .{
+        .backend_at_least = "0.57.0",
+        .requires = .android_provider,
+        .floor = "0.11.0",
+        .why = "bgfx's Android path runs on labelle-android's NativeActivity runtime behind `core.platform`, first shipped in labelle-android 0.11.0",
+    },
+    .{
+        .backend_at_least = "0.57.0",
+        .requires = .assembler,
+        .floor = "0.144.0",
+        .why = "bgfx's Android build needs platform provider contract v1 (the provider's NDK options forwarded, `platform_provider` injected), first in labelle-assembler 0.144.0",
+    },
+};
+
+/// The official labelle-android remote, compared through `config.sameRemote`.
+pub const android_provider_repo = "github.com/labelle-toolkit/labelle-android";
+
+/// A backend pin that needs a newer provider or assembler pin.
+pub const PlatformViolation = struct {
+    backend: []const u8,
+    backend_version: []const u8,
+    requires: PlatformRequirement,
+    pinned: []const u8,
+    floor: []const u8,
+    why: []const u8,
+
+    pub fn describe(self: PlatformViolation, buf: []u8) []const u8 {
+        const fix: []const u8 = switch (self.requires) {
+            .android_provider => "Pin the `android` plugin (labelle-android) to",
+            .assembler => "Set .assembler_version to",
+        };
+        return std.mem.print(
+            buf,
+            "{s} {s} requires {s} >= {s}; got {s} ({s}). {s} {s} or newer.",
+            .{ self.backend, self.backend_version, self.requires.label(), self.floor, self.pinned, self.why, fix, self.floor },
+        ) catch "backend platform floor violated (diagnostic too long to render)";
+    }
+};
+
+/// The pin `requires` names in `cfg`, or null when the project does not pin
+/// it as a release.
+fn platformPin(cfg: config.ProjectConfig, requires: PlatformRequirement) ?[]const u8 {
+    const pin: []const u8 = switch (requires) {
+        .android_provider => blk: {
+            for (cfg.plugins) |p| {
+                if (config.sameRemote(p.repo, android_provider_repo)) break :blk p.version;
+            }
+            return null;
+        },
+        .assembler => cfg.assembler_version orelse return null,
+    };
+    return if (config.isTagVersion(pin)) pin else null;
+}
+
+/// The first platform floor the project's resolved official backend puts on
+/// its provider or assembler pin, or null when every pinned one is fine.
+pub fn configPlatformFloorViolation(cfg: config.ProjectConfig) error{UnparsableVersionPin}!?PlatformViolation {
+    const bp = cfg.effectiveBackendPackage() orelse return null;
+    const backend = officialBackendOf(bp) orelse return null;
+    if (!config.isTagVersion(bp.version)) return null;
+    const floors: []const BackendPlatformFloor = switch (backend) {
+        .bgfx => &bgfx_platform_floors,
+        else => return null,
+    };
+    for (floors) |f| {
+        if (!try pinAtLeast(bp.version, f.backend_at_least)) continue;
+        const pin = platformPin(cfg, f.requires) orelse continue;
+        if (try pinAtLeast(pin, f.floor)) continue;
+        return .{
+            .backend = @tagName(backend),
+            .backend_version = bp.version,
+            .requires = f.requires,
+            .pinned = pin,
+            .floor = f.floor,
+            .why = f.why,
+        };
+    }
+    return null;
+}
+
 // ── core ⇄ engine ⇄ gfx trio floor validation ─────────────────────────
 //
 // PRODUCTION check (#733 review, round 3 — the same shape #736's Major had):
@@ -596,11 +713,14 @@ pub const EnforceError = error{ VersionFloorViolation, UnparsableVersionPin };
 pub const Verdict = struct {
     backend: ?FloorViolation = null,
     trio: ?TrioViolation = null,
+    /// Backend ⇄ provider/assembler (labelle-bgfx#303). Always a compile break.
+    platform: ?PlatformViolation = null,
 
-    /// A compile break on either table: the pairing cannot build.
+    /// A compile break on any table: the pairing cannot build.
     pub fn refused(self: Verdict) bool {
         if (self.backend) |v| if (v.severity == .compile_break) return true;
         if (self.trio) |v| if (v.severity() == .compile_break) return true;
+        if (self.platform != null) return true;
         return false;
     }
 
@@ -611,11 +731,12 @@ pub const Verdict = struct {
     }
 };
 
-/// Run BOTH tables over a config.
+/// Run every table over a config.
 pub fn verdict(cfg: config.ProjectConfig) error{UnparsableVersionPin}!Verdict {
     return .{
         .backend = try configBackendCoreFloorViolation(cfg),
         .trio = try trioFloorViolation(cfg.core_version, cfg.engine_version, cfg.gfx_version),
+        .platform = try configPlatformFloorViolation(cfg),
     };
 }
 
@@ -645,7 +766,62 @@ pub fn enforce(cfg: config.ProjectConfig, ctx: []const u8) EnforceError!void {
             .curated => std.log.warn("{s}: {s}", .{ ctx, t.describe(&buf) }),
         }
     }
+    if (v.platform) |p| {
+        var buf: [512]u8 = undefined;
+        std.log.err("{s}: {s}", .{ ctx, p.describe(&buf) });
+    }
     if (v.refused()) return error.VersionFloorViolation;
+}
+
+test "bgfx >= 0.57.0 floors the android provider at 0.11.0 and the assembler at 0.144.0 — labelle-bgfx#303" {
+    const base: config.ProjectConfig = .{
+        .name = "g",
+        .backend = .bgfx,
+        .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.57.0" },
+        .core_version = "3.2.0",
+        .engine_version = config.ENGINE_VERSION,
+        .gfx_version = config.GFX_VERSION,
+        .assembler_version = "0.144.0",
+        .plugins = &.{.{ .name = "android", .repo = "github.com/labelle-toolkit/labelle-android", .version = "0.11.0" }},
+    };
+    // The released set passes.
+    try std.testing.expect((try configPlatformFloorViolation(base)) == null);
+    try std.testing.expect(!(try verdict(base)).refused());
+
+    // An older provider is refused, and the diagnostic names the fix.
+    var old_android = base;
+    old_android.plugins = &.{.{ .name = "android", .repo = "https://github.com/labelle-toolkit/labelle-android.git", .version = "0.10.0" }};
+    const a = (try configPlatformFloorViolation(old_android)) orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqual(PlatformRequirement.android_provider, a.requires);
+    try std.testing.expectEqualStrings("0.11.0", a.floor);
+    try std.testing.expect((try verdict(old_android)).refused());
+    var buf: [512]u8 = undefined;
+    const msg = a.describe(&buf);
+    try std.testing.expect(std.mem.indexOf(u8, msg, "bgfx 0.57.0 requires labelle-android >= 0.11.0; got 0.10.0") != null);
+
+    // An older assembler pin is refused.
+    var old_asm = base;
+    old_asm.assembler_version = "0.143.0";
+    const s = (try configPlatformFloorViolation(old_asm)) orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqual(PlatformRequirement.assembler, s.requires);
+    try std.testing.expectEqualStrings("0.144.0", s.floor);
+    try std.testing.expect(std.mem.indexOf(u8, s.describe(&buf), "Set .assembler_version to 0.144.0") != null);
+
+    // Not judged: bgfx before 0.57.0, no android plugin (a desktop project),
+    // a `local:` assembler, and a third-party backend.
+    var older_bgfx = old_android;
+    older_bgfx.backend_package.?.version = "0.56.0";
+    older_bgfx.assembler_version = "0.143.0";
+    try std.testing.expect((try configPlatformFloorViolation(older_bgfx)) == null);
+    var desktop = base;
+    desktop.plugins = &.{};
+    try std.testing.expect((try configPlatformFloorViolation(desktop)) == null);
+    var local_asm = base;
+    local_asm.assembler_version = "local:../labelle-assembler";
+    try std.testing.expect((try configPlatformFloorViolation(local_asm)) == null);
+    var third_party = old_android;
+    third_party.backend_package = .{ .name = "bgfx", .repo = "github.com/acme/bgfx", .version = "1.0.0" };
+    try std.testing.expect((try configPlatformFloorViolation(third_party)) == null);
 }
 
 test "the resolved-config gate judges an explicit .backend_package init can never see — #739" {

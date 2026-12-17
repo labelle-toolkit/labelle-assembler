@@ -102,6 +102,46 @@ it receives nothing, and released backends keep working unchanged. To receive
 the provider instead of a pinned copy, a renderer module declares the
 `platform_provider` import.
 
+## Android runtime shape
+
+The `android` provider (labelle-android >= 0.11.0) owns the NativeActivity
+loop. A renderer's Android template reaches it through the injected module,
+and labelle-bgfx (>= 0.57.0, `templates/android.txt`) checks this shape at
+comptime:
+
+- `platform_provider.runtime.app.android_app`: the glue's
+  `struct android_app`, the parameter type of `android_main`.
+- `platform_provider.runtime.active`: the runtime instance over the game's
+  core. It exists only when the game root declares
+  `pub const labelle_android_runtime = true;` and
+  `pub const labelle_core = <the game's labelle-core>;`. Otherwise it is an
+  empty struct.
+- Its declarations:
+  - `run(app)`: drives one activity instance until it is destroyed.
+  - `setInitCallback`, `setTickCallback`, `setSurfaceLostCallback`,
+    `setSurfaceRestoredCallback`, `setImmersiveCallback`: the game's
+    callbacks, each a `*const fn () callconv(.c) void`.
+  - `setTextInputSource(.{ .wants, .apply, .take_tap })`: the renderer's
+    on-screen keyboard seam.
+  - `setQuitQuery(*const fn () bool)`: the runtime finishes the activity once
+    it returns true.
+  - `internalDataPath()` and `isDebuggable()`.
+
+The runtime reports surfaces through `core.platform` (`surfaceCreated`,
+`surfaceResized`, `surfaceDestroyed`, `paused`, `resumed`). The renderer
+registers its `RendererHooks` before `run`. Input goes to the `core.android`
+listeners in registration order, and the first one that consumes an event
+ends its dispatch. A renderer that consumes controller keys therefore
+re-registers its listener after plugin init, so plugins such as
+labelle-gamepad see those events first.
+
+A game root that sets `labelle_provides_android_main` exports its own
+`android_main`. The runtime then exports only its C accessors:
+`labelle_platform_*`, plus `labelle_bgfx_*` aliases for one release.
+
+`version_floors.zig` refuses bgfx >= 0.57.0 with a pinned labelle-android
+below 0.11.0, or with an `.assembler_version` below 0.144.0.
+
 ## Fixture
 
 `test/platform_provider_tests.zig` generates the game `build.zig` for a fake
