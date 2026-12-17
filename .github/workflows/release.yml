@@ -132,11 +132,23 @@ jobs:
             -Dassembler_version="$VERSION" \
             -Dcli_version="$CLI_VERSION"
 
+      # The checker comes from the WORKFLOW's own commit, not the checked-out
+      # tag: a `workflow_dispatch` rebuild of a tag cut before #967 has no
+      # tools/macho_minos.py, and must still build (and gate) its macOS
+      # binaries. On a tag push the two commits are the same.
+      - uses: actions/checkout@v4
+        if: startsWith(matrix.target, 'aarch64-macos') || startsWith(matrix.target, 'x86_64-macos')
+        with:
+          path: release-tools
+          ref: ${{ github.sha }}
+          sparse-checkout: tools/macho_minos.py
+          sparse-checkout-cone-mode: false
+
       - name: Check the minimum macOS (#967)
         if: startsWith(matrix.target, 'aarch64-macos') || startsWith(matrix.target, 'x86_64-macos')
         # `otool -l` is not on ubuntu: read the Mach-O LC_BUILD_VERSION
         # `minos` directly. It must match the `.13.0` in the target.
-        run: python3 tools/macho_minos.py zig-out/bin/labelle-assembler 13.0
+        run: python3 ../release-tools/tools/macho_minos.py zig-out/bin/labelle-assembler 13.0
 
       - name: Rename binary
         # Windows targets produce `labelle-assembler.exe`; every other target
