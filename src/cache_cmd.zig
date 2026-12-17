@@ -718,7 +718,9 @@ pub fn cmdUpgrade(allocator: std.mem.Allocator, io: std.Io, args: *std.process.A
         if (next_gfx) |v| prospective.gfx_version = v;
         const touches_floor_pin = next_core != null or next_engine != null or next_gfx != null;
         if (touches_floor_pin) {
-            version_floors.enforce(prospective, "labelle-assembler upgrade") catch |err| {
+            // Platform floors (provider/assembler pins) only warn: this
+            // upgrade cannot move those pins.
+            version_floors.enforceWith(prospective, "labelle-assembler upgrade", .warn) catch |err| {
                 std.log.err("labelle-assembler upgrade: {s} — project.labelle left unchanged", .{@errorName(err)});
                 std.process.exit(2);
             };
@@ -727,7 +729,12 @@ pub fn cmdUpgrade(allocator: std.mem.Allocator, io: std.Io, args: *std.process.A
                 std.log.err("labelle-assembler upgrade: version pins: {s}", .{@errorName(err)});
                 std.process.exit(2);
             };
-            if (v.refused()) std.log.warn("labelle-assembler upgrade: this project's core/engine/gfx pins are already below a hard floor and cannot build — run 'labelle-assembler upgrade all' to snap them to the compatible set (this upgrade changes none of them)", .{});
+            if (v.platform) |pv| {
+                var buf: [512]u8 = undefined;
+                std.log.warn("labelle-assembler upgrade: {s}", .{pv.describe(&buf)});
+            }
+            const pins_refused = (version_floors.Verdict{ .backend = v.backend, .trio = v.trio }).refused();
+            if (pins_refused) std.log.warn("labelle-assembler upgrade: this project's core/engine/gfx pins are already below a hard floor and cannot build — run 'labelle-assembler upgrade all' to snap them to the compatible set (this upgrade changes none of them)", .{});
         }
     }
 
