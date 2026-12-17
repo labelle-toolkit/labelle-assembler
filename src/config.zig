@@ -1414,8 +1414,12 @@ pub const ProjectConfig = struct {
             // 0.56.0 is the first release without in-tree gamepad code
             // (labelle-bgfx#294, labelle-assembler#954; gamepads come from the
             // labelle-gamepad plugin). It (like 0.55.0) imports core's
-            // `video_frames`, so it floors core >= 3.2.0, the scaffold default.
-            .bgfx => .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.56.0" },
+            // `video_frames`, so it floors core >= 3.2.0.
+            //
+            // 0.58.0 drops `backendContext()` (labelle-bgfx#311), which built
+            // the `AndroidBackendContext` core 4.0.0 deletes; core 4.0.0, the
+            // scaffold default, floors bgfx >= 0.58.0 on Android.
+            .bgfx => .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.58.0" },
             // 0.4.0 was the first labelle-wgpu on Zig 0.17.1 (core 3.0.0, the
             // labelle-toolkit/wgpu_native_zig fork). 0.6.0 adds screenshots,
             // miniaudio output with OGG/MP3, TTF fonts and the SDL gamepad

@@ -268,6 +268,11 @@ pub fn floorProblem(arena: std.mem.Allocator, cfg: ProjectConfig, emit_warnings:
         if (out.written().len != 0) try out.writer.writeAll("\n");
         try out.writer.print("{s}: {s}", .{ ctx, p.describe(&buf) });
     }
+    if (fv.core_backend) |c| {
+        var buf: [512]u8 = undefined;
+        if (out.written().len != 0) try out.writer.writeAll("\n");
+        try out.writer.print("{s}: {s}", .{ ctx, c.describe(&buf) });
+    }
     return .{ .err = error.VersionFloorViolation, .message = out.written() };
 }
 
@@ -431,4 +436,24 @@ test "floorProblem renders a platform-only violation (labelle-bgfx#303, Codex re
     const p = (try floorProblem(arena_state.allocator(), cfg, false)) orelse return error.TestUnexpectedResult;
     try std.testing.expectEqual(error.VersionFloorViolation, p.err);
     try std.testing.expect(std.mem.indexOf(u8, p.message, "labelle-assembler generate: bgfx 0.57.0 requires labelle-android >= 0.11.0; got 0.10.0") != null);
+}
+
+test "floorProblem refuses core 4.0.0 + bgfx 0.56.0 generated for android with no android plugin (labelle-assembler#955, Codex review on #1009)" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    // project.labelle says nothing about Android; `generate --platform
+    // android` (or `--target android`) put it in `cfg.platform`.
+    var cfg: ProjectConfig = .{
+        .name = "g",
+        .backend = .bgfx,
+        .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.56.0" },
+        .core_version = "4.0.0",
+        .engine_version = "7.0.0",
+        .gfx_version = config.GFX_VERSION,
+    };
+    try std.testing.expect((try floorProblem(arena_state.allocator(), cfg, false)) == null);
+    cfg.platform = .android;
+    const p = (try floorProblem(arena_state.allocator(), cfg, false)) orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqual(error.VersionFloorViolation, p.err);
+    try std.testing.expect(std.mem.indexOf(u8, p.message, "labelle-assembler generate: labelle-core 4.0.0 requires labelle-bgfx >= 0.58.0 on Android; got 0.56.0") != null);
 }
