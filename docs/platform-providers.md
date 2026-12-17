@@ -63,7 +63,9 @@ below), it needs a `dep_options` field carrying those names.
 2. `platform_provider_build_hook.configure(...)`, before the backend's
    `b.dependency`.
 3. Backend `b.dependency`, with each `.platform_options` name forwarded as
-   `.<name> = platform_configured.dep_options.<name>`.
+   `.<name> = platformOption(platform_configured.dep_options, "<name>")`.
+   A name this target's provider does not return is passed as null, and
+   `b.dependency` leaves it unset.
 4. When `.module` is set:
    - the provider module goes through `unifyCoreDiamond`, so it uses the
      game's `labelle-core` and `labelle-gfx`;
@@ -129,7 +131,14 @@ injected core is the game's own, so the game pins the floor.
 
 This field is optional in `backend.manifest.v2.zon`. Its names are build
 options the backend's own `build.zig` reads with `b.option`. A backend without
-it receives nothing, and released backends keep working unchanged. To receive
+it receives nothing, and released backends keep working unchanged.
+
+The list applies to every target, but each target selects its own provider.
+labelle-bgfx declares its Android NDK options, and labelle-web, its wasm
+provider, returns none of them. So a provider returns only the names it
+supplies, and the others stay unset. A backend that needs an option on one
+target reports its absence there itself (bgfx's Android build stops with a
+message naming the provider). To receive
 the provider instead of a pinned copy, a renderer module declares the
 `platform_provider` import.
 

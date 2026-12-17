@@ -108,10 +108,12 @@ pub const BackendManifestV2 = struct {
     /// `build.zig` takes from the project's platform provider. When a provider
     /// is selected for the generate target, each name is forwarded into the
     /// backend `b.dependency` literal as
-    /// `.<name> = platform_configured.dep_options.<name>` (the value the
-    /// provider's `configure` returned). The assembler knows none of these
-    /// names; a name the provider does not return is a compile error in the
-    /// generated build. Empty (every released backend) = nothing forwarded.
+    /// `.<name> = platformOption(platform_configured.dep_options, "<name>")`:
+    /// the value the provider's `configure` returned, or null (option unset)
+    /// when this target's provider does not return it. The list is shared by
+    /// every target, and each target has its own provider. The assembler
+    /// knows none of these names. Empty (every released backend) = nothing
+    /// forwarded.
     platform_options: []const []const u8 = &.{},
 
     /// Per-platform, per-OS system libraries → `linkSystemLibrary`.

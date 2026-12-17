@@ -541,13 +541,36 @@ test "renderPackageV2: an absent platform is unsupported" {
 /// Forward the backend-declared `.platform_options` (labelle-assembler#996)
 /// from the platform provider's `configure` result into the backend
 /// `b.dependency` literal. Called only when a provider is selected.
+///
+/// `.platform_options` is one list for every target, but each target selects
+/// its own provider: bgfx declares its Android NDK options, and the wasm
+/// provider (labelle-web) returns none of them. A name the provider does not
+/// return is therefore passed as `null`, which `b.dependency` leaves unset,
+/// through the `platformOption` helper (`platform_option_helper`). The backend
+/// sees the option as absent, as with no provider at all.
 pub fn writePlatformOptionForwards(names: []const []const u8, w: anytype) !void {
-    for (names) |name| try w.print(", .{s} = platform_configured.dep_options.{s}", .{ name, name });
+    for (names) |name| try w.print(", .{s} = platformOption(platform_configured.dep_options, \"{s}\")", .{ name, name });
 }
+
+/// Top-level helper the forwards above call; emitted once when a provider is
+/// selected and the backend declares `.platform_options`.
+pub const platform_option_helper =
+    \\
+    \\/// A backend `.platform_options` value from the platform provider's
+    \\/// `configure` result (labelle-assembler#996), or null when this provider
+    \\/// does not return it. `b.dependency` does not pass a null option.
+    \\fn PlatformOption(comptime Options: type, comptime name: []const u8) type {
+    \\    return if (@hasField(Options, name)) @FieldType(Options, name) else ?[]const u8;
+    \\}
+    \\fn platformOption(dep_options: anytype, comptime name: []const u8) PlatformOption(@TypeOf(dep_options), name) {
+    \\    return if (comptime @hasField(@TypeOf(dep_options), name)) @field(dep_options, name) else null;
+    \\}
+    \\
+;
 
 test "writePlatformOptionForwards: each declared name reads the configure result" {
     var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
     try writePlatformOptionForwards(&.{ "sysroot", "libc_file" }, &out.writer);
-    try std.testing.expectEqualStrings(", .sysroot = platform_configured.dep_options.sysroot, .libc_file = platform_configured.dep_options.libc_file", out.written());
+    try std.testing.expectEqualStrings(", .sysroot = platformOption(platform_configured.dep_options, \"sysroot\"), .libc_file = platformOption(platform_configured.dep_options, \"libc_file\")", out.written());
 }

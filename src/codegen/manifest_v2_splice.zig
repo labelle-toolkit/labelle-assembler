@@ -38,6 +38,7 @@ pub const stageBackendBuildHook = common.stageBackendBuildHook;
 pub const platformEntry = common.platformEntry;
 pub const moduleAlias = common.moduleAlias;
 pub const writePlatformOptionForwards = common.writePlatformOptionForwards;
+pub const platform_option_helper = common.platform_option_helper;
 pub const platformNeedsBuildHook = common.platformNeedsBuildHook;
 pub const missingBuildHookMessage = common.missingBuildHookMessage;
 pub const renderPackageV2 = common.renderPackageV2;
