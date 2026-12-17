@@ -410,6 +410,14 @@ pub const GameModuleBinding = struct {
         // the engine's hook semantics.
         try std.testing.expect(std.mem.indexOf(u8, src, "@import(\"labelle-engine\")") != null);
 
+        // labelle-assembler#1025: `Game` is the project's AssembledGame
+        // (exported by the generated main.zig, the compilation root), never
+        // the default `engine.Game`. A flow handler casts its `game_ptr`,
+        // which points at the AssembledGame, to `*Game` and reads fields.
+        try std.testing.expect(std.mem.indexOf(u8, src, "pub const Game = if (@hasDecl(@import(\"root\"), \"Game\")) @import(\"root\").Game else engine.Game;") != null);
+        try std.testing.expect(std.mem.indexOf(u8, src, "pub const Game = engine.Game;") == null);
+        try std.testing.expect(std.mem.indexOf(u8, src, "pub const EntityId = Game.EntityType;") != null);
+
         // No plugin events → no `PluginEvents` block. The shim stays a tiny
         // re-export of `Game`/`EntityId`; only projects with events to
         // resolve (phase 3) get the union.
@@ -512,6 +520,9 @@ pub const GameModuleBinding = struct {
         // Game is a GameConfig instantiation over EcsBackend + stub render.
         try std.testing.expect(std.mem.indexOf(u8, src, "pub const Game = engine.GameConfig(") != null);
         try std.testing.expect(std.mem.indexOf(u8, src, "engine.core.StubRender(EcsBackend.Entity)") != null);
+        // labelle-assembler#1025: engine >= 7 `GameConfig` takes a
+        // `VideoImpl` between audio and gui.
+        try std.testing.expect(std.mem.indexOf(u8, src, "engine.StubAudio,\n    engine.StubVideo,\n    engine.StubGui,") != null);
         // EntityId still surfaced for flow files.
         try std.testing.expect(std.mem.indexOf(u8, src, "pub const EntityId = Game.EntityType;") != null);
     }

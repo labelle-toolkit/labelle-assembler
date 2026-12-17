@@ -525,13 +525,15 @@ jobs:
       # Backend: `.null` (labelle-assembler#520). This fixture tests FLOW
       # CODEGEN, not rendering, so it targets the backend-agnostic
       # headless backend — generate + build need no display / GL context.
-      # Build-only (no headless run): the generated flow event-handler's
-      # `tick` graph does a runtime `game.getComponent` on the
-      # entity_created payload, which currently faults inside labelle-core's
-      # ecs (`alive.contains`) — a pre-existing, backend-INDEPENDENT runtime
-      # gap this fixture never surfaced while it was raylib build-only. The
-      # codegen contract under test is fully asserted by generate + build.
-      - name: Generate + build the flows-smoke example
+      # The binary also RUNS headless: the `tick` flow reads the game
+      # through its `game_ptr` (`game.getComponent` on the entity_created
+      # payload). That used to fault in the ecs (`alive.contains`) because
+      # the `game` shim typed the pointer as the default `engine.Game`
+      # instead of the project's AssembledGame (labelle-assembler#1025).
+      # The `.labelle/tests/` target compiles `tests/game_shim_test.zig`,
+      # which instantiates the tests shim's `Game` against this engine, so
+      # a drift in `engine.GameConfig`'s parameters fails here.
+      - name: Generate + build + run the flows-smoke example
         run: |
           cd labelle-assembler/examples/flows-smoke
           ASM=$GITHUB_WORKSPACE/labelle-assembler/zig-out/bin/labelle-assembler
@@ -569,6 +571,8 @@ jobs:
           # build.zig declares + wires the named module.
           grep -q 'const script__logger_mod = b.createModule' .labelle/null_desktop/build.zig
           grep -q 'overrideImport(game_mod, "script__logger"' .labelle/null_desktop/build.zig
+          # #1025: the shim exports the project's AssembledGame.
+          grep -qF 'pub const Game = if (@hasDecl(@import("root"), "Game")) @import("root").Game else engine.Game;' .labelle/null_desktop/game.zig
 
           cd .labelle/null_desktop
 
@@ -585,6 +589,21 @@ jobs:
             sed -i "s/${BAD}/${GOOD}/" build.zig.zon
           fi
           zig build
+          LABELLE_NULL_FRAMES=10 ./zig-out/bin/flows_smoke
+
+          # The tests target: same fixFingerprint dance, then compile and
+          # run tests/game_shim_test.zig against the tests `game` shim.
+          cd ../tests
+          set +e
+          ERR=$(zig build test 2>&1)
+          set -e
+          BAD=$(printf '%s\n' "$ERR" | grep -oE 'invalid fingerprint: 0x[0-9a-f]+' | head -1 | awk '{print $3}')
+          GOOD=$(printf '%s\n' "$ERR" | grep -oE 'use this value: 0x[0-9a-f]+' | head -1 | awk '{print $4}')
+          if [ -n "$BAD" ] && [ -n "$GOOD" ]; then
+            echo "labelle-cli-equivalent fixFingerprint: ${BAD} -> ${GOOD}"
+            sed -i "s/${BAD}/${GOOD}/" build.zig.zon
+          fi
+          zig build test --summary all
 
       # End-to-end test for PR #73's plugin-Controller machinery
       # (RFC-plugin-controllers §1–§2). Unlike the build-only examples
