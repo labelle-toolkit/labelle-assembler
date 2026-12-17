@@ -1,0 +1,116 @@
+# Platform providers (contract v1)
+
+A platform provider is a plugin that owns a target's platform layer: the
+toolchain settings a renderer's build script needs, native sources linked into
+the game, and a runtime module that the renderer and the game share. Examples
+are labelle-android (NDK, native app glue, JNI) and labelle-web (IndexedDB
+storage bridge). The assembler composes the provider generically: it reads
+manifests and names no package, NDK or Emscripten path
+(labelle-assembler#996, epic labelle-bgfx#301).
+
+## Declaring a provider
+
+A provider is an ordinary `.plugins` entry in `project.labelle`. Its
+`plugin.labelle` declares the targets it serves:
+
+```zig
+.platform = .{
+    .contract = 1,               // platform hook contract version
+    .targets = .{ "android" },   // android | wasm | desktop
+    .module = "labelle_android", // optional: module injected as `platform_provider`
+},
+```
+
+It must also ship `platform.hook.zig` at its package root. The hook may import
+`std` only; anything it needs from its own package goes through
+`ctx.provider_dep`.
+
+```zig
+const std = @import("std");
+
+/// Called before the backend's b.dependency.
+/// ctx: .platform (enum literal), .target, .optimize, .provider_dep
+pub fn configure(b: *std.Build, ctx: anytype) Configured { ... }
+
+/// Called once, after the game artifact exists and before the backend's post_wire.
+/// ctx: .platform, .target, .optimize, .provider_dep,
+///      .artifact, .root_module, .configured (configure's result)
+pub fn wire(b: *std.Build, ctx: anytype) void { ... }
+```
+
+`Configured` is any struct. If the backend declares `.platform_options` (see
+below), it needs a `dep_options` field carrying those names.
+
+## Selection
+
+- For each generate target, the provider is the declared plugin whose
+  `.platform.targets` contains that target.
+- **No provider:** the generated `build.zig` is byte-identical to a project
+  without this feature.
+- **Two providers for one target:** `error.MultiplePlatformProviders`. The
+  message names both plugins.
+- **A `.contract` this assembler does not implement:**
+  `error.PlatformContractUnsupported`.
+- **`.platform` without `platform.hook.zig`:** `error.PlatformHookMissing`.
+- **Tests target:** gets no provider.
+- **Other targets:** a provider stays a plain plugin on targets it does not
+  serve, so its `build.zig` must be inert there. For example, labelle-android
+  does no NDK discovery for desktop or wasm.
+
+## What the generated build does
+
+1. `resolve_target`, core/gfx/engine and plugin deps (the provider's included).
+2. `platform_provider_build_hook.configure(...)`, before the backend's
+   `b.dependency`.
+3. Backend `b.dependency`, with each `.platform_options` name forwarded as
+   `.<name> = platform_configured.dep_options.<name>`.
+4. When `.module` is set:
+   - the provider module goes through `unifyCoreDiamond`, so it uses the
+     game's `labelle-core` and `labelle-gfx`;
+   - the `platform_provider` key is replaced wherever a backend module (or
+     anything it imports) already declares it.
+5. Game artifact; when `.module` is set, its root module imports the provider
+   as `platform_provider`.
+6. `platform_provider_build_hook.wire(...)`, exactly once.
+7. The backend's `post_wire`.
+
+## Import key: `platform_provider`
+
+`platform_provider` is the single, fixed import name of the provider module:
+
+- in the game root module (`main.zig` and everything compiled into it);
+- in every backend module that declares the key.
+
+Generated game code that consumes a provider service imports it under this
+name. For Web storage (labelle-assembler#998), labelle-web declares its
+`storage` module as `.module`, and the generated code passes
+`@import("platform_provider")` to the engine as
+`storage.DefaultWith(.{ .web_bindings = ... })` (engine#977).
+
+A provider that uses `core.platform` needs labelle-core 3.2.0 or later. The
+injected core is the game's own, so the game pins the floor.
+
+## Backend side
+
+```zig
+.platform_options = .{ "ndk_sysroot" },
+```
+
+This field is optional in `backend.manifest.v2.zon`. Its names are build
+options the backend's own `build.zig` reads with `b.option`. A backend without
+it receives nothing, and released backends keep working unchanged. To receive
+the provider instead of a pinned copy, a renderer module declares the
+`platform_provider` import.
+
+## Fixture
+
+`test/platform_provider_tests.zig` generates the game `build.zig` for a fake
+backend (`backends/pp_v2`) and two fake providers
+(`test/fixtures/platform_provider`). It runs `zig build -l` on each and
+checks:
+
+- the hook order;
+- the forwarded option;
+- the injected runtime and shared core;
+- a C source added once, on wasm only;
+- no provider wiring on desktop.

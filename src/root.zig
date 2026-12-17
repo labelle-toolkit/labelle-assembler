@@ -80,6 +80,7 @@ test {
     _ = @import("junction.zig");
     _ = @import("plugin_manifest.zig");
     _ = @import("plugin_build_hook.zig");
+    _ = @import("platform_provider.zig");
     _ = @import("plugin_build_options.zig");
     _ = @import("plugin_build_steps.zig");
     // Pulls in the build_files/ sub-modules' inline tests (its own `test`
@@ -205,6 +206,8 @@ pub const describe = @import("describe.zig");
 pub const generation = @import("generation.zig");
 pub const HookRouteReport = hook_routes.Report;
 pub const generateBuildZig = build_files.generateBuildZig;
+/// Platform provider selection + staging (labelle-assembler#996).
+pub const platform_provider = @import("platform_provider.zig");
 pub const windows_icon_resource_block = build_files.windows_icon_resource_block;
 /// The gated window-icon statement the desktop loop setup emits (labelle-cli#359).
 pub const emitWindowIcon = @import("codegen/lifecycle/loop.zig").emitWindowIcon;
@@ -1292,6 +1295,13 @@ pub fn generate(
     defer allocator.free(plugin_hooks);
     for (plugin_hook_disc.items, 0..) |d, i| plugin_hooks[i] = .{ .plugin_name = d.plugin_name };
 
+    // Platform provider (labelle-assembler#996): the one declared plugin whose
+    // plugin.labelle `.platform` serves this target. Its `platform.hook.zig`
+    // configures the build before the backend dependency and wires the game
+    // artifact. None for the tests target; none declared = byte-identical output.
+    const platform_sel: ?platform_provider.Selected = if (is_tests_target) null else try platform_provider.select(allocator, cfg_modules, game_dir);
+    defer if (platform_sel) |sel| sel.deinit(allocator);
+
     // Plugin declarative build steps (labelle-assembler#586): load each
     // decl-module plugin's `plugin.labelle` `.build` block, gate platform
     // constraints, resolve the two placeholder roots,
@@ -1534,6 +1544,8 @@ pub fn generate(
         .promoted_scripts = promoted_scripts,
         .pack_modules = pack_modules.items,
         .plugin_hooks = plugin_hooks,
+        // Platform provider (#996): configure/inject/wire. Null → byte-identical.
+        .platform_provider = if (platform_sel) |sel| .{ .plugin_name = sel.plugin_name, .module = sel.module } else null,
         // Declarative plugin build steps (#586): system-command + artifact
         // link wiring emitted after the game artifact is assembled. Empty
         // when no plugin declares `.build` — byte-identical build.zig.
@@ -1569,6 +1581,9 @@ pub fn generate(
     // `@import` the codegen above emitted resolves in the real output dir.
     // Mirrors `stageBackendBuildHook`. No-op when no plugin ships a hook.
     try plugin_build_hook.stage(allocator, plugin_hook_disc.items, target_dir);
+
+    // Platform provider hook (#996): staged as `platform_provider_build_hook.zig`.
+    try platform_provider.stage(allocator, platform_sel, target_dir);
 
     // Plugin params modules (#591): render each resolved param set as
     // `plugin_<name>_params.zig` next to the generated build.zig, so the

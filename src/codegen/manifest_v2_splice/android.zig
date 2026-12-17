@@ -70,6 +70,7 @@ pub fn renderAndroidBackendDepV2(
     allocator: std.mem.Allocator,
     m: BackendManifestV2,
     cfg: ProjectConfig,
+    forward_platform: bool,
     w: anytype,
 ) !void {
     const android = m.platforms.android orelse return error.V2PlatformUnsupported;
@@ -82,6 +83,7 @@ pub fn renderAndroidBackendDepV2(
     for (opts) |opt| {
         try w.print(", .{s} = {s}", .{ opt.name, common.depOptionValue(opt.value, cfg) });
     }
+    if (forward_platform) try common.writePlatformOptionForwards(m.platform_options, w);
     try w.writeAll(" });\n");
 
     // GENERATED: provider module decls under their root alias.
@@ -232,7 +234,7 @@ test "artifactIdent: android decl + link sites sanitize a free-form name consist
         // Decl site: `const <ident> = backend_dep.artifact("<raw>");`
         var decl: std.Io.Writer.Allocating = .init(testing.allocator);
         defer decl.deinit();
-        try renderAndroidBackendDepV2(testing.allocator, m, cfg, &decl.writer);
+        try renderAndroidBackendDepV2(testing.allocator, m, cfg, false, &decl.writer);
         const decl_line = try testing.allocator.print(
             "    const {s} = backend_dep.artifact(\"{s}\");\n",
             .{ c.ident, c.raw },

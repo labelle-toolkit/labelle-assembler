@@ -567,3 +567,17 @@ test "renderPackageV2: an absent platform is unsupported" {
         renderPackageV2(m, .android, &aw.writer),
     );
 }
+
+/// Forward the backend-declared `.platform_options` (labelle-assembler#996)
+/// from the platform provider's `configure` result into the backend
+/// `b.dependency` literal. Called only when a provider is selected.
+pub fn writePlatformOptionForwards(names: []const []const u8, w: anytype) !void {
+    for (names) |name| try w.print(", .{s} = platform_configured.dep_options.{s}", .{ name, name });
+}
+
+test "writePlatformOptionForwards: each declared name reads the configure result" {
+    var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer out.deinit();
+    try writePlatformOptionForwards(&.{ "sysroot", "libc_file" }, &out.writer);
+    try std.testing.expectEqualStrings(", .sysroot = platform_configured.dep_options.sysroot, .libc_file = platform_configured.dep_options.libc_file", out.written());
+}
