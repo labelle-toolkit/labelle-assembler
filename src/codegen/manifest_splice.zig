@@ -339,7 +339,7 @@ test "loadProviderManifest: reads a v1 backend.manifest.zon's id + capabilities"
     defer freeProviderManifest(alloc, pm);
 
     try std.testing.expectEqualStrings("labelle.sdl", pm.id.?);
-    try std.testing.expectEqual(@as(usize, 6), pm.capabilities.len);
+    try std.testing.expectEqual(@as(usize, 5), pm.capabilities.len);
     try std.testing.expectEqual(config.Capability.screenshots, pm.capabilities[0]);
 }
 

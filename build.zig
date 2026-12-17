@@ -520,19 +520,6 @@ pub fn build(b: *std.Build) void {
         }
     }
 
-    // When `LABELLE_SDL2_LIB` is honoured (#879): the one rule the gamepad
-    // sim's build.zig imports through `labelle_sdl_gamepad`. The sim does not
-    // run in this gate (it is e2e-only), so the std-only helper's tests run
-    // here.
-    const sdl2_env_tests = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("backends/sdl_gamepad/sdl2_env.zig"),
-            .target = target,
-            .optimize = optimize,
-        }),
-    });
-    test_step.dependOn(&b.addRunArtifact(sdl2_env_tests).step);
-
     // manifest-v2 bgfx backend HOOK (epic #453 item 3, PR 10). bgfx's dedicated
     // hook (`backends/bgfx_v2/backend.hook.zig`) is a std-only file the generated v2
     // ANDROID build.zig `@import`s and calls (`resolve_target`/`post_wire`, design
