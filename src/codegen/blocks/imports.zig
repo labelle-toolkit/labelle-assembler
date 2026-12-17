@@ -160,6 +160,68 @@ pub fn Mixin(comptime Self: type) type {
             );
         }
 
+        /// Target-default persistent storage (labelle-assembler#998, epic
+        /// labelle-bgfx#301).
+        ///
+        /// Emits `pub const DefaultStorage` at the root of `main.zig`, so game
+        /// code reaches it as `@import("root").DefaultStorage`. It is
+        /// `engine.storage.DefaultWith(...)` (engine#977): native files, or
+        /// IndexedDB on the browser. Browser bindings come from the
+        /// project-selected platform provider, never from the renderer:
+        ///
+        /// - **wasm with a provider module:** `@import("platform_provider")` is
+        ///   passed as `.web_bindings` when it exposes the binding ABI
+        ///   (`begin`, `status`, `length`, `copy`, `release`;
+        ///   docs/persistent-blobs.md in labelle-engine). A provider without
+        ///   them leaves storage to the legacy lookup.
+        /// - **Every other case:** `.web_bindings = null` and no
+        ///   `platform_provider` import, so native builds see nothing web-only.
+        ///
+        /// `.backend = BackendGfx` keeps the legacy lookup for renderers that
+        /// still ship `PersistentStorage` (labelle-bgfx before #304). The
+        /// engine prefers the provider when both exist. An explicit
+        /// `options.store` still wins, and the instance owns the store's
+        /// lifetime, as `DefaultWith` defines. Engines without `DefaultWith`
+        /// fall back to `storage.Default(BackendGfx)`; engines without
+        /// `storage` get an empty struct.
+        ///
+        /// The provider's C bridge is not emitted here: the provider's
+        /// `platform.hook.zig` `wire` adds it once (labelle-web skips it when a
+        /// legacy renderer already compiles its own copy).
+        pub fn writeStorageBlock(self: *Self, w: anytype) !void {
+            const provider_bindings = self.cfg.platform == .wasm and self.platform_provider_module;
+            try w.writeAll(
+                \\
+                \\// --- Persistent storage (labelle-assembler#998) ---
+                \\// Game code: `@import("root").DefaultStorage.init(allocator, .{ .app_id = ... })`.
+                \\// Browser bindings come from the project's platform provider, not the renderer.
+                \\
+            );
+            if (provider_bindings) {
+                try w.writeAll(
+                    \\const labelle_storage_web_bindings: ?type = blk: {
+                    \\    const provider = @import("platform_provider");
+                    \\    for ([_][]const u8{ "begin", "status", "length", "copy", "release" }) |decl| {
+                    \\        if (!@hasDecl(provider, decl)) break :blk null;
+                    \\    }
+                    \\    break :blk provider;
+                    \\};
+                    \\
+                );
+            } else {
+                try w.writeAll("const labelle_storage_web_bindings: ?type = null;\n");
+            }
+            try w.writeAll(
+                \\pub const DefaultStorage = if (!@hasDecl(engine, "storage"))
+                \\    struct {}
+                \\else if (@hasDecl(engine.storage, "DefaultWith"))
+                \\    engine.storage.DefaultWith(.{ .web_bindings = labelle_storage_web_bindings, .backend = BackendGfx })
+                \\else
+                \\    engine.storage.Default(BackendGfx);
+                \\
+            );
+        }
+
         /// Event imports block.
         ///
         /// Use the file basename (no path escape) as the import alias so

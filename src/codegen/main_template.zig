@@ -113,6 +113,13 @@ pub threadlocal var tilemap_registrations: []const tilemap_scan.Registration = &
 /// byte-identical main.zig.
 pub threadlocal var i18n_enabled: bool = false;
 
+/// True when the generate target has a platform provider with a `.module`,
+/// injected into the game root as `platform_provider` (labelle-assembler#996).
+/// On wasm, `writeStorageBlock` offers that module to the engine as browser
+/// storage bindings (labelle-assembler#998). Same scoped-threadlocal pattern
+/// as `i18n_enabled`; false (the default) → no `platform_provider` import.
+pub threadlocal var platform_provider_module: bool = false;
+
 const ProjectConfig = config.ProjectConfig;
 const LayerDef = config.LayerDef;
 const ResourceDef = config.ResourceDef;
@@ -306,6 +313,7 @@ pub fn generateMainZigWithAnimations(
         // set by root.zig. False for every existing call site (tests,
         // preview, locale-less projects), so those emit byte-identical output.
         .i18n = i18n_enabled,
+        .platform_provider_module = platform_provider_module,
     };
 
     var data = tpl.TemplateData{
@@ -348,6 +356,8 @@ pub fn generateMainZigWithAnimations(
                 // External-backend contract guard (#386 Phase 6b) — emitted at
                 // module root alongside the hook imports, no-op for built-ins.
                 try c.writeBackendContractCheck(w);
+                // Target-default persistent storage (labelle-assembler#998).
+                try c.writeStorageBlock(w);
             }
         }.emit, &ctx, &ident_buf);
         try data.scalars.put("hook_imports_block", b);

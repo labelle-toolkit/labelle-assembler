@@ -87,6 +87,37 @@ name. For Web storage (labelle-assembler#998), labelle-web declares its
 `@import("platform_provider")` to the engine as
 `storage.DefaultWith(.{ .web_bindings = ... })` (engine#977).
 
+## Web storage
+
+Every generated `main.zig` declares `pub const DefaultStorage`. Game code
+reaches it as `@import("root").DefaultStorage` and calls
+`init(allocator, .{ .app_id = ... })` (labelle-assembler#998). It is
+`engine.storage.DefaultWith(.{ .web_bindings = ..., .backend = BackendGfx })`
+(engine >= 6.3.0, engine#977):
+
+- **wasm with a provider `.module`:** `@import("platform_provider")` is passed
+  as `.web_bindings` when it declares the binding ABI (`begin`, `status`,
+  `length`, `copy`, `release`; labelle-engine `docs/persistent-blobs.md`).
+  A provider module without them passes `null`: storage is optional.
+- **Desktop, Android and wasm without a provider:** `.web_bindings = null`, and
+  `main.zig` does not import `platform_provider` for storage.
+- **`.backend = BackendGfx`:** the legacy lookup, for renderers that still
+  declare `PersistentStorage` (labelle-bgfx before #304). The engine prefers
+  the provider when both exist.
+- **Older engines:** without `DefaultWith`, `DefaultStorage` is
+  `storage.Default(BackendGfx)`. Without `storage`, it is an empty struct.
+
+An explicit `options.store` still wins, and the instance owns the store's
+lifetime, as `DefaultWith` defines. The generated code adds no C source. The
+provider's `wire` compiles its bridge once. labelle-web skips its bridge when
+a module in the game graph already compiles one (labelle-bgfx before #304 does
+that). The symbols are therefore never duplicated during the transition.
+
+`test/web_storage_tests.zig` checks the emitted text per target. It also
+compiles the block against stub engines, renderers and providers: a substitute
+provider, a provider without the ABI, a renderer with no `PersistentStorage`,
+desktop without the provider module, and older engines.
+
 A provider that uses `core.platform` needs labelle-core 3.2.0 or later. The
 injected core is the game's own, so the game pins the floor.
 

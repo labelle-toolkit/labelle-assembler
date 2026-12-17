@@ -132,6 +132,12 @@ pub const Codegen = struct {
     // it (tests, preview, locale-less projects) emits byte-identical output.
     i18n: bool = false,
 
+    // Platform provider module injected into the game root as
+    // `platform_provider` (labelle-assembler#996). Set by `root.zig` via the
+    // module-level var. On wasm it is offered to the engine as the browser
+    // storage bindings (labelle-assembler#998); false by default.
+    platform_provider_module: bool = false,
+
     // Resolved hook dispatch order (labelle-assembler#723), built by
     // `blocks/hooks.zig:buildReceiverPlan`: the baseline sequence (root
     // hooks → pack hooks → priority-shaped flow tail) after any
@@ -198,6 +204,7 @@ pub const Codegen = struct {
     // Import + JSONC-scene blocks (codegen/blocks/imports.zig)
     pub const writeHookImportsBlock = ImportsMixin.writeHookImportsBlock;
     pub const writeBackendContractCheck = ImportsMixin.writeBackendContractCheck;
+    pub const writeStorageBlock = ImportsMixin.writeStorageBlock;
     pub const writeEventImportsBlock = ImportsMixin.writeEventImportsBlock;
     pub const writeEnumImportsBlock = ImportsMixin.writeEnumImportsBlock;
     pub const writeJsoncSceneBlock = ImportsMixin.writeJsoncSceneBlock;

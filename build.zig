@@ -498,6 +498,9 @@ pub fn build(b: *std.Build) void {
         // configured (`zig build -l`) against a fake backend and two
         // interchangeable fake providers, proving hook order and injection.
         "test/platform_provider_tests.zig",
+        // Target-default storage (#998): the emitted `DefaultStorage` block is
+        // compiled against stub engines, renderers and providers.
+        "test/web_storage_tests.zig",
     };
 
     const cursor_test_step = b.step("test-cursor", "Test generated cursor binding and startup ordering");
