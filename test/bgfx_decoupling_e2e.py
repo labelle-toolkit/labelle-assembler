@@ -23,7 +23,9 @@ only the exit status. Scenarios:
                   and a local override is honoured. Needs no NDK.
   android-build   Builds the Android graphs (needs ANDROID_NDK_HOME): new bgfx +
                   provider, and the transition pair old bgfx + new provider,
-                  each linking exactly one provider runtime.
+                  each linking exactly one provider runtime. Also a game with
+                  the gamepad plugin whose script fails to compile unless the
+                  plugin listens on the game's labelle-core (labelle-gamepad#22).
 
 Usage:
   python3 test/bgfx_decoupling_e2e.py --assembler-version 0.147.0 desktop wasm android-matrix
@@ -51,11 +53,31 @@ BGFX = '0.59.0'                # no labelle-android / labelle-web dependency (#3
 BGFX_BUNDLED_STORAGE = '0.58.0'  # last release that ships browser storage itself
 BGFX_PRE_PROVIDER = '0.56.0'   # last release that pins labelle-android itself
 ANDROID, ANDROID_PRE_CONTRACT = '0.11.0', '0.8.0'
+GAMEPAD = '0.5.0'              # first release exposing `android_core` (labelle-gamepad#49)
 WEB = '0.8.1'
 HERE = Path(__file__).resolve().parent
 PROVIDER_PACKAGES = ('labelle_android', 'labelle_web')
 # Optional since labelle-gamepad#1: a desktop game must not pull it either.
 DESKTOP_FORBIDDEN = PROVIDER_PACKAGES + ('labelle_gamepad',)
+
+# The gamepad plugin's Android source listens through `core.android`. Unless
+# the assembler rewrote the plugin's `labelle-core` import to the game's core,
+# that is a different module from the one bgfx dispatches to, and no input
+# ever arrives, silently (labelle-gamepad#22). This fails the compile instead.
+GAMEPAD_CORE_PROBE = '''const gamepad = @import("gamepad");
+const core = @import("labelle-core");
+
+pub const game_states = .{"playing"};
+
+pub fn tick(_: anytype, _: f32) void {
+    comptime {
+        const c = gamepad.android_core orelse
+            @compileError("gamepad: the Android source is not active in an Android build");
+        if (c != core.android)
+            @compileError("gamepad: the plugin listens on its own labelle-core, not the game's: no input would arrive");
+    }
+}
+'''
 
 SCENE = '''{
     "name": "main",
@@ -393,6 +415,18 @@ class Run:
                 print(f'  note {name}: bgfx {BGFX_PRE_PROVIDER} still fetches its own copy: {fetched}')
             else:
                 check(not fetched, f'{name}: the only labelle-android is the project provider')
+        # The gamepad plugin shares the game's labelle-core (labelle-gamepad#22).
+        # It reuses a-new-provider's home and Zig cache (its checks are done):
+        # a second cold Android build would not fit the lane's 15 minutes.
+        name = 'a-gamepad'
+        env = self.env('a-new-provider')
+        d = self.project(name, BGFX, [('android', 'github.com/labelle-toolkit/labelle-android', ANDROID),
+                                      ('gamepad', 'github.com/labelle-toolkit/labelle-gamepad', GAMEPAD)],
+                         script=GAMEPAD_CORE_PROBE)
+        self.generate(d, env, '--platform', 'android')
+        self.zig_build(d / '.labelle/bgfx_android', env, '-p', str(self.root / name / 'out'))
+        check(True, f'{name}: gamepad {GAMEPAD} listens on the game\'s core.android (the probe compiled)')
+
         # No provider declared: bgfx's build must say what to add, not fail somewhere deeper.
         d, env = self.root / 'a-new-none/project', self.env('a-new-none')
         rc, out = self.zig_build(d / '.labelle/bgfx_android', env, expect_ok=False)
