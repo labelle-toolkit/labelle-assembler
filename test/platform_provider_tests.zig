@@ -13,7 +13,10 @@
 //!   - the provider module replaces the backend's pinned `platform_provider`
 //!     in every backend module and in the game root, and shares the game core;
 //!   - the web provider contributes its C source once, on wasm only;
-//!   - a target with no provider (desktop) gets none of it.
+//!   - a target with no provider (desktop) gets none of it;
+//!   - a plugin's `.web_js` reaches the provider's `link` stage after
+//!     `post_wire` (labelle-assembler#1024), and a provider without `link`
+//!     stops the build.
 //! The selection errors (two providers, unsupported contract, missing hook)
 //! are unit-tested in src/platform_provider.zig.
 
@@ -44,10 +47,13 @@ fn gen(a: std.mem.Allocator, platform: generate.Platform, plugins: []const gener
     const cfg = generate.ProjectConfig{ .name = "pp", .ecs = .mock, .platform = platform, .backend_package = backend_pkg, .plugins = plugins };
     const selected = try pp.select(a, cfg, ".");
     errdefer if (selected) |s| s.deinit(a);
+    const web_js = try generate.plugin_web_js.collect(a, cfg, ".");
+    defer generate.plugin_web_js.freeEntries(a, web_js);
     const build_zig = try generate.generateBuildZig(a, cfg, .{
         .project_dir = ".",
         .backend_manifest_name = "backend.manifest.v2.zon",
         .platform_provider = if (selected) |s| .{ .plugin_name = s.plugin_name, .module = s.module } else null,
+        .plugin_web_js = web_js,
     });
     return .{ .build_zig = build_zig, .selected = selected };
 }
@@ -76,6 +82,7 @@ fn runConfigure(a: std.mem.Allocator, g: Generated) ![]const u8 {
         .{ "labelle_fakeandroid", fixture ++ "/fakeandroid" },
         .{ "labelle_fakeweb", fixture ++ "/fakeweb" },
         .{ "labelle_fakewebbare", fixture ++ "/fakewebbare" },
+        .{ "labelle_fakejs", fixture ++ "/fakejs" },
     };
     const out_abs = try tmp.dir.realPathFileAlloc(io, ".", a);
     defer a.free(out_abs);
@@ -238,4 +245,49 @@ test "the generated order: configure, backend dep, injection, wire, post_wire" {
         "backend_build_hook.post_wire(b, .{",
         "fn injectPlatformProvider(",
     });
+}
+
+const fakejs = generate.PluginDep{ .name = "fakejs", .repo = "local:" ++ fixture ++ "/fakejs" };
+
+test "wasm: a plugin's .web_js reaches the provider's link stage after post_wire, in order" {
+    const a = std.testing.allocator;
+    const plugins = [_]generate.PluginDep{ both_providers[1], fakejs };
+    const g = try gen(a, .wasm, &plugins);
+    defer g.deinit(a);
+    // Inside build(), after post_wire, before the helpers the footer appends.
+    try expectOrdered(g.build_zig, &.{
+        "backend_build_hook.post_wire(b, .{",
+        "if (!@hasDecl(platform_provider_build_hook, \"link\"))",
+        "plugin_fakejs_dep.path(\"web/fakejs.lib.js\")",
+        "plugin_fakejs_dep.path(\"web/more.lib.js\")",
+        "plugin_fakejs_dep.path(\"web/fakejs.pre.js\")",
+        "fn unifyCoreDiamond(",
+    });
+    const events = try runConfigure(a, g);
+    defer a.free(events);
+    try expectOrdered(events, &.{
+        "pp-event: backend-post_wire platform=wasm",
+        "pp-event: provider-link library=fakejs.lib.js library=more.lib.js pre=fakejs.pre.js",
+    });
+}
+
+test "desktop and android ignore .web_js; no .web_js emits no link call" {
+    const a = std.testing.allocator;
+    const with_js = [_]generate.PluginDep{ both_providers[0], both_providers[1], fakejs };
+    for ([_]generate.Platform{ .desktop, .android }) |platform| {
+        const g = try gen(a, platform, &with_js);
+        defer g.deinit(a);
+        try std.testing.expect(std.mem.indexOf(u8, g.build_zig, ".link(b,") == null);
+    }
+    const g = try gen(a, .wasm, &both_providers);
+    defer g.deinit(a);
+    try std.testing.expect(std.mem.indexOf(u8, g.build_zig, ".link(b,") == null);
+}
+
+test "wasm: a provider without a link stage stops the build when plugins declare .web_js" {
+    const a = std.testing.allocator;
+    const plugins = [_]generate.PluginDep{ .{ .name = "fakewebbare", .repo = "local:" ++ fixture ++ "/fakewebbare" }, fakejs };
+    const g = try gen(a, .wasm, &plugins);
+    defer g.deinit(a);
+    try std.testing.expectError(error.GeneratedBuildFailed, runConfigure(a, g));
 }

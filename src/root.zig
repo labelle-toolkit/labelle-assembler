@@ -35,6 +35,7 @@ const constants_phase = @import("constants_phase.zig");
 // the generated module's [:0] contract (flying-platform#786 friction #3).
 pub const i18n_phase = @import("i18n_phase.zig");
 const plugin_build_hook = @import("plugin_build_hook.zig");
+pub const plugin_web_js = @import("plugin_web_js.zig");
 const plugin_build_options = @import("plugin_build_options.zig");
 pub const plugin_build_steps = @import("plugin_build_steps.zig");
 const manifest_splice = @import("codegen/manifest_splice.zig");
@@ -82,6 +83,7 @@ test {
     _ = @import("plugin_manifest.zig");
     _ = @import("plugin_build_hook.zig");
     _ = @import("platform_provider.zig");
+    _ = @import("plugin_web_js.zig");
     _ = @import("plugin_build_options.zig");
     _ = @import("plugin_build_steps.zig");
     // Pulls in the build_files/ sub-modules' inline tests (its own `test`
@@ -1310,6 +1312,21 @@ pub fn generate(
     const platform_sel: ?platform_provider.Selected = if (is_tests_target) null else try platform_provider.select(allocator, cfg_modules, game_dir);
     defer if (platform_sel) |sel| sel.deinit(allocator);
 
+    // Plugin JavaScript (labelle-assembler#1024): the `.web_js` files of the
+    // declared plugins, for a wasm generate only (other targets ignore it).
+    // The provider's `link` stage adds them to the emcc link, so they need
+    // one. None declared = byte-identical output.
+    const web_js_entries: []const plugin_web_js.Entry = if (is_tests_target) &.{} else try plugin_web_js.collect(allocator, cfg_modules, game_dir);
+    defer plugin_web_js.freeEntries(allocator, web_js_entries);
+    if (web_js_entries.len != 0 and platform_sel == null) {
+        std.debug.print(
+            "labelle-assembler: plugin '{s}' declares JavaScript for wasm builds (`.web_js`), but the project has no platform provider for wasm to link it. " ++
+                "Add the `web` plugin (labelle-web) to .plugins.\n",
+            .{web_js_entries[0].plugin_name},
+        );
+        return error.PluginWebJsNeedsPlatformProvider;
+    }
+
     // Plugin declarative build steps (labelle-assembler#586): load each
     // decl-module plugin's `plugin.labelle` `.build` block, gate platform
     // constraints, resolve the two placeholder roots,
@@ -1546,6 +1563,8 @@ pub fn generate(
         // link wiring emitted after the game artifact is assembled. Empty
         // when no plugin declares `.build` — byte-identical build.zig.
         .plugin_build_steps = plugin_build_wirings.items,
+        // Plugin JavaScript (#1024): the provider's `link` stage call.
+        .plugin_web_js = web_js_entries,
         // Manifest-driven backend splice (assembler#378): pass the project
         // root so the splice can locate `backend.manifest.zon` + fragments.
         // Only consulted when the gate (desktop + manifest present) fires.
