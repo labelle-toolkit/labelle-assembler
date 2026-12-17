@@ -42,8 +42,8 @@
         // -C ../flow-codegen rev-parse <sha>`). Truncated/typo'd
         // shas surface as EndOfStream, not a clear "not found".
         .flow_codegen = .{
-            .url = "git+https://github.com/labelle-toolkit/flow-codegen.git?ref=v0.4.0#3828eed9954a391dd26a5b53c03509b7c95d88d7",
-            .hash = "flow_codegen-0.4.0-PFKUp2EuDADE9Tz6STtYrTSVhHAN2tWw3xnu9SPqH7iM",
+            .url = "git+https://github.com/labelle-toolkit/flow-codegen.git?ref=v0.5.0#91f740b5070aa8040e082906a038ae9b8650c875",
+            .hash = "flow_codegen-0.5.0-PFKUp34tDADirXGtjj_F0M8hsONSuqpGsebAiHFsMUNi",
         },
     },
     .paths = .{

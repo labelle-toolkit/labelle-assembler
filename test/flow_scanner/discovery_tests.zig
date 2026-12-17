@@ -397,6 +397,28 @@ pub const FlowScanner = struct {
         try std.testing.expect(std.mem.indexOf(u8, move, "gamepad") == null);
     }
 
+    test "IsGamepadButtonReleased renders labelle-gamepad's isButtonReleased (flow-codegen >= 0.5.0)" {
+        const allocator = std.testing.allocator;
+        var tmp = std.testing.tmpDir(.{});
+        defer tmp.cleanup();
+        const fx = try setupFixture(allocator, &tmp);
+        defer allocator.free(fx.game_dir);
+        defer allocator.free(fx.target_dir);
+        const released = try std.mem.replaceOwned(u8, allocator, gamepad_flow_body, "IsGamepadButtonDown", "IsGamepadButtonReleased");
+        defer allocator.free(released);
+        try writeSample(tmp.dir, "game/scripts/flows/pad.flow.jsonc", released);
+
+        var result = try flow_scanner.scanAndEmitFor(allocator, fx.game_dir, fx.target_dir, &.{}, &.{"gamepad"});
+        defer result.deinit();
+
+        const io = std.testing.io;
+        const out = try tmp.dir.readFileAlloc(io, "game/scripts/flows/pad.zig", allocator, .limited(1 << 20));
+        defer allocator.free(out);
+        try std.testing.expect(std.mem.indexOf(u8, out, "__gamepad_plugin.isButtonReleased(0, .right_face_down)") != null);
+        // Like every gamepad node, it needs the plugin declared.
+        try std.testing.expectError(error.MissingPlugin, flow_scanner.scanAndEmitFor(allocator, fx.game_dir, fx.target_dir, &.{}, &.{}));
+    }
+
     test "a gamepad flow in a project without labelle-gamepad is MissingPlugin, with a generic hint (#1001)" {
         const allocator = std.testing.allocator;
         var tmp = std.testing.tmpDir(.{});
