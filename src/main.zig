@@ -69,7 +69,14 @@ const describe_cmd = @import("describe_cmd.zig");
 /// Additive: an older CLI never passes the flag and writes `<stem>.astc`,
 /// which is still found. A CLI that writes per-block names (labelle-cli#401)
 /// or passes the flag requires protocol >= 8.
-pub const PROTOCOL_VERSION: u32 = 8;
+///
+/// v9 (labelle-assembler#992): the ASTC block rule reads `.texture_caps` from
+/// `backend.manifest.v2.zon` when that file declares the section, else from
+/// `backend.manifest.zon`. Additive for every backend released so far (none
+/// declares the section in its v2 manifest). A CLI that reads the v2 section
+/// (labelle-cli#592) requires protocol >= 9 to do so, or it would encode a
+/// block this assembler does not look for.
+pub const PROTOCOL_VERSION: u32 = 9;
 
 const usage =
     \\labelle-assembler — code generator for the labelle game toolkit
