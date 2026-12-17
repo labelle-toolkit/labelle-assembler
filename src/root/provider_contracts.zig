@@ -455,7 +455,7 @@ test "floorProblem refuses core 4.0.0 + bgfx 0.56.0 generated for android with n
         .backend = .bgfx,
         .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.56.0" },
         .core_version = "4.0.0",
-        .engine_version = "7.0.0",
+        .engine_version = config.ENGINE_VERSION,
         .gfx_version = config.GFX_VERSION,
     };
     try std.testing.expect((try floorProblem(arena_state.allocator(), cfg, false)) == null);

@@ -1419,7 +1419,11 @@ pub const ProjectConfig = struct {
             // 0.58.0 drops `backendContext()` (labelle-bgfx#311), which built
             // the `AndroidBackendContext` core 4.0.0 deletes; core 4.0.0, the
             // scaffold default, floors bgfx >= 0.58.0 on Android.
-            .bgfx => .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.58.0" },
+            //
+            // 0.59.2 is the default paired with engine 8.0.0 / gfx 4.0.0
+            // (typed TextureId, labelle-gfx#328); it also gates the Android
+            // audio thread on pause (labelle-bgfx#321).
+            .bgfx => .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.59.2" },
             // 0.4.0 was the first labelle-wgpu on Zig 0.17.1 (core 3.0.0, the
             // labelle-toolkit/wgpu_native_zig fork). 0.6.0 adds screenshots,
             // miniaudio output with OGG/MP3, TTF fonts and the SDL gamepad

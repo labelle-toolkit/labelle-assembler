@@ -660,6 +660,13 @@ const TrioFloor = struct {
 /// that compiles — hence the assertion, with the distinction recorded here
 /// so nobody later "fixes" a legitimate compile failure by relaxing it.
 ///
+/// gfx >= 4.0.0 floors engine >= 8.0.0 — COMPILE BREAK (labelle-gfx#328
+/// P4, labelle-engine#983): gfx 4.0.0's `drawMesh` / `drawScreenTexture`
+/// seams take core's typed `TextureId`, and engine 7.x passes a bare `u32`
+/// (verified: engine 7.0.0 + gfx 4.0.0 fails in `mesh_mixin` and
+/// `ui_kit_mixin`). The reverse pairing, engine 8.0.0 on gfx 3.x, builds:
+/// the engine normalizes onto a `u32` seam.
+///
 /// core >= 4.0.0 floors engine >= 7.0.0 — CURATED (labelle-core#90,
 /// labelle-engine#958): core 4.0.0 deletes the gamepad contract and the
 /// `android_backend` seam, and engine 7.0.0 is the release built without
@@ -668,6 +675,7 @@ const TrioFloor = struct {
 /// analyzed; verified by building engine 6.3.0's suite against core 4.0.0:
 /// only the gamepad tests fail), so it is not a compile break.
 const trio_floors = [_]TrioFloor{
+    .{ .subject = .gfx, .subject_at_least = "4.0.0", .requires = .engine, .floor = "8.0.0", .severity = .compile_break, .why = "gfx 4.0.0's renderer seams (`drawMesh`, `drawScreenTexture`) take core's typed `TextureId`; an engine below 8.0.0 still passes a bare `u32` and fails to compile" },
     .{ .subject = .core, .subject_at_least = "4.0.0", .requires = .engine, .floor = "7.0.0", .severity = .curated, .why = "core 4.0.0 drops the gamepad contract; engine 7.0.0 is the release built without it, and an older engine breaks as soon as the game calls its gamepad API" },
     .{ .subject = .engine, .subject_at_least = "4.1.0", .requires = .core, .floor = "2.2.0", .severity = .compile_break, .why = "engine 4.1.0 uses core CursorControls, which only core >= 2.2.0 declares" },
     .{ .subject = .gfx, .subject_at_least = "2.0.0", .requires = .core, .floor = "2.0.0", .severity = .compile_break, .why = "gfx 2.x dispatches material draws through core's `shader_material` contract, which only core >= 2.0.0 declares" },
@@ -1159,7 +1167,7 @@ test "bgfx >= 0.58.0 floors the assembler at 0.145.0 on Android — labelle-asse
         .backend = .bgfx,
         .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.58.0" },
         .core_version = "4.0.0",
-        .engine_version = "7.0.0",
+        .engine_version = config.ENGINE_VERSION,
         .gfx_version = config.GFX_VERSION,
         .assembler_version = "0.145.0",
         .plugins = &.{.{ .name = "android", .repo = "github.com/labelle-toolkit/labelle-android", .version = "0.11.0" }},
@@ -1194,7 +1202,7 @@ test "core >= 4.0.0 floors bgfx at 0.58.0 on Android — labelle-assembler#955" 
         .backend = .bgfx,
         .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.58.0" },
         .core_version = "4.0.0",
-        .engine_version = "7.0.0",
+        .engine_version = config.ENGINE_VERSION,
         .gfx_version = config.GFX_VERSION,
         .assembler_version = "0.145.0",
         .plugins = &.{.{ .name = "android", .repo = "github.com/labelle-toolkit/labelle-android", .version = "0.11.0" }},
@@ -1248,7 +1256,7 @@ test "a project with no android plugin or block, generated for android, is judge
         .backend = .bgfx,
         .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.56.0" },
         .core_version = "4.0.0",
-        .engine_version = "7.0.0",
+        .engine_version = config.ENGINE_VERSION,
         .gfx_version = config.GFX_VERSION,
         .assembler_version = "0.143.0",
     };
@@ -1284,6 +1292,19 @@ test "core >= 4.0.0 curates engine >= 7.0.0 — labelle-assembler#955" {
     try std.testing.expectEqual(FloorSeverity.curated, t.severity());
     // Engine 7 on core 3.2 is not this floor's business.
     try std.testing.expect((try trioFloorViolation("3.2.0", "6.2.2", "3.0.0")) == null);
+}
+
+test "gfx >= 4.0.0 hard-floors engine >= 8.0.0 — labelle-gfx#328 P4" {
+    // The new scaffold set is clean.
+    try std.testing.expect((try trioFloorViolation("4.0.0", "8.0.0", "4.0.0")) == null);
+    // gfx 4 under engine 7 does not compile (typed TextureId seams).
+    const t = (try trioFloorViolation("4.0.0", "7.0.0", "4.0.0")) orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqual(FloorSeverity.compile_break, t.severity());
+    try std.testing.expectEqualStrings("8.0.0", t.floor.floor);
+    // Engine 8 on gfx 3 builds (u32 seam, normalized), so no floor.
+    try std.testing.expect((try trioFloorViolation("4.0.0", "8.0.0", "3.2.1")) == null);
+    // The previous curated set stays coherent.
+    try std.testing.expect((try trioFloorViolation("4.0.0", "7.0.0", "3.0.0")) == null);
 }
 
 test "the resolved-config gate judges an explicit .backend_package init can never see — #739" {
@@ -1404,11 +1425,19 @@ test "init refuses --engine-version=2.12.2 under the 2.0.0 core/gfx defaults wit
     const v = (try trioFloorViolation(config.CORE_VERSION, "2.12.2", config.GFX_VERSION)) orelse return error.TestUnexpectedResult;
     try std.testing.expectEqual(FloorSeverity.compile_break, v.severity());
     try std.testing.expectEqual(TrioPackage.engine, v.floor.requires);
-    try std.testing.expectEqualStrings("3.0.0", v.floor.floor);
+    // Under the gfx 4.0.0 default the FIRST floor hit is the newest one
+    // (gfx >= 4.0.0 needs engine >= 8.0.0), the most useful to name.
+    try std.testing.expectEqualStrings("8.0.0", v.floor.floor);
     const msg = v.describe(&buf);
-    try std.testing.expect(std.mem.startsWith(u8, msg, "labelle-gfx " ++ config.GFX_VERSION ++ " requires labelle-engine >= 3.0.0; got core " ++ config.CORE_VERSION ++ " / engine 2.12.2 / gfx " ++ config.GFX_VERSION ++ " ("));
-    try std.testing.expect(std.mem.indexOf(u8, msg, "PixelWater") != null);
+    try std.testing.expect(std.mem.startsWith(u8, msg, "labelle-gfx " ++ config.GFX_VERSION ++ " requires labelle-engine >= 8.0.0; got core " ++ config.CORE_VERSION ++ " / engine 2.12.2 / gfx " ++ config.GFX_VERSION ++ " ("));
+    try std.testing.expect(std.mem.indexOf(u8, msg, "TextureId") != null);
     try std.testing.expect(std.mem.indexOf(u8, msg, "Pass --engine-version=" ++ config.ENGINE_VERSION) != null);
+
+    // The 2.0.0-line floor itself, under a gfx 3.x pin: still the PixelWater one.
+    const pw = (try trioFloorViolation(config.CORE_VERSION, "2.12.2", "3.0.0")) orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqual(FloorSeverity.compile_break, pw.severity());
+    try std.testing.expectEqualStrings("3.0.0", pw.floor.floor);
+    try std.testing.expect(std.mem.indexOf(u8, pw.describe(&buf), "PixelWater") != null);
 
     // The other direction and the other package: an old gfx or core under
     // the new engine is refused too, naming the right flag.
@@ -1627,7 +1656,7 @@ test "pinAtLeast normalizes the abbreviated `X.Y` pin form, and names a bad one 
 
 // ── absent `.backend` defaults to bgfx (2026-09-27) ──────────────────
 
-test "a project.labelle with NO .backend resolves to bgfx and the builtin bgfx 0.58.0 package" {
+test "a project.labelle with NO .backend resolves to bgfx and the builtin bgfx 0.59.2 package" {
     const alloc = std.testing.allocator;
     var arena = std.heap.ArenaAllocator.init(alloc);
     defer arena.deinit();
@@ -1647,11 +1676,11 @@ test "a project.labelle with NO .backend resolves to bgfx and the builtin bgfx 0
     try std.testing.expectEqual(config.ProjectConfig.default_backend, cfg.effectiveBackend().?);
     try std.testing.expectEqual(config.Backend.bgfx, cfg.effectiveBackend().?);
 
-    // ...and it resolves to the builtin official bgfx provider at 0.58.0.
+    // ...and it resolves to the builtin official bgfx provider at 0.59.2.
     const bp = cfg.effectiveBackendPackage() orelse return error.TestUnexpectedResult;
     try std.testing.expectEqualStrings("bgfx", bp.name);
     try std.testing.expectEqualStrings("github.com/labelle-toolkit/labelle-bgfx", bp.repo);
-    try std.testing.expectEqualStrings("0.58.0", bp.version);
+    try std.testing.expectEqualStrings("0.59.2", bp.version);
     try std.testing.expectEqual(config.Backend.bgfx, officialBackendOf(bp).?);
     try std.testing.expectEqualStrings("bgfx", cfg.backendName());
     try std.testing.expect(cfg.isEnumTagBacked());
@@ -1692,11 +1721,11 @@ test "a project with NO .backend and a core below bgfx's floor is refused with a
     const v = vd.backend orelse return error.TestUnexpectedResult;
     try std.testing.expectEqual(FloorSeverity.compile_break, v.severity);
     try std.testing.expectEqualStrings("bgfx", v.backend);
-    try std.testing.expectEqualStrings("0.58.0", v.backend_version);
+    try std.testing.expectEqualStrings("0.59.2", v.backend_version);
     try std.testing.expectEqualStrings("3.2.0", v.core_floor);
     var buf: [512]u8 = undefined;
     const msg = v.describe(&buf);
-    try std.testing.expect(std.mem.startsWith(u8, msg, "bgfx 0.58.0 requires labelle-core >= 3.2.0; got 2.0.0 ("));
+    try std.testing.expect(std.mem.startsWith(u8, msg, "bgfx 0.59.2 requires labelle-core >= 3.2.0; got 2.0.0 ("));
     try std.testing.expect(std.mem.indexOf(u8, msg, "--core-version=3.2.0") != null);
     // (`enforce` is `verdict` + the log line; calling it here would log an
     // error, which the test runner counts as a failure.)
