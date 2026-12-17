@@ -72,7 +72,10 @@
 //!
 //! Any other `{...}` token — and any stray `{`/`}` — is rejected at
 //! generate time (`error.PluginBuildUnknownPlaceholder`), so a typo'd
-//! placeholder can never silently reach the emitted argv.
+//! placeholder can never silently reach the emitted argv. That includes
+//! `{crystal_target}` and `{crystal_env:NAME}`, which the native-scripting
+//! era added and labelle-assembler#928 removed: their diagnostic names the
+//! removal (`removedPlaceholderHint`).
 //!
 //! ── Per-OS system libraries (`.system_libs`) ────────────────────────────
 //! A linked artifact may need SYSTEM libraries resolved at the game's
@@ -93,6 +96,19 @@
 //! ONE generated build.zig carries every OS's arm and the resolved target
 //! picks. Requires `.link != .none` — system libs accompany a consumed
 //! artifact, they are not a standalone mechanism.
+//!
+//! ── Library search paths (`.library_paths`) ─────────────────────────────
+//! Plain directories the game's final link searches when the step's
+//! artifact is linked (a toolchain whose runtime libraries live outside the
+//! default search path). Literal paths only, emitted verbatim as
+//! `addLibraryPath`; no placeholders. Requires `.link != .none`.
+//!
+//! ── Per-OS steps (`.os`) ─────────────────────────────────────────────────
+//! A step may narrow itself to target OSes (`.os = .{ "macos" }`, the
+//! `.system_libs` vocabulary). Unlike `.platforms`, an OS miss FILTERS the
+//! step out instead of failing the generate, so a plugin can declare one
+//! variant per OS (e.g. a post-link pass that is `ld -r` on macOS and
+//! `objcopy` on linux) and exactly the matching one is emitted.
 //!
 //! ── Determinism & safety posture ────────────────────────────────────────
 //! Commands are DECLARED argv arrays in a manifest you can read: no shell
@@ -146,25 +162,24 @@ pub const CACHE_DIR_NAME = "plugin-build";
 pub const PLACEHOLDER_CACHE = "{cache}";
 pub const PLACEHOLDER_PACKAGE = "{package}";
 pub const PLACEHOLDER_TARGET = "{target}";
-/// The crystal `--target` triple for the resolved zig target
-/// (labelle-engine#741): `<arch>-apple-darwin` / `<arch>-linux-gnu`,
-/// arch ∈ {aarch64, x86_64}.
-/// Substituted at build time (a shared const in the generated build.zig
-/// that @panics with a pointed message on an unsupported cross-configure;
-/// the generate-time `.os` + platform gates keep supported projects from
-/// reaching it).
-pub const PLACEHOLDER_CRYSTAL_TARGET = "{crystal_target}";
 /// Prefix of the parameterized `{staticlib:NAME}` form (module doc): the
 /// target OS's static-library filename for NAME, resolved at build time.
 pub const PLACEHOLDER_STATICLIB_PREFIX = "{staticlib:";
-/// Prefix of the parameterized `{crystal_env:VAR}` form — legal ONLY as a
-/// whole `.library_paths` entry (never in argv/artifact/cwd): resolved AT
-/// GENERATE by running `crystal env VAR` and splitting the output on `:`
-/// (one path per entry, empties skipped, whitespace trimmed.
-/// `CRYSTAL_LIBRARY_PATH` is a colon-separated LIST; a whole-value
-/// addLibraryPath would turn any multi-entry environment into one bogus
-/// literal path and lose gc/pcre2 at the final link).
-pub const PLACEHOLDER_CRYSTAL_ENV_PREFIX = "{crystal_env:";
+
+/// Placeholders the native-scripting era added and labelle-assembler#928
+/// removed. Not part of the language: they fail like any unknown token, with
+/// this hint in the diagnostic.
+const removed_placeholders = [_][]const u8{ "{crystal_target}", "{crystal_env:" };
+
+/// The removal hint for `text`, when it carries a removed placeholder.
+pub fn removedPlaceholderHint(text: []const u8) ?[]const u8 {
+    for (removed_placeholders) |ph| {
+        if (std.mem.indexOf(u8, text, ph) != null)
+            return "\n  ({crystal_target} and {crystal_env:NAME} were removed in labelle-assembler#928: " ++
+                "map the triple from {target} in the command, and list library paths literally)";
+    }
+    return null;
+}
 
 /// How the generated build consumes a step's produced artifact.
 /// `static_lib` and `object` both wire through `addObjectFile` (zig's
@@ -209,16 +224,14 @@ pub const Step = struct {
     /// step's artifact is linked (module doc). Requires `link != .none`.
     system_libs: SystemLibs = .{},
     /// Library SEARCH paths the game's final link needs when this step's
-    /// artifact is linked (crystal's runtime libs live wherever the
-    /// toolchain keeps them). Each entry is EITHER a literal path or the
-    /// whole-entry `{crystal_env:VAR}` token, resolved at generate time
-    /// (module doc). Requires `link != .none`, like `system_libs`.
+    /// artifact is linked (module doc). Literal paths, no placeholders.
+    /// Requires `link != .none`, like `system_libs`.
     library_paths: []const []const u8 = &.{},
     /// Target-OS allowlist (`macos`/`linux`/`windows` — the `SystemLibs`
     /// vocabulary). Empty = all OSes. Steps whose allowlist excludes the
-    /// generate's target OS are NOT emitted (the crystal main-localization
-    /// pass differs per OS: `ld -r` on macOS, `objcopy` on linux — one
-    /// step each, exactly one selected). Orthogonal to `.platforms`
+    /// generate's target OS are NOT emitted (a pass that differs per OS is
+    /// declared once per OS, and exactly one is selected; module doc).
+    /// Orthogonal to `.platforms`
     /// (labelle platform: desktop/android/…): `.os` narrows WITHIN
     /// desktop.
     os: []const []const u8 = &.{},
@@ -267,8 +280,7 @@ const ZonBuildBlock = struct {
 //   error.PluginBuildUnknownOs           — an `.os` entry outside the
 //                                          macos/linux/windows vocabulary
 //   error.PluginBuildBadLibraryPath      — a `.library_paths` entry that is
-//                                          neither a plain path nor a whole
-//                                          `{crystal_env:VAR}` token
+//                                          not a plain path
 //   error.PluginBuildLibraryPathsWithoutLink — `.library_paths` on a step
 //                                          with link == .none
 //
@@ -278,9 +290,6 @@ const ZonBuildBlock = struct {
 //                                          allowlist (`stepAllowsPlatform`)
 //   error.PluginBuildMissingCwd          — a declared cwd does not exist in
 //                                          the staged package
-//   error.CrystalEnvUnavailable          — a `{crystal_env:VAR}` entry
-//                                          needs `crystal env`, which is
-//                                          not runnable on this host
 
 fn diag(comptime fmt: []const u8, args: anytype) void {
     std.debug.print("labelle: " ++ fmt ++ "\n", args);
@@ -294,7 +303,7 @@ fn diag(comptime fmt: []const u8, args: anytype) void {
 /// language; a malformed staticlib token (empty/unsafe NAME, no closing
 /// brace) is NOT a placeholder and fails `validatePlaceholders`.
 pub fn placeholderAt(text: []const u8, i: usize) ?[]const u8 {
-    const candidates = [_][]const u8{ PLACEHOLDER_CACHE, PLACEHOLDER_PACKAGE, PLACEHOLDER_TARGET, PLACEHOLDER_CRYSTAL_TARGET };
+    const candidates = [_][]const u8{ PLACEHOLDER_CACHE, PLACEHOLDER_PACKAGE, PLACEHOLDER_TARGET };
     for (candidates) |ph| {
         if (std.mem.startsWith(u8, text[i..], ph)) return ph;
     }
@@ -337,101 +346,6 @@ pub fn containsStaticlibPlaceholder(text: []const u8) bool {
         }
     }
     return false;
-}
-
-// ── {crystal_env:VAR} (.library_paths entries) ─────────────────────────
-
-/// True when `entry` is EXACTLY one well-formed `{crystal_env:VAR}` token
-/// (VAR: [A-Z0-9_], 1..64). The token is whole-entry only — it expands to
-/// a LIST of paths, so embedding it mid-path is meaningless.
-pub fn isCrystalEnvToken(entry: []const u8) bool {
-    if (!std.mem.startsWith(u8, entry, PLACEHOLDER_CRYSTAL_ENV_PREFIX)) return false;
-    if (entry.len < PLACEHOLDER_CRYSTAL_ENV_PREFIX.len + 2) return false;
-    if (entry[entry.len - 1] != '}') return false;
-    const name = entry[PLACEHOLDER_CRYSTAL_ENV_PREFIX.len .. entry.len - 1];
-    if (name.len == 0 or name.len > 64) return false;
-    for (name) |c| {
-        const ok = (c >= 'A' and c <= 'Z') or (c >= '0' and c <= '9') or c == '_';
-        if (!ok) return false;
-    }
-    return true;
-}
-
-/// The VAR of a `{crystal_env:VAR}` entry (`isCrystalEnvToken` must hold).
-pub fn crystalEnvVar(entry: []const u8) []const u8 {
-    return entry[PLACEHOLDER_CRYSTAL_ENV_PREFIX.len .. entry.len - 1];
-}
-
-/// Append the entries of a colon-separated crystal path value to `out`
-/// (owned dupes): one path per entry, empties skipped, whitespace (the
-/// trailing newline of `crystal env` output) trimmed.
-pub fn appendCrystalPathEntries(
-    allocator: std.mem.Allocator,
-    value: []const u8,
-    out: *std.ArrayList([]const u8),
-) !void {
-    var it = std.mem.tokenizeScalar(u8, value, ':');
-    while (it.next()) |raw| {
-        const entry = std.mem.trim(u8, raw, " \t\r\n");
-        if (entry.len == 0) continue;
-        const owned = try allocator.dupe(u8, entry);
-        errdefer allocator.free(owned);
-        try out.append(allocator, owned);
-    }
-}
-
-/// TEST SEAM: when set, `resolveCrystalEnv` splits THIS value instead of
-/// running `crystal env` — the suite must not depend on a crystal
-/// toolchain (the same override-instead-of-exec pattern as the declare
-/// phase's runner seam). Production never sets it.
-pub threadlocal var crystal_env_output_override: ?[]const u8 = null;
-
-/// Resolve one `{crystal_env:VAR}` token: run `crystal env VAR` and append
-/// the split entries (`appendCrystalPathEntries`) to `out`. A host without
-/// a runnable `crystal` fails pointedly — the step that declared the token
-/// cannot produce a linkable game without the toolchain's library dirs.
-pub fn resolveCrystalEnv(
-    allocator: std.mem.Allocator,
-    plugin_name: []const u8,
-    step_name: []const u8,
-    var_name: []const u8,
-    out: *std.ArrayList([]const u8),
-) !void {
-    if (crystal_env_output_override) |v| {
-        return appendCrystalPathEntries(allocator, v, out);
-    }
-
-    const io = config.globalIo();
-    const result = std.process.run(allocator, io, .{
-        .argv = &.{ "crystal", "env", var_name },
-    }) catch |err| {
-        diag(
-            "plugin '{s}' step '{s}' needs `crystal env {s}` ({{crystal_env:{s}}} in .library_paths), " ++
-                "but `crystal` could not be run: {s}\n" ++
-                "  install the crystal toolchain (https://crystal-lang.org/install/) or drop the step",
-            .{ plugin_name, step_name, var_name, var_name, @errorName(err) },
-        );
-        return error.CrystalEnvUnavailable;
-    };
-    defer allocator.free(result.stdout);
-    defer allocator.free(result.stderr);
-    switch (result.term) {
-        .exited => |code| if (code != 0) {
-            diag(
-                "plugin '{s}' step '{s}': `crystal env {s}` exited {d}\n{s}",
-                .{ plugin_name, step_name, var_name, code, result.stderr },
-            );
-            return error.CrystalEnvUnavailable;
-        },
-        else => {
-            diag(
-                "plugin '{s}' step '{s}': `crystal env {s}` terminated abnormally",
-                .{ plugin_name, step_name, var_name },
-            );
-            return error.CrystalEnvUnavailable;
-        },
-    }
-    try appendCrystalPathEntries(allocator, result.stdout, out);
 }
 
 /// Reject any `{`/`}` that is not part of a recognized placeholder. Keeps
@@ -556,8 +470,8 @@ pub fn stepAllowsPlatform(step: Step, platform: config.Platform) bool {
 
 /// Generate-time check: is `step` emitted for the target OS? Empty `.os`
 /// allowlist = every OS. Unlike the platform gate (which REJECTS the
-/// generate), an OS miss merely FILTERS the step out — the crystal entry
-/// declares one localization step per OS and exactly one is selected;
+/// generate), an OS miss merely FILTERS the step out — a plugin declares
+/// one variant per OS and exactly one is selected;
 /// root.zig then gates the FILTERED result (no steps / no artifact for
 /// the OS = pointed errors).
 pub fn stepAllowsOs(step: Step, os_tag: std.Target.Os.Tag) bool {
@@ -719,8 +633,8 @@ fn validateSteps(plugin_name: []const u8, block_label: []const u8, steps: []cons
             validatePlaceholders(arg) catch {
                 diag(
                     "plugin '{s}' {s} step '{s}' argv contains an unknown placeholder or stray brace in \"{s}\"\n" ++
-                        "  the placeholder set is exactly: {{cache}}, {{package}}, {{target}}, {{staticlib:NAME}}",
-                    .{ plugin_name, block_label, step.name, arg },
+                        "  the placeholder set is exactly: {{cache}}, {{package}}, {{target}}, {{staticlib:NAME}}{s}",
+                    .{ plugin_name, block_label, step.name, arg, removedPlaceholderHint(arg) orelse "" },
                 );
                 return error.PluginBuildUnknownPlaceholder;
             };
@@ -815,17 +729,13 @@ fn validateSteps(plugin_name: []const u8, block_label: []const u8, steps: []cons
                 return error.PluginBuildLibraryPathsWithoutLink;
             }
             for (step.library_paths) |lp| {
-                // Each entry is EITHER the whole-entry {crystal_env:VAR}
-                // token OR a plain literal path — no other placeholder, no
-                // stray braces (a mid-path token would splice a LIST into
-                // one path).
-                if (isCrystalEnvToken(lp)) continue;
+                // A plain literal path: no placeholder, no stray braces.
                 if (lp.len == 0 or std.mem.indexOfAny(u8, lp, "{}") != null or
                     std.mem.indexOfScalar(u8, lp, 0) != null)
                 {
                     diag(
-                        "plugin '{s}' {s} step '{s}' .library_paths entry \"{s}\" is neither a plain path nor a whole {{crystal_env:VAR}} token",
-                        .{ plugin_name, block_label, step.name, lp },
+                        "plugin '{s}' {s} step '{s}' .library_paths entry \"{s}\" is not a plain path (no placeholders){s}",
+                        .{ plugin_name, block_label, step.name, lp, removedPlaceholderHint(lp) orelse "" },
                     );
                     return error.PluginBuildBadLibraryPath;
                 }
@@ -1345,35 +1255,35 @@ test "loadFromSource: system_libs on a link-less step / bad lib names / unknown 
     ));
 }
 
-test "loadFromSource: the crystal shape — .os, artifact-less intermediate, {crystal_target}, .library_paths" {
-    // A desktop-gated artifact-less crystal-build step plus per-OS
-    // localization steps carrying the object artifact, the crystal env
-    // library paths, and the per-OS system libs.
+test "loadFromSource: the per-OS shape — .os, artifact-less intermediate, .library_paths" {
+    // A desktop-gated artifact-less build step plus per-OS post-link
+    // variants carrying the object artifact, literal library paths and the
+    // per-OS system libs.
     var lb = (try loadSrc(
         \\.{
         \\    .name = "fixture",
         \\    .manifest_version = 1,
         \\    .build = .{
         \\            .steps = .{
-        \\                .{ .name = "crystal-build",
-        \\                   .command = .{ "crystal", "build", "--release", "--cross-compile", "--target", "{crystal_target}", "{package}/native-crystal/src/main.cr", "-o", "{cache}/labelle_crystal_scripts" },
+        \\                .{ .name = "native-build",
+        \\                   .command = .{ "make", "TARGET={target}", "OUT={cache}/native" },
         \\                   .os = .{ "macos", "linux" },
         \\                   .platforms = .{"desktop"} },
-        \\                .{ .name = "localize-main-macos",
-        \\                   .command = .{ "ld", "-r", "{cache}/labelle_crystal_scripts.o", "-o", "{cache}/labelle_crystal_scripts_lib.o", "-exported_symbols_list", "{package}/native-crystal/exported_symbols_macos.txt" },
-        \\                   .artifact = "{cache}/labelle_crystal_scripts_lib.o",
+        \\                .{ .name = "localize-macos",
+        \\                   .command = .{ "ld", "-r", "{cache}/native.o", "-o", "{cache}/native_lib.o", "-exported_symbols_list", "{package}/native/exported_macos.txt" },
+        \\                   .artifact = "{cache}/native_lib.o",
         \\                   .link = .object,
         \\                   .os = .{"macos"},
-        \\                   .system_libs = .{ .macos = .{ "gc", "iconv", "pcre2-8" } },
-        \\                   .library_paths = .{"{crystal_env:CRYSTAL_LIBRARY_PATH}"},
+        \\                   .system_libs = .{ .macos = .{ "gc", "iconv" } },
+        \\                   .library_paths = .{"/opt/homebrew/lib"},
         \\                   .platforms = .{"desktop"} },
-        \\                .{ .name = "localize-main-linux",
-        \\                   .command = .{ "objcopy", "--keep-global-symbols={package}/native-crystal/exported_symbols_linux.txt", "{cache}/labelle_crystal_scripts.o", "{cache}/labelle_crystal_scripts_lib.o" },
-        \\                   .artifact = "{cache}/labelle_crystal_scripts_lib.o",
+        \\                .{ .name = "localize-linux",
+        \\                   .command = .{ "objcopy", "--keep-global-symbols={package}/native/exported_linux.txt", "{cache}/native.o", "{cache}/native_lib.o" },
+        \\                   .artifact = "{cache}/native_lib.o",
         \\                   .link = .object,
         \\                   .os = .{"linux"},
-        \\                   .system_libs = .{ .linux = .{ "gc", "pcre2-8", "gcc_s", "pthread", "dl", "rt", "m" } },
-        \\                   .library_paths = .{"{crystal_env:CRYSTAL_LIBRARY_PATH}"},
+        \\                   .system_libs = .{ .linux = .{ "gc", "pthread", "dl", "m" } },
+        \\                   .library_paths = .{"/usr/local/lib"},
         \\                   .platforms = .{"desktop"} },
         \\            },
         \\    },
@@ -1386,12 +1296,11 @@ test "loadFromSource: the crystal shape — .os, artifact-less intermediate, {cr
     try testing.expectEqual(LinkMode.none, lb.steps[0].link);
     try testing.expect(lb.steps[0].artifact == null);
     try testing.expectEqual(@as(usize, 2), lb.steps[0].os.len);
-    // Per-OS localization variants.
+    // Per-OS variants.
     try testing.expectEqualStrings("macos", lb.steps[1].os[0]);
     try testing.expectEqualStrings("linux", lb.steps[2].os[0]);
     try testing.expectEqual(LinkMode.object, lb.steps[1].link);
-    try testing.expect(isCrystalEnvToken(lb.steps[1].library_paths[0]));
-    try testing.expectEqualStrings("CRYSTAL_LIBRARY_PATH", crystalEnvVar(lb.steps[1].library_paths[0]));
+    try testing.expectEqualStrings("/opt/homebrew/lib", lb.steps[1].library_paths[0]);
 
     // OS-filter semantics over the parsed steps.
     try testing.expect(stepAllowsOs(lb.steps[0], .macos));
@@ -1419,8 +1328,7 @@ test "loadFromSource: unknown .os values and misused .library_paths rejected" {
         \\    .build = .{ .steps = .{ .{ .name = "s", .command = .{ "true" }, .library_paths = .{ "/opt/lib" } } } },
         \\}
     ));
-    // Entries must be a whole {crystal_env:VAR} token or a plain path —
-    // never a mid-path token or another placeholder.
+    // Entries are plain paths — no placeholder of any kind.
     try testing.expectError(error.PluginBuildBadLibraryPath, loadSrc(
         \\.{
         \\    .name = "fixture",
@@ -1437,43 +1345,31 @@ test "loadFromSource: unknown .os values and misused .library_paths rejected" {
     ));
 }
 
-test "isCrystalEnvToken/crystalEnvVar: whole-entry exact form only" {
-    try testing.expect(isCrystalEnvToken("{crystal_env:CRYSTAL_LIBRARY_PATH}"));
-    try testing.expectEqualStrings("CRYSTAL_LIBRARY_PATH", crystalEnvVar("{crystal_env:CRYSTAL_LIBRARY_PATH}"));
-    try testing.expect(!isCrystalEnvToken("{crystal_env:}"));
-    try testing.expect(!isCrystalEnvToken("{crystal_env:lower}"));
-    try testing.expect(!isCrystalEnvToken("{crystal_env:CRYSTAL_LIBRARY_PATH}/sub"));
-    try testing.expect(!isCrystalEnvToken("/opt/lib"));
-    try testing.expect(!isCrystalEnvToken("{crystal_env:UNCLOSED"));
-}
-
-test "appendCrystalPathEntries: the crystal_lib_paths reference split — colon list, trim, skip empties" {
-    const allocator = testing.allocator;
-    var out: std.ArrayList([]const u8) = .empty;
-    defer {
-        for (out.items) |p| allocator.free(p);
-        out.deinit(allocator);
-    }
-    // Multi-entry with a trailing newline (the `crystal env` output shape)
-    // and an empty segment — the naive whole-value addLibraryPath trap.
-    try appendCrystalPathEntries(allocator, "/custom/libs::/opt/crystal/lib\n", &out);
-    try testing.expectEqual(@as(usize, 2), out.items.len);
-    try testing.expectEqualStrings("/custom/libs", out.items[0]);
-    try testing.expectEqualStrings("/opt/crystal/lib", out.items[1]);
-
-    // Single-dir installs (brew) stay one entry; blank input adds none.
-    try appendCrystalPathEntries(allocator, " /opt/homebrew/lib \n", &out);
-    try testing.expectEqual(@as(usize, 3), out.items.len);
-    try testing.expectEqualStrings("/opt/homebrew/lib", out.items[2]);
-    try appendCrystalPathEntries(allocator, "\n", &out);
-    try testing.expectEqual(@as(usize, 3), out.items.len);
-}
-
-test "placeholderAt/validatePlaceholders: {crystal_target} is an exact argv token; artifact tails still reject it" {
-    try testing.expectEqualStrings(PLACEHOLDER_CRYSTAL_TARGET, placeholderAt("--target={crystal_target}", 9).?);
-    try validatePlaceholders("{crystal_target}");
-    // Artifact tails allow only {staticlib:NAME} content.
-    try testing.expect(!isSafeArtifactTail("release/{crystal_target}.o"));
+test "{crystal_target} and {crystal_env:NAME} are removed: rejected like any unknown token, with a hint (#928)" {
+    // Not placeholders any more.
+    try testing.expect(placeholderAt("--target={crystal_target}", 9) == null);
+    try testing.expectError(error.PluginBuildUnknownPlaceholder, validatePlaceholders("{crystal_target}"));
+    try testing.expectError(error.PluginBuildUnknownPlaceholder, loadSrc(
+        \\.{
+        \\    .name = "fixture",
+        \\    .manifest_version = 1,
+        \\    .build = .{ .steps = .{ .{ .name = "s", .command = .{ "crystal", "build", "--target", "{crystal_target}" } } } },
+        \\}
+    ));
+    try testing.expectError(error.PluginBuildBadLibraryPath, loadSrc(
+        \\.{
+        \\    .name = "fixture",
+        \\    .manifest_version = 1,
+        \\    .build = .{ .steps = .{ .{ .name = "s", .command = .{ "true" }, .artifact = "{cache}/x.a", .link = .static_lib, .library_paths = .{ "{crystal_env:CRYSTAL_LIBRARY_PATH}" } } } },
+        \\}
+    ));
+    // The diagnostics name the removal; anything else gets no hint.
+    try testing.expect(std.mem.indexOf(u8, removedPlaceholderHint("--target={crystal_target}").?, "labelle-assembler#928") != null);
+    try testing.expect(removedPlaceholderHint("{crystal_env:CRYSTAL_LIBRARY_PATH}") != null);
+    try testing.expect(removedPlaceholderHint("{cachce}/x") == null);
+    // The generic placeholders are unchanged.
+    try validatePlaceholders("{target}");
+    try validatePlaceholders("{cache}/{staticlib:foo}");
 }
 
 test "loadFromDir: reads plugin.labelle from a real dir; missing file → null" {

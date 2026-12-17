@@ -316,6 +316,11 @@ when a version tag is pushed. Binary naming convention:
 - `labelle-assembler-linux-aarch64`
 - `labelle-assembler-linux-x86_64`
 
+The macOS binaries require **macOS 13.0 (Ventura) or later**, on Apple
+Silicon and Intel. The release build pins this as the deployment target
+(`aarch64-macos.13.0` / `x86_64-macos.13.0`) and checks the `minos` it
+writes (`tools/macho_minos.py`).
+
 ### WASM compilation symbols
 
 Set `LABELLE_WASM_STRIP=1` when invoking the Labelle CLI to omit debug symbols

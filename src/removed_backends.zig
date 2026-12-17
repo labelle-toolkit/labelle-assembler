@@ -38,8 +38,10 @@ pub fn lookup(name: []const u8) ?Removed {
 
 /// The removed backend the source names, if any: through its top-level
 /// `.backend` enum tag, or through a `.backend_package` whose `.repo` is the
-/// removed backend's own package (`.../labelle-sokol`, `.../labelle-raylib`). A source that does not
-/// parse returns null: the strict typed parse owns that diagnostic.
+/// removed backend's OFFICIAL package (`github.com/labelle-toolkit/labelle-sokol`,
+/// `.../labelle-raylib`). A fork or a `local:` checkout is a third-party
+/// backend and passes (#990). A source that does not parse returns null: the
+/// strict typed parse owns that diagnostic.
 pub fn findRemovedBackend(gpa: std.mem.Allocator, source: [:0]const u8) !?Removed {
     var ast = try std.zig.Ast.parse(gpa, source, .{ .mode = .zon });
     defer ast.deinit(gpa);
@@ -68,7 +70,7 @@ pub fn findRemovedBackend(gpa: std.mem.Allocator, source: [:0]const u8) !?Remove
 }
 
 /// The removed backend a `.backend_package = .{ .repo = "..." }` literal points
-/// at: the repo's last path segment is `labelle-<name>` for a removed `<name>`.
+/// at: the repo is the official `labelle-<name>` for a removed `<name>`.
 fn lookupPackage(zoir: *const std.zig.Zoir, val: std.zig.Zoir.Node) ?Removed {
     const fields = switch (val) {
         .struct_literal => |f| f,
@@ -85,22 +87,28 @@ fn lookupPackage(zoir: *const std.zig.Zoir, val: std.zig.Zoir.Node) ?Removed {
     return null;
 }
 
-/// The removed backend a `.repo` string names: its last path segment is
-/// `labelle-<name>` for a removed `<name>`. The repo is first normalised the
-/// way `config.sameRemote` does (#949): a `git+` prefix, a scheme, a
-/// `?ref=`/`#sha` suffix, trailing slashes and a `.git` suffix are dropped, so
-/// every spelling the fetcher accepts for the removed package is caught. The
-/// segment is matched case-insensitively: GitHub resolves
-/// `Labelle-Raylib` to the same repository.
+/// Where the removed backends' official packages lived.
+const official_prefix = "github.com/labelle-toolkit/labelle-";
+
+/// The removed backend a `.repo` string names: it is the official
+/// `github.com/labelle-toolkit/labelle-<name>` for a removed `<name>`. The repo
+/// is first normalised the way `config.sameRemote` does (#949): a `git+`
+/// prefix, a scheme, a `?ref=`/`#sha` suffix, trailing slashes and a `.git`
+/// suffix are dropped, so every spelling the fetcher accepts for the official
+/// package is caught. It is matched case-insensitively: GitHub resolves
+/// `Labelle-Toolkit/Labelle-Raylib` to the same repository.
+///
+/// Only the official repository (#990): the error explains why that package
+/// disappeared. A fork (`github.com/<anyone>/labelle-raylib`) or a `local:`
+/// checkout is the user's explicit choice to keep the backend alive out of
+/// tree, so it passes as a third-party backend and, like any other, must
+/// ship its own manifest (`requireManifestIfExternal`).
 fn lookupRepo(repo: []const u8) ?Removed {
     var r = config.normalizeRemote(repo);
-    // `normalizeRemote` leaves a `local:` path verbatim; trim it the same way.
-    while (r.len > 0 and (r[r.len - 1] == '/' or r[r.len - 1] == '\\')) r = r[0 .. r.len - 1];
+    if (std.mem.startsWith(u8, r, "local:")) return null;
     if (std.ascii.endsWithIgnoreCase(r, ".git")) r = r[0 .. r.len - ".git".len];
-    const last = r[(if (std.mem.lastIndexOfAny(u8, r, "/\\:")) |j| j + 1 else 0)..];
-    const prefix = "labelle-";
-    if (!std.ascii.startsWithIgnoreCase(last, prefix)) return null;
-    const name = last[prefix.len..];
+    if (!std.ascii.startsWithIgnoreCase(r, official_prefix)) return null;
+    const name = r[official_prefix.len..];
     for (removed) |row| {
         if (std.ascii.eqlIgnoreCase(row.name, name)) return row;
     }
@@ -172,21 +180,24 @@ test "removed backends: .backend = .raylib is named, with the replacement and it
     );
 }
 
-test "removed backends: a .backend_package pointing at labelle-raylib is named too (#941)" {
+test "removed backends: a .backend_package pointing at the official labelle-raylib is named too (#941)" {
     const srcs = [_][:0]const u8{
         ".{ .name = \"g\", .backend_package = .{ .name = \"raylib\", .repo = \"github.com/labelle-toolkit/labelle-raylib\", .version = \"0.4.2\" } }",
-        ".{ .name = \"g\", .backend_package = .{ .name = \"raylib_v2\", .repo = \"local:../labelle-raylib/\" } }",
-        ".{ .name = \"g\", .backend = .bgfx, .backend_package = .{ .name = \"r\", .repo = \"local:../labelle-raylib\" } }",
+        ".{ .name = \"g\", .backend = .bgfx, .backend_package = .{ .name = \"r\", .repo = \"https://github.com/labelle-toolkit/labelle-raylib\" } }",
     };
     for (srcs) |src| {
         const r = (try findRemovedBackend(testing.allocator, src)) orelse return error.TestExpectedRemovedBackend;
         try testing.expectEqualStrings("raylib", r.name);
         try testing.expectError(error.BackendRemoved, check(testing.allocator, src));
     }
-    // A third-party package merely NAMED raylib, or `raylib` outside the
-    // top-level `.backend`, passes.
+    // A third-party package merely NAMED raylib, a fork or a `local:`
+    // checkout of labelle-raylib (#990), or `raylib` outside the top-level
+    // `.backend`, passes.
     const ok = [_][:0]const u8{
         ".{ .name = \"g\", .backend_package = .{ .name = \"raylib\", .repo = \"github.com/acme/acme-raylib\", .version = \"1.0.0\" } }",
+        ".{ .name = \"g\", .backend_package = .{ .name = \"raylib\", .repo = \"github.com/acme/labelle-raylib\", .version = \"0.4.2\" } }",
+        ".{ .name = \"g\", .backend_package = .{ .name = \"raylib_v2\", .repo = \"local:../labelle-raylib/\" } }",
+        ".{ .name = \"g\", .backend = .bgfx, .backend_package = .{ .name = \"r\", .repo = \"local:../labelle-raylib\" } }",
         ".{ .name = \"g\", .title = \"raylib\", .gui = .{ .backend = .raylib } }",
     };
     for (ok) |src| try testing.expect((try findRemovedBackend(testing.allocator, src)) == null);
@@ -210,18 +221,20 @@ test "removed backends: .backend = .sokol is named, with the replacement" {
     try testing.expect(std.mem.indexOf(u8, w.buffered(), "`.backend = .bgfx`") != null);
 }
 
-test "removed backends: a .backend_package pointing at labelle-sokol is named too" {
+test "removed backends: a .backend_package pointing at the official labelle-sokol is named too" {
     const srcs = [_][:0]const u8{
         ".{ .name = \"g\", .backend_package = .{ .name = \"sokol\", .repo = \"github.com/labelle-toolkit/labelle-sokol\", .version = \"0.6.1\" } }",
-        ".{ .name = \"g\", .backend_package = .{ .name = \"s\", .repo = \"local:../labelle-sokol/\" } }",
     };
     for (srcs) |src| {
         const r = (try findRemovedBackend(testing.allocator, src)) orelse return error.TestExpectedRemovedBackend;
         try testing.expectEqualStrings("sokol", r.name);
         try testing.expectError(error.BackendRemoved, check(testing.allocator, src));
     }
-    // A live backend package, or a third-party one merely NAMED sokol, passes.
+    // A live backend package, a third-party one merely NAMED sokol, and a
+    // fork or `local:` checkout of labelle-sokol (#990) pass.
     const ok = [_][:0]const u8{
+        ".{ .name = \"g\", .backend_package = .{ .name = \"s\", .repo = \"local:../labelle-sokol/\" } }",
+        ".{ .name = \"g\", .backend_package = .{ .name = \"sokol\", .repo = \"https://github.com/someone/labelle-sokol.git\", .version = \"0.6.1\" } }",
         ".{ .name = \"g\", .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.43.0\" } }",
         ".{ .name = \"g\", .backend_package = .{ .name = \"sokol\", .repo = \"github.com/acme/acme-sokol\", .version = \"1.0.0\" } }",
     };
@@ -239,8 +252,7 @@ test "removed backends: every spelling of the removed package's repo is caught (
         .{ .repo = "GITHUB.COM/labelle-toolkit/Labelle-Raylib", .name = "raylib" },
         .{ .repo = "https://github.com/labelle-toolkit/LABELLE-SOKOL.GIT", .name = "sokol" },
         .{ .repo = "git://github.com/labelle-toolkit/labelle-sokol.git", .name = "sokol" },
-        .{ .repo = "local:../labelle-sokol.git/", .name = "sokol" },
-        .{ .repo = "local:..\\labelle-raylib\\", .name = "raylib" },
+        .{ .repo = "https://github.com/Labelle-Toolkit/labelle-sokol/", .name = "sokol" },
     };
     for (hits) |h| {
         const r = lookupRepo(h.repo) orelse {
@@ -256,6 +268,13 @@ test "removed backends: every spelling of the removed package's repo is caught (
         "github.com/labelle-toolkit/labelle-raylib-extras",
         "github.com/labelle-toolkit/labelle-raylibx.git",
         "github.com/acme/acme-raylib.git",
+        // Forks, other hosts and `local:` checkouts are third-party (#990).
+        "github.com/acme/labelle-raylib",
+        "https://github.com/someone/labelle-sokol.git",
+        "gitlab.com/labelle-toolkit/labelle-raylib",
+        "local:../labelle-sokol.git/",
+        "local:..\\labelle-raylib\\",
+        "local:../labelle-raylib",
         // `?ref=labelle-raylib` is a revision, not the repository.
         "git+https://github.com/labelle-toolkit/labelle-bgfx?ref=labelle-raylib",
         "",
@@ -305,6 +324,26 @@ test "removed backends: the parse every project.labelle site uses fails with Bac
         error.BackendRemoved,
         plugin_params.parseProjectConfig(testing.allocator, ".{ .name = \"g\", .backend = .raylib }"),
     );
+}
+
+test "removed backends: a fork or local: checkout of labelle-raylib/-sokol parses as an external backend (#990)" {
+    const plugin_params = @import("plugin_params.zig");
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const srcs = [_][:0]const u8{
+        ".{ .name = \"g\", .backend_package = .{ .name = \"raylib\", .repo = \"github.com/acme/labelle-raylib\", .version = \"0.4.2\" } }",
+        ".{ .name = \"g\", .backend_package = .{ .name = \"sokol\", .repo = \"local:../labelle-sokol\" } }",
+    };
+    for (srcs) |src| {
+        const cfg = try plugin_params.parseProjectConfig(arena.allocator(), src);
+        // External: `requireManifestIfExternal` still demands its manifest.
+        try testing.expect(cfg.isExternal());
+    }
+    // The official repository is still refused.
+    try testing.expectError(error.BackendRemoved, plugin_params.parseProjectConfig(
+        arena.allocator(),
+        ".{ .name = \"g\", .backend_package = .{ .name = \"raylib\", .repo = \"github.com/labelle-toolkit/labelle-raylib\", .version = \"0.4.2\" } }",
+    ));
 }
 
 test "removed backends: a hint longer than any fixed buffer is written in full (#950)" {
