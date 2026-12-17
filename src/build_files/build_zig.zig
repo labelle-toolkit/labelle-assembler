@@ -544,11 +544,10 @@ pub const PluginBuildStepsWiring = struct {
     /// `.os` filter (`stepAllowsOs`), so slice order here IS the emitted
     /// chain order.
     steps: []const plugin_build_steps.Step,
-    /// Library SEARCH paths for the game's final link, RESOLVED at
-    /// generate time by root.zig from the emitted steps' `.library_paths`
-    /// (`{crystal_env:VAR}` expanded via `crystal env`, deduped, declared
-    /// order). Each becomes one `addLibraryPath` on the artifact's root
-    /// module. Empty for every pre-crystal plugin — byte-identity holds.
+    /// Library SEARCH paths for the game's final link: the emitted steps'
+    /// `.library_paths`, collected by root.zig (deduped, declared order).
+    /// Each becomes one `addLibraryPath` on the artifact's root module.
+    /// Empty when no step declares any — byte-identity holds.
     library_paths: []const []const u8 = &.{},
 };
 
@@ -576,7 +575,6 @@ fn emitBuildStepArg(
     const has_slots =
         plugin_build_steps.containsPlaceholder(arg, plugin_build_steps.PLACEHOLDER_CACHE) or
         plugin_build_steps.containsPlaceholder(arg, plugin_build_steps.PLACEHOLDER_TARGET) or
-        plugin_build_steps.containsPlaceholder(arg, plugin_build_steps.PLACEHOLDER_CRYSTAL_TARGET) or
         plugin_build_steps.containsStaticlibPlaceholder(arg);
 
     var fmt_body: std.ArrayList(u8) = .empty;
@@ -603,11 +601,6 @@ fn emitBuildStepArg(
             } else if (std.mem.eql(u8, ph, plugin_build_steps.PLACEHOLDER_TARGET)) {
                 try fmt_body.appendSlice(allocator, "{s}");
                 try refs.append(allocator, try allocator.dupe(u8, "plugin_build_target_triple"));
-            } else if (std.mem.eql(u8, ph, plugin_build_steps.PLACEHOLDER_CRYSTAL_TARGET)) {
-                try fmt_body.appendSlice(allocator, "{s}");
-                const ct_ref = try allocator.dupe(u8, "plugin_build_crystal_target");
-                errdefer allocator.free(ct_ref);
-                try refs.append(allocator, ct_ref);
             } else {
                 // {staticlib:NAME} → "{s}NAME{s}" over the shared lib
                 // prefix/ext consts. NAME's charset ([A-Za-z0-9_-],
@@ -677,12 +670,10 @@ fn emitPluginBuildSteps(
     // local const is a compile error in the generated build.zig.
     var wants_triple = false;
     var wants_staticlib = false;
-    var wants_crystal_target = false;
     for (entries) |e| {
         for (e.steps) |s| {
             for (s.command) |arg| {
                 if (plugin_build_steps.containsPlaceholder(arg, plugin_build_steps.PLACEHOLDER_TARGET)) wants_triple = true;
-                if (plugin_build_steps.containsPlaceholder(arg, plugin_build_steps.PLACEHOLDER_CRYSTAL_TARGET)) wants_crystal_target = true;
                 if (plugin_build_steps.containsStaticlibPlaceholder(arg)) wants_staticlib = true;
             }
             if (s.artifact) |a| {
@@ -696,29 +687,6 @@ fn emitPluginBuildSteps(
     try w.writeAll("    // the game artifact. Declared order = execution order within a plugin.\n");
     if (wants_triple) {
         try w.writeAll("    const plugin_build_target_triple = target.result.zigTriple(b.allocator) catch @panic(\"OOM\");\n");
-    }
-    if (wants_crystal_target) {
-        // The `crystalTriple` mapping: crystal's
-        // `--target` names are not zig triples, and only the desktop
-        // macos/linux × aarch64/x86_64 cells exist. The @panic arms are
-        // unreachable for supported projects (the generate-time `.os` +
-        // platform gates rejected everything else already) — they fire only
-        // when the GENERATED project is hand-crossed via `-Dtarget=`, with
-        // a message naming the constraint.
-        try w.writeAll("    // {crystal_target}: crystal's --target triple for the resolved zig target.\n");
-        try w.writeAll("    const plugin_build_crystal_target: []const u8 = switch (target.result.os.tag) {\n");
-        try w.writeAll("        .macos => switch (target.result.cpu.arch) {\n");
-        try w.writeAll("            .aarch64 => \"aarch64-apple-darwin\",\n");
-        try w.writeAll("            .x86_64 => \"x86_64-apple-darwin\",\n");
-        try w.writeAll("            else => @panic(\"crystal scripts: unsupported cpu arch (aarch64/x86_64 only)\"),\n");
-        try w.writeAll("        },\n");
-        try w.writeAll("        .linux => switch (target.result.cpu.arch) {\n");
-        try w.writeAll("            .aarch64 => \"aarch64-linux-gnu\",\n");
-        try w.writeAll("            .x86_64 => \"x86_64-linux-gnu\",\n");
-        try w.writeAll("            else => @panic(\"crystal scripts: unsupported cpu arch (aarch64/x86_64 only)\"),\n");
-        try w.writeAll("        },\n");
-        try w.writeAll("        else => @panic(\"crystal scripts: unsupported target OS (macos/linux only)\"),\n");
-        try w.writeAll("    };\n");
     }
     if (wants_staticlib) {
         // {staticlib:NAME}: cargo-style toolchains emit `NAME.lib` on
@@ -817,12 +785,11 @@ fn emitPluginBuildSteps(
                 }
             }
         }
-        // Library search paths (declared `.library_paths`, generate-time
-        // resolved — crystal's runtime libs live wherever `crystal env
-        // CRYSTAL_LIBRARY_PATH` says): one addLibraryPath per entry, on
-        // the game artifact's module like the system libs above.
+        // Library search paths (declared `.library_paths`): one
+        // addLibraryPath per entry, on the game artifact's module like the
+        // system libs above.
         if (e.library_paths.len > 0) {
-            try w.print("    // Library search paths for plugin '{s}' (.library_paths, resolved at generate).\n", .{e.plugin_name});
+            try w.print("    // Library search paths for plugin '{s}' (.library_paths).\n", .{e.plugin_name});
             for (e.library_paths) |lp| {
                 try w.print("    {s}.root_module.addLibraryPath(b.graph.cwdRelativePath(\"{f}\"));\n", .{ artifact, std.zig.fmtString(lp) });
             }
@@ -1830,10 +1797,10 @@ test "emitPluginBuildSteps: {staticlib:NAME} in command args and package-rooted 
     try testing.expect(std.mem.indexOf(u8, out, "switch (target.result.os.tag)") == null);
 }
 
-test "emitPluginBuildSteps: the crystal shape — {crystal_target} const, artifact-less chaining, library paths (golden)" {
-    // The wiring arrives PRE-FILTERED (root.zig applied the `.os` gate,
-    // so a macOS generate emits crystal-build + the macOS localization
-    // only) with the {crystal_env:…} library paths already resolved.
+test "emitPluginBuildSteps: the per-OS shape — artifact-less chaining, library paths (golden)" {
+    // The wiring arrives PRE-FILTERED (root.zig applied the `.os` gate, so
+    // a macOS generate emits the build step + the macOS variant only) with
+    // the library paths collected.
     var aw: std.Io.Writer.Allocating = .init(testing.allocator);
     defer aw.deinit();
 
@@ -1841,46 +1808,40 @@ test "emitPluginBuildSteps: the crystal shape — {crystal_target} const, artifa
         .plugin_name = "nativelib",
         .package_abs = "/abs/deps/labelle-nativelib",
         .cache_rel = "plugin-build/nativelib",
-        .library_paths = &.{ "/opt/homebrew/lib", "/opt/crystal/lib" },
+        .library_paths = &.{ "/opt/homebrew/lib", "/opt/native/lib" },
         .steps = &.{
             .{
-                .name = "crystal-build",
-                .command = &.{ "crystal", "build", "--release", "--cross-compile", "--target", "{crystal_target}", "{package}/native-crystal/src/main.cr", "-o", "{cache}/labelle_crystal_scripts" },
+                .name = "native-build",
+                .command = &.{ "make", "TARGET={target}", "OUT={cache}/native" },
                 .os = &.{ "macos", "linux" },
             },
             .{
-                .name = "localize-main-macos",
-                .command = &.{ "ld", "-r", "{cache}/labelle_crystal_scripts.o", "-o", "{cache}/labelle_crystal_scripts_lib.o", "-exported_symbols_list", "{package}/native-crystal/exported_symbols_macos.txt" },
-                .artifact = "{cache}/labelle_crystal_scripts_lib.o",
+                .name = "localize-macos",
+                .command = &.{ "ld", "-r", "{cache}/native.o", "-o", "{cache}/native_lib.o", "-exported_symbols_list", "{package}/native/exported_macos.txt" },
+                .artifact = "{cache}/native_lib.o",
                 .link = .object,
                 .os = &.{"macos"},
-                .system_libs = .{ .macos = &.{ "gc", "iconv", "pcre2-8" } },
+                .system_libs = .{ .macos = &.{ "gc", "iconv" } },
             },
         },
     }});
     const out = aw.written();
 
-    // The shared crystal-target const: the crystalTriple mapping verbatim,
-    // resolved at build time, emitted once.
-    const ct_decl = "    const plugin_build_crystal_target: []const u8 = switch (target.result.os.tag) {\n";
-    const first = std.mem.indexOf(u8, out, ct_decl) orelse return error.MissingCrystalTargetDecl;
-    try testing.expect(std.mem.indexOfPos(u8, out, first + 1, ct_decl) == null);
-    try testing.expect(std.mem.indexOf(u8, out, "            .aarch64 => \"aarch64-apple-darwin\",\n") != null);
-    try testing.expect(std.mem.indexOf(u8, out, "            .x86_64 => \"x86_64-linux-gnu\",\n") != null);
-    // …and the argv references it as a bare build-time slot.
-    try testing.expect(std.mem.indexOf(u8, out, "\"--target\", plugin_build_crystal_target,") != null);
+    // No crystal-era const is emitted any more (#928).
+    try testing.expect(std.mem.indexOf(u8, out, "crystal") == null);
+    try testing.expect(std.mem.indexOf(u8, out, "b.fmt(\"TARGET={s}\", .{ plugin_build_target_triple })") != null);
 
     // Artifact-less intermediate: step 0 links nothing (no artifact
-    // const), the localization step chains after it and ITS object links.
+    // const), the per-OS step chains after it and ITS object links.
     try testing.expect(std.mem.indexOf(u8, out, "plugin_nativelib_build_artifact_0") == null);
     try testing.expect(std.mem.indexOf(u8, out, "    plugin_nativelib_build_step_1.step.dependOn(&plugin_nativelib_build_step_0.step);\n") != null);
-    try testing.expect(std.mem.indexOf(u8, out, "    const plugin_nativelib_build_artifact_1 = b.path(\"plugin-build/nativelib/labelle_crystal_scripts_lib.o\");\n") != null);
+    try testing.expect(std.mem.indexOf(u8, out, "    const plugin_nativelib_build_artifact_1 = b.path(\"plugin-build/nativelib/native_lib.o\");\n") != null);
     try testing.expect(std.mem.indexOf(u8, out, "    exe.root_module.addObjectFile(plugin_nativelib_build_artifact_1);\n") != null);
     try testing.expect(std.mem.indexOf(u8, out, "    exe.step.dependOn(&plugin_nativelib_build_step_1.step);\n") != null);
 
-    // Resolved library paths: one addLibraryPath per entry, declared order.
+    // Library paths: one addLibraryPath per entry, declared order.
     const lp_a = std.mem.indexOf(u8, out, "    exe.root_module.addLibraryPath(b.graph.cwdRelativePath(\"/opt/homebrew/lib\"));\n") orelse return error.MissingLibraryPath;
-    const lp_b = std.mem.indexOf(u8, out, "    exe.root_module.addLibraryPath(b.graph.cwdRelativePath(\"/opt/crystal/lib\"));\n") orelse return error.MissingLibraryPath;
+    const lp_b = std.mem.indexOf(u8, out, "    exe.root_module.addLibraryPath(b.graph.cwdRelativePath(\"/opt/native/lib\"));\n") orelse return error.MissingLibraryPath;
     try testing.expect(lp_a < lp_b);
 
     // The per-OS system libs ride the existing switch emission.

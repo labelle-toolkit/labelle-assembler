@@ -1405,11 +1405,9 @@ pub fn generate(
                 continue;
             }
 
-            // ── Library search paths (.library_paths, generate-resolved) ──
-            // `{crystal_env:VAR}` tokens expand by running `crystal env`
-            // (or the test override); literals pass through. Deduped —
-            // both per-OS localization variants declare the same token,
-            // and even the single emitted one may repeat entries.
+            // ── Library search paths (.library_paths) ──
+            // Literal paths, deduped: per-OS variants of a step may declare
+            // the same entry.
             var resolved_lib_paths: std.ArrayList([]const u8) = .empty;
             errdefer {
                 for (resolved_lib_paths.items) |p| allocator.free(p);
@@ -1417,19 +1415,9 @@ pub fn generate(
             }
             for (combined) |step| {
                 for (step.library_paths) |lp| {
-                    if (plugin_build_steps.isCrystalEnvToken(lp)) {
-                        try plugin_build_steps.resolveCrystalEnv(
-                            allocator,
-                            plugin.name,
-                            step.name,
-                            plugin_build_steps.crystalEnvVar(lp),
-                            &resolved_lib_paths,
-                        );
-                    } else {
-                        const owned = try allocator.dupe(u8, lp);
-                        errdefer allocator.free(owned);
-                        try resolved_lib_paths.append(allocator, owned);
-                    }
+                    const owned = try allocator.dupe(u8, lp);
+                    errdefer allocator.free(owned);
+                    try resolved_lib_paths.append(allocator, owned);
                 }
             }
             {
