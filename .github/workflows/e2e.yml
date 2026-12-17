@@ -1540,13 +1540,13 @@ jobs:
   # with a fresh LABELLE_HOME and Zig cache per scenario. It asserts the build
   # graph, not only the exit status (see docs/bgfx-provider-migration.md).
   # The projects pin the released assembler bundle below; the binary under
-  # test is this checkout's. Three jobs, so that each stays under the
+  # test is this checkout's. Four jobs, so that each stays under the
   # 15-minute cap.
   bgfx-decoupling:
     name: BGFX decoupling gate (${{ matrix.lane }})
     # Pinned: `ubuntu-latest` moved to 26.04, where Playwright 1.58 can't
     # install Chromium ("Playwright does not support chromium on
-    # ubuntu26.04-x64"), so the wasm lane failed before its save-upgrade
+    # ubuntu26.04-x64"), so the wasm-upgrade lane failed before its save-upgrade
     # check. Same pin as condenser-webgl2.yml; move up when Playwright
     # supports the newer image.
     runs-on: ubuntu-24.04
@@ -1557,8 +1557,13 @@ jobs:
         include:
           - lane: desktop
             scenarios: desktop desktop-video
+          # Split in two: together they build six wasm games cold (the
+          # shared new build, no-storage, the migration probe, old and
+          # rollback) and ran past the 15-minute cap.
           - lane: wasm
-            scenarios: wasm wasm-upgrade
+            scenarios: wasm
+          - lane: wasm-upgrade
+            scenarios: wasm-upgrade
           - lane: android
             scenarios: android-matrix android-build
     env:
@@ -1606,7 +1611,7 @@ jobs:
           ndk-version: r27c
 
       - name: Chromium for the save-upgrade check
-        if: matrix.lane == 'wasm'
+        if: matrix.lane == 'wasm-upgrade'
         run: |
           mkdir -p "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw"
           npm init -y >/dev/null
