@@ -43,7 +43,7 @@
         // shas surface as EndOfStream, not a clear "not found".
         .flow_codegen = .{
             .url = "git+https://github.com/labelle-toolkit/flow-codegen.git?ref=v0.5.0#91f740b5070aa8040e082906a038ae9b8650c875",
-            .hash = "flow_codegen-0.5.0-PFKUp34tDADirXGtjj_F0M8hsONSuqpGsebAiHFsMUNi",
+            .hash = "flow_codegen-0.5.0-PFKUp4XrCwCvc2hFxWYK7iE7dxgM073JlH_rkhUc5-F5",
         },
     },
     .paths = .{

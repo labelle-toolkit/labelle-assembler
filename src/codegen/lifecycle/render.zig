@@ -91,8 +91,10 @@ const PREVIEW_HEARTBEAT_CALLBACK = preview.PREVIEW_HEARTBEAT_CALLBACK;
 /// used only for its activity getter, and only while bgfx still has it: from
 /// labelle-bgfx#303 on, the platform provider sets the activity provider
 /// itself and this emits nothing that runs. `core.android` needs
-/// labelle-core >= 3.1.0, which every bgfx this assembler pins requires
-/// (bgfx >= 0.56.0 calls `core.android.dispatchInputEvent`).
+/// labelle-core >= 3.1.0. Every bgfx this assembler accepts is >= 0.56.0,
+/// and those floor core >= 3.2.0 (`version_floors.zig`); an older bgfx is
+/// refused before generate, because its manifest still declares the removed
+/// gamepad options (`removed_gamepad.zig`, BackendManifestPredatesGamepadPlugin).
 const BGFX_ANDROID_BACKEND_REGISTER =
     \\    // Hand the bgfx shell's ANativeActivity getter to core's generic
     \\    // Android seam (labelle-core#89): `core.android.nativeActivity()`

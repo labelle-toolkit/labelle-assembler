@@ -8,8 +8,9 @@
 //! (labelle-core >= 3.1.0, labelle-core#91), which asks the provider the
 //! bgfx shell registers (`render.zig`). It no longer reads the deprecated
 //! `engine.core.android_backend`, which labelle-core v4 deletes
-//! (labelle-assembler#1001): every bgfx this assembler pins already needs
-//! core >= 3.1.0. It hands the activity to the `android`
+//! (labelle-assembler#1001). Every bgfx this assembler accepts (>= 0.56.0;
+//! an older one is refused before generate) floors core >= 3.2.0, so
+//! `core.android` is always there. It hands the activity to the `android`
 //! plugin, which the project lists in `.plugins` for the labelle-android
 //! provider and which the generated `main.zig` imports by that name.
 //!
