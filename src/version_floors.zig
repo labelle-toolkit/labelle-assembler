@@ -271,6 +271,8 @@ pub const android_provider_repo = "github.com/labelle-toolkit/labelle-android";
 pub const PlatformViolation = struct {
     backend: []const u8,
     backend_version: []const u8,
+    /// The backend version the rule starts at: every pin below it is free of it.
+    backend_at_least: []const u8,
     requires: PlatformRequirement,
     pinned: []const u8,
     floor: []const u8,
@@ -330,6 +332,7 @@ pub fn configPlatformFloorViolation(cfg: config.ProjectConfig) error{UnparsableV
         return .{
             .backend = @tagName(backend),
             .backend_version = bp.version,
+            .backend_at_least = f.backend_at_least,
             .requires = f.requires,
             .pinned = pin,
             .floor = f.floor,

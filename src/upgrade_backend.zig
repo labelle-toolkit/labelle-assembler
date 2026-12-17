@@ -218,7 +218,7 @@ fn floorGate(a: std.mem.Allocator, prospective: ProjectConfig, warnings: *std.Ar
     if (v.platform) |p| {
         var buf: [512]u8 = undefined;
         const msg = try a.dupe(u8, p.describe(&buf));
-        return try refuse(a, 2, "{s} Upgrade that pin first, or choose a backend version below {s}", .{ msg, p.backend_version });
+        return try refuse(a, 2, "{s} Upgrade that pin first, or choose a backend version below {s}", .{ msg, p.backend_at_least });
     }
     return null;
 }
@@ -800,6 +800,11 @@ test "upgrade backend: bgfx 0.57.0 with labelle-android 0.10.0 is refused, nothi
     try testing.expectEqual(@as(u8, 2), r.code);
     try testing.expectEqualStrings("", r.content);
     try testing.expect(std.mem.indexOf(u8, r.message, "requires labelle-android >= 0.11.0; got 0.10.0") != null);
+    // A later bgfx names the rule's threshold, not the requested pin: any
+    // version below 0.58.0 down to 0.57.0 trips the same floor.
+    const later = try plan(ar.a(), old_android, "0.58.0");
+    try testing.expectEqual(Outcome.Kind.refuse, later.kind);
+    try testing.expect(std.mem.indexOf(u8, later.message, "choose a backend version below 0.57.0") != null);
     // The same project may stay on 0.56.0.
     try testing.expectEqual(Outcome.Kind.noop, (try plan(ar.a(), old_android, "0.56.0")).kind);
 }
