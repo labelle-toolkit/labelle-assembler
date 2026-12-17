@@ -34,7 +34,7 @@ the declarative `.post_fx` block in `project.labelle`:
   runtime drop).
 - The engine forwards the stack to gfx's `PostFxDriver`
   (`post_fx_mixin.zig`, gated on gfx ≥ 1.28).
-- bgfx `0.20.0` renders each pass from its
+- bgfx renders each pass from its
   `.post_fx_passes = .{ .bloom, .vignette, .color_grade, .crt }` manifest.
 
 A tiny script (`scripts/playing/10_bob.zig`) bobs the orbs on sine paths
@@ -48,7 +48,7 @@ gfx#305 shipped TWO surfaces. This demo exercises the **post-fx** half
 only, wired end-to-end for games since engine 2.6.0 (the demo's original
 pin). The **per-entity material** half (`palette_swap` / `flash` /
 `dissolve` / `outline`) is plumbed through core + gfx
-(`SpriteVisual.material`), and the engine now pinned here (`2.12.2`) does
+(`SpriteVisual.material`), and the engine now pinned here (`6.2.0`) does
 expose `game.setMaterial(entity, material)` (`src/game/visuals.zig`) — it
 was `2.6.0` that had no game-facing authoring surface for it. This demo
 still does **not** drive per-entity materials; the second scene that
@@ -70,31 +70,15 @@ The **runtime** packages + bgfx backend pin the **released** set; the
 see the pins note in `tile-explorer/README.md`):
 
 ```zig
-.core_version = "1.32.0", .engine_version = "2.12.2", .gfx_version = "1.30.1",
-.labelle_version = "1.58.0", .assembler_version = "local:../../",
-.backend_package = .{ .name = "bgfx", … .version = "0.20.0" },
+.core_version = "3.2.0", .engine_version = "6.2.0", .gfx_version = "3.0.0",
+.labelle_version = "5.1.0", .assembler_version = "local:../../",
+.backend_package = .{ .name = "bgfx", … .version = "0.56.0" },
 ```
 
-> **Backend pin `0.20.0`, and the runtime trio raised with it.**
-> labelle-core v1.32.0 appended `MaterialEffect.pixel_water`; every bgfx
-> release before `0.20.0` switches exhaustively over that enum with no arm
-> for the new tag, so it stops compiling against that core — and CI clones
-> `labelle-core` at `main` as a sibling checkout that the assembler builds
-> in preference to the `.core_version` pin. `0.20.0` implements the effect
-> behind `@hasField(MaterialEffect, "pixel_water")` probes.
->
-> The core pin follows the backend. bgfx `0.20.0` has a **hard** core floor
-> of `1.28.0` (`core.BackendTextureId`, a struct field type), so the earlier
-> `core_version = "1.26.0"` pairing (#731) failed a **standalone** `labelle
-> build` inside the backend (`labelle-bgfx/src/gfx/types.zig:17:38: … no
-> member named 'BackendTextureId'`) — CI never saw it because the sibling
-> core is `main` and the bgfx games are generate-only there (#732). The pin
-> is `1.32.0`, the core bgfx `0.20.0` was released against and the one the
-> curated `labelle init` trio carries; the trio here is that curated set.
-> `project.labelle` spells out the reasoning.
-
-On the fully-released `labelle` path this game builds on assembler
-`0.94.0` (bgfx takes the generic desktop `unifyCoreDiamond` codegen).
+> **Backend pin `0.56.0`.** It is the bgfx release the other showcase games
+> pin, and it is above the assembler's minimum supported bgfx (`0.52.0`,
+> #986); `core 3.2.0` is the hard core floor of bgfx `>= 0.55.0`
+> (`video_frames`). `project.labelle` spells out the reasoning.
 
 ## Build & run
 

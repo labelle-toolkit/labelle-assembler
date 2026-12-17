@@ -45,9 +45,9 @@ in-tree source, matching every sibling example — see the pins note in
 `tile-explorer/README.md`):
 
 ```zig
-.core_version = "3.0.0", .engine_version = "5.0.0", .gfx_version = "3.0.0",
-.labelle_version = "1.58.0", .assembler_version = "local:../../",
-.backend_package = .{ .name = "bgfx", … .version = "0.43.0" },
+.core_version = "3.2.0", .engine_version = "6.2.0", .gfx_version = "3.0.0",
+.labelle_version = "5.1.0", .assembler_version = "local:../../",
+.backend_package = .{ .name = "bgfx", … .version = "0.56.0" },
 ```
 
 The game was first built on labelle-sokol (#611). It moved to raylib when
