@@ -365,8 +365,8 @@ jobs:
       # next to one uinput virtual pad and asserts, from the game's log, that
       # the plugin saw the pad connect, the bottom face button press and the
       # pad go away. Runs as root, like labelle-gamepad's own uinput job:
-      # uinput and /dev/input/event* need it. The coexistence check with a
-      # backend's own gamepad path is the `gamepad-plugin-bgfx` job.
+      # uinput and /dev/input/event* need it. The same run on a windowed
+      # backend is the `gamepad-plugin-bgfx` job.
       - name: Generate + build + run the gamepad-plugin example with a uinput pad (#953)
         run: |
           set -euo pipefail
@@ -1090,18 +1090,16 @@ jobs:
           zig build
           ls -l zig-out/bin/default-check
 
-  # The labelle-gamepad plugin next to a backend's own gamepad path
-  # (labelle-assembler#953, gamepad Epic labelle-gamepad#1 Phase C). Until
-  # Phase D strips them, bgfx reads pads through GLFW and labelle-core's
-  # evdev fallback feeds the engine's hotplug events; the plugin opens the
-  # same evdev nodes. Both must keep working at once. The gamepad-plugin
-  # example is retargeted to bgfx on the curated release pins (what `init`
-  # stamps), built, and run under xvfb next to a uinput pad:
-  # tools/run_with_pad.sh --engine asserts that the plugin AND the engine
-  # saw the pad connect and the button press. wgpu (same evdev-only story)
-  # is built, not run.
+  # The labelle-gamepad plugin on a windowed backend (labelle-assembler#953,
+  # gamepad Epic labelle-gamepad#1). The gamepad-plugin example is
+  # retargeted to bgfx on the curated release pins (what `init` stamps),
+  # built, and run under xvfb next to a uinput pad: tools/run_with_pad.sh
+  # asserts the plugin saw the pad connect, the button press and the
+  # disconnect. The backends and the engine no longer read gamepads
+  # (Phase D, labelle-assembler#1001), so there is no coexistence check any
+  # more. wgpu is built, not run.
   gamepad-plugin-bgfx:
-    name: Gamepad plugin next to the backend's own gamepad path (bgfx run, wgpu build)
+    name: Gamepad plugin on a windowed backend (bgfx run, wgpu build)
     runs-on: ubuntu-latest
     # Cold toolkit fetch + a cold bgfx C++ compile + a wgpu build, same
     # order of cost as `curated-set-default-backend`.
@@ -1179,12 +1177,12 @@ jobs:
           zig build
           ls -l zig-out/bin/gamepad_plugin_demo
 
-      - name: Run (bgfx under xvfb) next to a uinput pad, plugin AND engine
+      - name: Run (bgfx under xvfb) next to a uinput pad
         run: |
           set -euo pipefail
           cd work/gp-bgfx
           sudo xvfb-run -a -s "-screen 0 640x480x24" \
-            ./tools/run_with_pad.sh "$PWD/.labelle/bgfx_desktop/zig-out/bin/gamepad_plugin_demo" --engine
+            ./tools/run_with_pad.sh "$PWD/.labelle/bgfx_desktop/zig-out/bin/gamepad_plugin_demo"
 
       - name: Generate + build (wgpu desktop)
         run: |

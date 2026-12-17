@@ -3,16 +3,14 @@
 # assert what it logged (labelle-assembler#953). Linux only; run as root
 # (uinput and /dev/input/event* access), as labelle-gamepad's own CI does.
 #
-#   tools/run_with_pad.sh <binary> [--engine]
+#   tools/run_with_pad.sh <binary>
 #
-# Always asserts the plugin's view: the pad connects, the bottom face
-# button is pressed once, the pad disconnects, and the run ends cleanly.
-# With --engine it also asserts the engine's own gamepad input saw the
-# pad and the press while the plugin had it open: the coexistence check
-# for a backend with its own gamepad path (bgfx).
+# Asserts the plugin's view: the pad connects, the bottom face button is
+# pressed once, the pad disconnects, and the run ends cleanly. (The
+# `--engine` coexistence check went away with the engine's gamepad API,
+# labelle-assembler#1001.)
 set -euo pipefail
 BIN=$1
-CHECK_ENGINE=${2:-}
 HERE=$(cd "$(dirname "$0")" && pwd)
 LOG=$(mktemp)
 
@@ -49,14 +47,6 @@ expect 1 1 "\[gamepad\] connected id=0"
 expect 1 1 "\[gamepad\] pressed id=0 button=right_face_down"
 expect 1 1 "\[gamepad\] disconnected id=0"
 expect 1 1 "\[gamepad\] done frames="
-if [ "$CHECK_ENGINE" = "--engine" ]; then
-  # The engine numbers pads its own way: bgfx's GLFW path can list the
-  # same uinput pad under another id (it reported id=1 next to an extra
-  # id=0 entry on ubuntu-latest). What matters is that it saw a pad and
-  # exactly one press of the button while the plugin held the device.
-  expect 1 4 "\[engine\] connected id="
-  expect 1 1 "\[engine\] pressed id=[0-9]* button=right_face_down"
-fi
 
 [ "$fail" -eq 0 ] && echo "== gamepad-plugin run: ALL PASS =="
 exit $fail

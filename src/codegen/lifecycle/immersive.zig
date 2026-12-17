@@ -5,10 +5,11 @@
 //! labelle-android's `immersive` service (labelle-engine#902: the engine
 //! carries no platform code). The generated `main.zig` reads the running
 //! `ANativeActivity*` through `engine.core.android.nativeActivity()`
-//! (labelle-core >= 3.1.0, labelle-core#91), which asks the registered
-//! provider and falls back to the deprecated `AndroidBackendContext`
-//! (`engine.core.android_backend`, labelle-core#310). On an older core it
-//! reads `android_backend` directly. It hands the activity to the `android`
+//! (labelle-core >= 3.1.0, labelle-core#91), which asks the provider the
+//! bgfx shell registers (`render.zig`). It no longer reads the deprecated
+//! `engine.core.android_backend`, which labelle-core v4 deletes
+//! (labelle-assembler#1001): every bgfx this assembler pins already needs
+//! core >= 3.1.0. It hands the activity to the `android`
 //! plugin, which the project lists in `.plugins` for the labelle-android
 //! provider and which the generated `main.zig` imports by that name.
 //!
@@ -76,13 +77,8 @@ const bgfx_with_plugin = bgfx_comment ++
     \\        const android_pkg = @import("android");
     \\        fn apply() callconv(.c) void {
     \\            if (comptime @hasDecl(android_pkg, "immersive")) {
-    \\                // core >= 3.1.0: the provider, else the deprecated
-    \\                // AndroidBackendContext (labelle-core#91).
-    \\                const activity = if (comptime @hasDecl(engine.core, "android"))
-    \\                    engine.core.android.nativeActivity()
-    \\                else
-    \\                    (engine.core.android_backend.get() orelse return).get_native_activity();
-    \\                android_pkg.immersive.applyUiThread(activity);
+    \\                // The provider the bgfx shell registered (labelle-core#91).
+    \\                android_pkg.immersive.applyUiThread(engine.core.android.nativeActivity());
     \\            } else if (comptime @hasDecl(engine, "android")) {
     \\                engine.android.applyImmersiveUiThread();
     \\            } else {
@@ -130,10 +126,9 @@ test "immersive off or off Android emits nothing" {
 
 test "with the android plugin the snippets call labelle-android's immersive service" {
     const b = snippet(testCfg(true, &android_plugin), .bgfx_callback);
-    try std.testing.expect(std.mem.indexOf(u8, b, "engine.core.android.nativeActivity()") != null);
-    try std.testing.expect(std.mem.indexOf(u8, b, "if (comptime @hasDecl(engine.core, \"android\"))") != null);
-    try std.testing.expect(std.mem.indexOf(u8, b, "(engine.core.android_backend.get() orelse return).get_native_activity()") != null);
-    try std.testing.expect(std.mem.indexOf(u8, b, "android_pkg.immersive.applyUiThread(activity);") != null);
+    try std.testing.expect(std.mem.indexOf(u8, b, "android_pkg.immersive.applyUiThread(engine.core.android.nativeActivity());") != null);
+    // labelle-core v4 deletes the deprecated seam (labelle-assembler#1001).
+    try std.testing.expect(std.mem.indexOf(u8, b, "android_backend") == null);
     try std.testing.expect(std.mem.indexOf(u8, b, "android_app.setImmersiveCallback(&labelle_immersive.apply);") != null);
 }
 

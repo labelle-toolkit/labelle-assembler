@@ -31,11 +31,14 @@ pub fn readExact(source: anytype, bytes: []u8) !void {
     }
 }
 
+/// `android` is labelle-core's generic Android seam, `core.android`
+/// (labelle-core >= 3.1.0): its `nativeActivity()` gives the running
+/// `ANativeActivity*` (labelle-assembler#1001; the deprecated
+/// `core.android_backend` it used to read goes away in labelle-core v4).
 pub fn Runtime(comptime engine: type, comptime android: type) type {
     return struct {
         pub fn read(allocator: std.mem.Allocator, path: [:0]const u8) ![]u8 {
-            const backend = android.get() orelse return error.AndroidBackendUnavailable;
-            const raw = backend.get_native_activity() orelse return error.AndroidActivityUnavailable;
+            const raw = android.nativeActivity() orelse return error.AndroidActivityUnavailable;
             const activity: *const ActivityPrefix = @ptrCast(@alignCast(raw));
             const manager = activity.asset_manager orelse return error.AndroidAssetManagerUnavailable;
             const asset = AAssetManager_open(manager, path.ptr, 2) orelse return error.AssetNotFound;
