@@ -21,14 +21,15 @@ pub fn renderBackendDepSectionV2(
     allocator: std.mem.Allocator,
     m: BackendManifestV2,
     cfg: ProjectConfig,
+    forward_platform: bool,
     w: anytype,
 ) !void {
     switch (cfg.platform) {
         // The fully-declarative generic path (loop-form walk, golden cells like
         // null/wgpu, PR 8).
-        .desktop => try desktop.renderDesktopBackendDepGenericV2(allocator, m, cfg, w),
-        .android => try android.renderAndroidBackendDepV2(allocator, m, cfg, w),
-        .wasm => try wasm.renderWasmBackendDepV2(allocator, m, cfg, w),
+        .desktop => try desktop.renderDesktopBackendDepGenericV2(allocator, m, cfg, forward_platform, w),
+        .android => try android.renderAndroidBackendDepV2(allocator, m, cfg, forward_platform, w),
+        .wasm => try wasm.renderWasmBackendDepV2(allocator, m, cfg, forward_platform, w),
     }
 }
 

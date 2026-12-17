@@ -1,0 +1,43 @@
+.{
+    // ── Platform-provider fixture backend (labelle-assembler#996) ──
+    // A real, tiny package: test/platform_provider_tests.zig generates a game
+    // build.zig against it and runs `zig build -l` on the result. Its
+    // build.zig takes `fake_sysroot` from the project's platform provider
+    // (`.platform_options`), and every module imports `platform_provider`
+    // from a pinned stub, the shape bgfx has today with labelle_android.
+    .manifest_version = 2,
+    .dir_name = "pp",
+    .dep_name = "labelle_pp",
+    .id = "fixture.pp",
+    .capabilities = .{ .headless, .android, .surface_loss, .wasm },
+    .modules = .{
+        .{ .name = "gfx", .source = "src/mod.zig" },
+        .{ .name = "input", .source = "src/mod.zig" },
+        .{ .name = "audio", .source = "src/mod.zig" },
+        .{ .name = "window", .source = "src/mod.zig" },
+    },
+    .platform_options = .{"fake_sysroot"},
+    .platforms = .{
+        .desktop = .{
+            .entry = "templates/headless.txt",
+            .loop_style = .loop,
+            .target = .native,
+            .package = .binary,
+        },
+        .android = .{
+            .entry = "templates/android.txt",
+            .loop_style = .callback,
+            .target = .resolved,
+            .pic = true,
+            .link_libc = true,
+            .package = .binary,
+        },
+        .wasm = .{
+            .entry = "templates/wasm.txt",
+            .loop_style = .callback,
+            .target = .{ .triple = "wasm32-emscripten" },
+            .package = .binary,
+        },
+    },
+    .build_hook = "backend.hook.zig",
+}
