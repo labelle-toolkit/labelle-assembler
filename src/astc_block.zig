@@ -13,8 +13,13 @@
 //!   3. otherwise the target's `default_block`.
 //!
 //! The capabilities come from `.texture_caps.<target>.astc` in the resolved
-//! backend package's `backend.manifest.zon`. A backend that declares none gets
-//! the conservative default (4x4 only), as in the CLI.
+//! backend package's manifest: `backend.manifest.v2.zon` when that file
+//! declares a `.texture_caps` section, otherwise `backend.manifest.zon`
+//! (labelle-assembler#992). The v2 manifest is the one `generate` builds
+//! from, so a v2-only backend's declaration counts; a backend whose v2
+//! manifest has no section yet (bgfx 0.59 declares it only in the legacy
+//! file) keeps its legacy one. A backend that declares none gets the
+//! conservative default (4x4 only), as in the CLI.
 //!
 //! KEEP IN STEP with the CLI copy of this rule: labelle-cli
 //! `src/astc/cmd.zig` (`resourceOpts`, and the `--block` / default-block
@@ -26,6 +31,10 @@
 const std = @import("std");
 const config = @import("config.zig");
 const backend_registry = @import("backend_registry.zig");
+const manifest_v2 = @import("codegen/manifest_v2.zig");
+
+/// The legacy manifest, read when the v2 one declares no `.texture_caps`.
+pub const LEGACY_MANIFEST_NAME = "backend.manifest.zon";
 
 pub const Block = config.AstcBlockSize;
 
@@ -100,6 +109,14 @@ const ManifestSlice = struct {
 /// section does not parse, repeats a block size, or names a default block
 /// the target cannot upload (the CLI refuses the same manifests).
 pub fn parseCaps(gpa: std.mem.Allocator, source: [:0]const u8, target: config.Platform) !Caps {
+    return try parseDeclaredCaps(gpa, source, target) orelse .{};
+}
+
+/// `parseCaps`, but null when the manifest has no `.texture_caps` section at
+/// all, which is what decides between the v2 and the legacy file. A section
+/// without an entry for `target` is the default, not null: the backend
+/// declared its capabilities, and this target has none.
+pub fn parseDeclaredCaps(gpa: std.mem.Allocator, source: [:0]const u8, target: config.Platform) !?Caps {
     var arena: std.heap.ArenaAllocator = .init(gpa);
     defer arena.deinit();
     var diag: std.zon.parse.Diagnostics = undefined;
@@ -113,7 +130,7 @@ pub fn parseCaps(gpa: std.mem.Allocator, source: [:0]const u8, target: config.Pl
         error.OutOfMemory => return error.OutOfMemory,
         error.ParseZon => return error.InvalidTextureCapabilities,
     };
-    const all = parsed.texture_caps orelse return .{};
+    const all = parsed.texture_caps orelse return null;
     const entry = switch (target) {
         .desktop => all.desktop,
         .android => all.android,
@@ -128,32 +145,43 @@ pub fn parseCaps(gpa: std.mem.Allocator, source: [:0]const u8, target: config.Pl
     return caps;
 }
 
-/// The capabilities of the project's resolved backend on `cfg.platform`.
-/// A backend package that cannot be resolved, or ships no
-/// `backend.manifest.zon`, gives the conservative default. A manifest whose
-/// `.texture_caps` is invalid is reported and also gives the default: the
-/// swaps then still fall back to `<stem>.astc` and the PNG.
+/// The capabilities of the project's resolved backend on `cfg.platform`:
+/// from `backend.manifest.v2.zon` when it declares `.texture_caps`, else from
+/// `backend.manifest.zon` (see the module comment). A backend package that
+/// cannot be resolved, or declares no `.texture_caps` in either file, gives
+/// the conservative default. An invalid section in the selected file is
+/// reported and also gives the default (never the other file's): the swaps
+/// then still fall back to `<stem>.astc` and the PNG.
 pub fn loadCaps(gpa: std.mem.Allocator, cfg: config.ProjectConfig, project_dir: []const u8) !Caps {
     const pkg_dir = backend_registry.resolveBackendPackage(gpa, cfg, project_dir) catch return .{};
     defer gpa.free(pkg_dir);
-    const path = try std.fs.path.join(gpa, &.{ pkg_dir, "backend.manifest.zon" });
+    for ([_][]const u8{ manifest_v2.V2_MANIFEST_NAME, LEGACY_MANIFEST_NAME }) |name| {
+        if (try loadDeclaredCaps(gpa, pkg_dir, name, cfg.platform)) |caps| return caps;
+    }
+    return .{};
+}
+
+/// The caps one manifest file declares; null when the file is missing,
+/// unreadable or has no `.texture_caps` section (so the next file is tried).
+fn loadDeclaredCaps(gpa: std.mem.Allocator, pkg_dir: []const u8, name: []const u8, target: config.Platform) !?Caps {
+    const path = try std.fs.path.join(gpa, &.{ pkg_dir, name });
     defer gpa.free(path);
     const raw = std.Io.Dir.cwd().readFileAlloc(config.globalIo(), path, gpa, .limited(1024 * 1024)) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
-        error.FileNotFound => return .{},
+        error.FileNotFound => return null,
         else => {
-            std.log.warn("labelle-assembler: cannot read '{s}' ({s}); looking for ASTC files at the 4x4 default", .{ path, @errorName(err) });
-            return .{};
+            std.log.warn("labelle-assembler: cannot read '{s}' ({s}); not using its ASTC capabilities", .{ path, @errorName(err) });
+            return null;
         },
     };
     defer gpa.free(raw);
     const source = try gpa.dupeSentinel(u8, raw, 0);
     defer gpa.free(source);
-    return parseCaps(gpa, source, cfg.platform) catch |err| switch (err) {
+    return parseDeclaredCaps(gpa, source, target) catch |err| switch (err) {
         error.OutOfMemory => return err,
         error.InvalidTextureCapabilities => {
             std.log.warn("labelle-assembler: invalid .texture_caps in '{s}'; looking for ASTC files at the 4x4 default", .{path});
-            return .{};
+            return Caps{};
         },
     };
 }
@@ -338,6 +366,48 @@ test "loadCaps: reads the resolved local backend package, and falls back on a mi
 
     // An invalid section is reported (a warning) and gives the default.
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "backend/backend.manifest.zon", .data =
+        \\.{ .texture_caps = .{ .desktop = .{ .astc = .{ .blocks = .{.@"4x4"}, .default_block = .@"8x8" } } } }
+    });
+    try testing.expectEqual(Block.@"4x4", (try loadCaps(testing.allocator, cfg, game_dir)).default_block);
+}
+
+test "loadCaps: the v2 manifest's .texture_caps win, else the legacy file's (#992)" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(testing.io, "game");
+    try tmp.dir.createDirPath(testing.io, "backend");
+    const game_dir = try tmp.dir.realPathFileAlloc(testing.io, "game", testing.allocator);
+    defer testing.allocator.free(game_dir);
+    const cfg: config.ProjectConfig = .{
+        .name = "g",
+        .platform = .desktop,
+        .backend_package = .{ .name = "acme", .repo = "local:../backend" },
+    };
+    const v2_caps =
+        \\.{ .id = "acme", .texture_caps = .{ .desktop = .{ .astc = .{ .blocks = .{ .@"4x4", .@"6x6" }, .default_block = .@"6x6" } } } }
+    ;
+
+    // A v2-only backend: its declaration counts.
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "backend/backend.manifest.v2.zon", .data = v2_caps });
+    try testing.expectEqual(Block.@"6x6", (try loadCaps(testing.allocator, cfg, game_dir)).default_block);
+
+    // Both files declare: the v2 one wins.
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "backend/backend.manifest.zon", .data = bgfx_like });
+    try testing.expectEqual(Block.@"6x6", (try loadCaps(testing.allocator, cfg, game_dir)).default_block);
+
+    // A v2 manifest without the section (bgfx 0.59): the legacy file's.
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "backend/backend.manifest.v2.zon", .data = ".{ .id = \"acme\" }" });
+    try testing.expectEqual(Block.@"8x8", (try loadCaps(testing.allocator, cfg, game_dir)).default_block);
+
+    // A v2 section with no entry for this target is the default, not the
+    // legacy file's entry: the backend declared its capabilities.
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "backend/backend.manifest.v2.zon", .data =
+        \\.{ .texture_caps = .{ .android = .{ .astc = .{ .blocks = .{.@"4x4"}, .default_block = .@"4x4" } } } }
+    });
+    try testing.expectEqual(Block.@"4x4", (try loadCaps(testing.allocator, cfg, game_dir)).default_block);
+
+    // An invalid v2 section is the default too, never the legacy file's.
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "backend/backend.manifest.v2.zon", .data =
         \\.{ .texture_caps = .{ .desktop = .{ .astc = .{ .blocks = .{.@"4x4"}, .default_block = .@"8x8" } } } }
     });
     try testing.expectEqual(Block.@"4x4", (try loadCaps(testing.allocator, cfg, game_dir)).default_block);
