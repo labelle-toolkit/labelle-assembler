@@ -1533,3 +1533,91 @@ jobs:
             -Dshaderc="$GITHUB_WORKSPACE/zbgfx/zig-out/bin/shaderc" \
             -Dmaterial-test-core="$GITHUB_WORKSPACE/labelle-core-e2e" \
             -Dmaterial-test-zbgfx="$GITHUB_WORKSPACE/zbgfx"
+
+  # ── BGFX without Android and Web: generated-game gate (#997) ──────────
+  #
+  # `test/bgfx_decoupling_e2e.py` generates real games from RELEASED packages
+  # (bgfx, labelle-android, labelle-web: versions at the top of the script)
+  # with a fresh LABELLE_HOME and Zig cache per scenario. It asserts the build
+  # graph, not only the exit status (see docs/bgfx-provider-migration.md).
+  # The projects pin the released assembler bundle below; the binary under
+  # test is this checkout's. Three jobs, so that each stays under the
+  # 15-minute cap.
+  bgfx-decoupling:
+    name: BGFX decoupling gate (${{ matrix.lane }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: desktop
+            scenarios: desktop desktop-video
+          - lane: wasm
+            scenarios: wasm wasm-upgrade
+          - lane: android
+            scenarios: android-matrix android-build
+    env:
+      ASSEMBLER_BUNDLE: 0.147.0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: labelle-assembler
+
+      - name: Checkout labelle-gui (flow_codegen path-dep)
+        uses: actions/checkout@v4
+        with:
+          repository: labelle-toolkit/labelle-gui
+          ref: main
+          path: labelle-gui
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+
+      - name: Install bgfx desktop system libs + ffmpeg
+        if: matrix.lane == 'desktop'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgl1-mesa-dev libx11-dev libxext-dev libxrandr-dev \
+            libxinerama-dev libxcursor-dev libxi-dev \
+            libwayland-dev libxkbcommon-dev libvulkan-dev ffmpeg
+
+      # No ANDROID_NDK_HOME / ANDROID_HOME in the desktop and wasm lanes: they
+      # must build without any Android toolchain.
+      - name: Hide the runner's Android SDK
+        if: matrix.lane != 'android'
+        run: |
+          echo "ANDROID_HOME=" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=" >> "$GITHUB_ENV"
+
+      - name: Set up Android NDK
+        if: matrix.lane == 'android'
+        id: ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r27c
+
+      - name: Chromium for the save-upgrade check
+        if: matrix.lane == 'wasm'
+        run: |
+          mkdir -p "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund playwright-core@1.58 playwright@1.58
+          npx playwright install --with-deps chromium
+          echo "NODE_PATH=$RUNNER_TEMP/pw/node_modules" >> "$GITHUB_ENV"
+
+      - name: Build labelle-assembler
+        working-directory: labelle-assembler
+        run: zig build
+
+      - name: Generated-game gate
+        working-directory: labelle-assembler
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+          # Wasm: no EMSDK, so the game's link step provisions the emsdk package.
+          EMSDK: ''
+        run: python3 test/bgfx_decoupling_e2e.py --assembler-version "$ASSEMBLER_BUNDLE" ${{ matrix.scenarios }}

@@ -1,0 +1,86 @@
+//! assembler#997 save-upgrade probe. Reads `save.txt`, logs what it found,
+//! then writes MARKER. Log lines start with `LABELLE997 ` for the browser driver.
+const std = @import("std");
+const DefaultStorage = @import("root").DefaultStorage;
+
+const MARKER = "@MARKER@";
+const alloc = std.heap.c_allocator; // malloc: page_allocator would grow wasm memory behind Emscripten
+
+pub const game_states = .{"playing"};
+
+var storage: ?DefaultStorage = null;
+var op: ?@import("labelle-engine").storage.Operation = null;
+var phase: enum { start, reading, writing, done } = .start;
+
+// std.debug.print traps on wasm32-emscripten (zig 0.17): log via the console.
+extern fn emscripten_console_log(msg: [*:0]const u8) void;
+fn log(comptime fmt: []const u8, args: anytype) void {
+    var buf: [512]u8 = undefined;
+    const line = std.fmt.bufPrintSentinel(&buf, "LABELLE997 " ++ fmt, args, 0) catch return;
+    if (@import("builtin").os.tag == .emscripten) emscripten_console_log(line) else std.debug.print("{s}\n", .{line});
+}
+
+/// Every path ends here: the driver waits for this line, so a pending write
+/// after a read error is always observed before the page closes.
+fn finish() void {
+    log("done", .{});
+    phase = .done;
+}
+
+pub fn State(comptime EcsBackend: type) type {
+    _ = EcsBackend;
+    return struct {};
+}
+
+pub fn tick(game: anytype, state: anytype, _: anytype, _: f32) void {
+    _ = game;
+    _ = state;
+    switch (phase) {
+        .start => {
+            storage = DefaultStorage.init(alloc, .{ .app_id = "assembler-997" }) catch |err| {
+                log("error=init:{s}", .{@errorName(err)});
+                finish();
+                return;
+            };
+            op = storage.?.store().begin(alloc, .{ .read = .{ .name = "save.txt", .max_bytes = 256 } }) catch |err| {
+                log("error=begin-read:{s}", .{@errorName(err)});
+                finish();
+                return;
+            };
+            phase = .reading;
+        },
+        .reading => {
+            const result = op.?.poll() catch |err| {
+                op.?.deinit();
+                if (err == error.NotFound) log("read=<none>", .{}) else log("error=read:{s}", .{@errorName(err)});
+                return write();
+            } orelse return;
+            op.?.deinit();
+            log("read={s}", .{result.read});
+            result.deinit(alloc);
+            write();
+        },
+        .writing => {
+            const result = op.?.poll() catch |err| {
+                op.?.deinit();
+                log("error=write:{s}", .{@errorName(err)});
+                finish();
+                return;
+            } orelse return;
+            op.?.deinit();
+            result.deinit(alloc);
+            log("wrote=" ++ MARKER, .{});
+            finish();
+        },
+        .done => {},
+    }
+}
+
+fn write() void {
+    op = storage.?.store().begin(alloc, .{ .write = .{ .name = "save.txt", .bytes = MARKER } }) catch |err| {
+        log("error=begin-write:{s}", .{@errorName(err)});
+        finish();
+        return;
+    };
+    phase = .writing;
+}
