@@ -61,6 +61,7 @@ async function run(context, label, { blockIndexedDB = false } = {}) {
   expect(r, 'read=' + newMarker, 'rollback: the previous release reads the new save');
   await ctx.close();
 
+  served = newDir; // the migrated provider, not the bundled bridge, must handle it
   ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'a997-')), { headless: true, args });
   const d = await run(ctx, 'new build, IndexedDB unavailable', { blockIndexedDB: true });
   if (d.some(l => l.startsWith('error=')) && !d.some(l => l.startsWith('wrote='))) console.log('PASS IndexedDB unavailable reports a storage error, no false save');

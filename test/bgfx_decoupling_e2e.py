@@ -82,7 +82,13 @@ def check(ok, what):
 class Run:
     def __init__(self, args, root):
         self.args, self.root = args, root
-        self.assembler = str(Path(args.assembler).resolve())
+        # A copy outside the checkout: a binary inside a toolkit checkout finds
+        # sibling repositories and builds them instead of the declared releases
+        # (cache.local.findRepoRoot), as test/clean_home_install_e2e.py notes.
+        binary = root / 'bin/labelle-assembler'
+        binary.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(Path(args.assembler).resolve(), binary)
+        self.assembler = str(binary)
 
     def env(self, name):
         env = dict(os.environ)
@@ -144,7 +150,7 @@ class Run:
             rc, out = self.sh(['zig', 'build', *flags], d, env, expect_ok=False)
             if rc == 0:
                 break
-            if re.search(r'invalid HTTP response|HttpConnection|ConnectionResetByPeer|ConnectionTimedOut|unable to unpack git files|unable to fetch', out):
+            if re.search(r'invalid HTTP response|HttpConnection|ConnectionResetByPeer|ConnectionTimedOut|unable to unpack git files|unable to fetch|unable to create fetch stream|ProtocolError', out):
                 continue  # a transient package download error: retry the same build
             bad = re.search(r'invalid fingerprint: (0x[0-9a-f]+)', out)
             good = re.search(r'use this value: (0x[0-9a-f]+)', out)
@@ -171,9 +177,14 @@ class Run:
 
     # ── shared assertions ────────────────────────────────────────────────
     def fetched(self, name, package):
-        """Copies of `package` Zig fetched into this scenario's global cache."""
-        p = self.root / name / 'zig-cache/p'
-        return sorted(x.name for x in p.iterdir() if x.name.startswith(package + '-')) if p.is_dir() else []
+        """Copies of `package` Zig fetched for this scenario: in its global cache
+        (`p/`) and in every project-local `zig-pkg/` (where zig 0.17 unpacks a
+        build's dependencies, src/deps_sync.zig)."""
+        scenario = self.root / name
+        dirs = [scenario / 'zig-cache/p']
+        dirs += [z for z in scenario.rglob('zig-pkg') if z.is_dir() and 'zig-pkg' not in z.parent.parts]
+        return sorted({f'{x.parent.name}/{x.name}' for d in dirs if d.is_dir()
+                       for x in d.iterdir() if x.name.startswith(package + '-')})
 
     def assert_no_provider_anywhere(self, name, d, packages=PROVIDER_PACKAGES):
         for pkg in packages:
