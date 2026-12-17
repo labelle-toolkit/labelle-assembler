@@ -178,18 +178,15 @@ jobs:
             https://github.com/labelle-toolkit/labelle-engine.git labelle-engine
 
       # Dedicated engine checkout for the hook-trace-ids example
-      # (labelle-assembler#727 / labelle-engine#858). That example needs the
-      # receiver-id TABLE CONSUMER, which is not on engine `main` until
-      # labelle-engine#866 lands. Kept separate from the shared
-      # `labelle-engine` sibling above so every other example keeps building
-      # against the engine it builds against today. Branch-first with a
-      # fallback to `main`, so this keeps working after #866 merges and the
-      # branch is deleted.
-      - name: Checkout labelle-engine for hook-trace-ids (#727 branch first)
+      # (labelle-assembler#727 / labelle-engine#858). The receiver-id TABLE
+      # CONSUMER landed on engine `main` with labelle-engine#866, so this
+      # clones `main`. It used to try `feat/727-receiver-id-table` first, but
+      # that branch was never deleted after the merge: CI kept building a
+      # stale engine that still used `core.gamepad`, which core 4.0.0
+      # removed, and the step failed to compile.
+      - name: Checkout labelle-engine for hook-trace-ids (#727)
         run: |
-          git clone --depth 1 --branch feat/727-receiver-id-table \
-            https://github.com/labelle-toolkit/labelle-engine.git labelle-engine-727 \
-          || git clone --depth 1 --branch main \
+          git clone --depth 1 --branch main \
             https://github.com/labelle-toolkit/labelle-engine.git labelle-engine-727
 
       # Sibling labelle-null checkout at `main` (the lane's integration
@@ -562,8 +559,10 @@ jobs:
           test -f scripts/flows/custom.zig
           test -f .labelle/null_desktop/scripts/flows/custom.zig
           # Call reaches `impl` through `@TypeOf(...)` so Zig doesn't UFCS-bind
-          # the FlowNode value as impl's first arg (flow-codegen#28).
-          grep -qF "@TypeOf(game_mod.PluginFlowNodes.logger__log_i32).impl(game" .labelle/null_desktop/scripts/flows/custom.zig
+          # the FlowNode value as impl's first arg (flow-codegen#28). Since
+          # flow-codegen v0.4.0 the call goes through `__flowCommand(impl,
+          # .{ game, ... })` instead of `impl(game, ...)`.
+          grep -qF "__flowCommand(@TypeOf(game_mod.PluginFlowNodes.logger__log_i32).impl, .{ game" .labelle/null_desktop/scripts/flows/custom.zig
           # Shim exposes PluginFlowNodes via the NAMED module (Gap 1+2).
           grep -q 'pub const PluginFlowNodes = struct' .labelle/null_desktop/game.zig
           grep -q 'logger__log_i32 = @import("script__logger")' .labelle/null_desktop/game.zig
@@ -1541,11 +1540,16 @@ jobs:
   # with a fresh LABELLE_HOME and Zig cache per scenario. It asserts the build
   # graph, not only the exit status (see docs/bgfx-provider-migration.md).
   # The projects pin the released assembler bundle below; the binary under
-  # test is this checkout's. Three jobs, so that each stays under the
+  # test is this checkout's. Four jobs, so that each stays under the
   # 15-minute cap.
   bgfx-decoupling:
     name: BGFX decoupling gate (${{ matrix.lane }})
-    runs-on: ubuntu-latest
+    # Pinned: `ubuntu-latest` moved to 26.04, where Playwright 1.58 can't
+    # install Chromium ("Playwright does not support chromium on
+    # ubuntu26.04-x64"), so the wasm-upgrade lane failed before its save-upgrade
+    # check. Same pin as condenser-webgl2.yml; move up when Playwright
+    # supports the newer image.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -1553,12 +1557,17 @@ jobs:
         include:
           - lane: desktop
             scenarios: desktop desktop-video
+          # Split in two: together they build six wasm games cold (the
+          # shared new build, no-storage, the migration probe, old and
+          # rollback) and ran past the 15-minute cap.
           - lane: wasm
-            scenarios: wasm wasm-upgrade
+            scenarios: wasm
+          - lane: wasm-upgrade
+            scenarios: wasm-upgrade
           - lane: android
             scenarios: android-matrix android-build
     env:
-      ASSEMBLER_BUNDLE: 0.147.0
+      ASSEMBLER_BUNDLE: 0.148.1
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1602,7 +1611,7 @@ jobs:
           ndk-version: r27c
 
       - name: Chromium for the save-upgrade check
-        if: matrix.lane == 'wasm'
+        if: matrix.lane == 'wasm-upgrade'
         run: |
           mkdir -p "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw"
           npm init -y >/dev/null
