@@ -1410,7 +1410,7 @@ pub const ProjectConfig = struct {
             // default) and gfx 3.0.0, with the same capabilities as 0.53.0.
             // No core 3.1.0 floor: the `core.android` call is guarded with
             // `@hasDecl(core, "android")`, so it still builds on core 3.0.0.
-            .bgfx => .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.54.0" },
+            .bgfx => .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.56.0" },
             // 0.4.0 was the first labelle-wgpu on Zig 0.17.1 (core 3.0.0, the
             // labelle-toolkit/wgpu_native_zig fork). 0.6.0 adds screenshots,
             // miniaudio output with OGG/MP3, TTF fonts and the SDL gamepad
@@ -1418,9 +1418,9 @@ pub const ProjectConfig = struct {
             // adds the browser build (`.wasm`, emdawnwebgpu; needs emcc >=
             // 4.0.10, i.e. the 4.0.23 emsdk pin). 0.8.0 drops the
             // editor-preview holes and `script_contract` blocks (#913).
-            .wgpu => .{ .name = "wgpu", .repo = "github.com/labelle-toolkit/labelle-wgpu", .version = "0.8.0" },
+            .wgpu => .{ .name = "wgpu", .repo = "github.com/labelle-toolkit/labelle-wgpu", .version = "0.9.0" },
             .null => .{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.5.0" },
-            .sdl => .{ .name = "sdl", .repo = "github.com/labelle-toolkit/labelle-sdl", .version = "0.6.0" },
+            .sdl => .{ .name = "sdl", .repo = "github.com/labelle-toolkit/labelle-sdl", .version = "0.8.0" },
         };
     }
 
