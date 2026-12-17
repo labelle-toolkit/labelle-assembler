@@ -72,9 +72,10 @@ fn inProjectLibDir(plugin: config.PluginDep) ?[]const u8 {
 /// indistinguishable to `pgrep`/`pkill`. Naming the binary after the
 /// project makes a running game identifiable by `pgrep -f <name>`.
 ///
-/// Keeps only `[A-Za-z0-9_-]` (matching `labelle-cli`'s docker run path,
-/// which derives the same name independently); every other byte is
-/// dropped. Falls back to `"game"` when the result is empty, so the
+/// Keeps only `[A-Za-z0-9_-]`, byte for byte like `labelle-cli`'s own
+/// `util.sanitizeExeName`, which `labelle run` and `labelle bundle` use
+/// to find `zig-out/bin/<name>` without asking the assembler; every other
+/// byte is dropped. Falls back to `"game"` when the result is empty, so the
 /// generated `build.zig` always has a valid `exe.name`. Caller owns the
 /// returned slice.
 pub fn sanitizeExeName(allocator: std.mem.Allocator, name: []const u8) ![]const u8 {
