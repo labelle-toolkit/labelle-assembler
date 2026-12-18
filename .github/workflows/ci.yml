@@ -1,12 +1,17 @@
 name: CI
 
-# PRs: build + unit tests only. The e2e jobs run after merge to main (e2e.yml).
+# PRs: build + unit tests on Linux (and the Windows cache job); macOS runs on
+# main, nightly and by dispatch. The e2e jobs run after merge to main (e2e.yml).
 
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+  # Nightly and manual runs include the macOS legs (labelle-toolkit/labelle-assembler#1036).
+  schedule:
+    - cron: '41 3 * * *'
+  workflow_dispatch:
 
 jobs:
   build-and-test:
@@ -17,7 +22,11 @@ jobs:
       # never reported.
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # macOS only on a push to main, the nightly run and a manual dispatch,
+        # never on a pull request: its runner queue cancelled about a quarter
+        # of macOS jobs (labelle-toolkit/labelle-assembler#1036). A macOS
+        # failure on main is a follow-up fix, not a PR blocker.
+        os: ${{ fromJSON((github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref != 'refs/heads/main')) && '["ubuntu-latest"]' || '["ubuntu-latest","macos-latest"]') }}
 
     runs-on: ${{ matrix.os }}
     # Cap the job so a hung/stuck runner can't spin for hours (GitHub's
