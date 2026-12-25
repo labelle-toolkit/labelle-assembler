@@ -767,7 +767,12 @@ pub fn cmdUpgrade(allocator: std.mem.Allocator, io: std.Io, args: *std.process.A
                 }
             }
             const pins_refused = (version_floors.Verdict{ .backend = v.backend, .trio = v.trio, .minimum_engine = v.minimum_engine }).refused();
-            if (pins_refused) std.log.warn("labelle-assembler upgrade: this project's core/engine/gfx pins are already below a hard floor and cannot build — run 'labelle-assembler upgrade all' to snap them to the compatible set (this upgrade changes none of them)", .{});
+            // A backend's own floor can be above the core `upgrade all` writes;
+            // the tables' never are.
+            const own_floor: ?version_floors.FloorViolation = if (v.backend) |b| (if (b.severity == .compile_break and !(config.pinAtLeast(gen.CORE_VERSION, b.core_floor) catch true)) b else null) else null;
+            if (own_floor) |b| {
+                std.log.warn("labelle-assembler upgrade: backend '{s}' needs labelle-core >= {s}, newer than the {s} this assembler's 'upgrade all' writes, so this project cannot build — run 'labelle-assembler upgrade core {s}', or use a newer assembler (this upgrade changes neither pin)", .{ b.backend, b.core_floor, gen.CORE_VERSION, b.core_floor });
+            } else if (pins_refused) std.log.warn("labelle-assembler upgrade: this project's core/engine/gfx pins are already below a hard floor and cannot build — run 'labelle-assembler upgrade all' to snap them to the compatible set (this upgrade changes none of them)", .{});
         }
     }
 

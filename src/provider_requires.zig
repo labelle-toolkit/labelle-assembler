@@ -42,14 +42,22 @@ pub const Error = error{ OutOfMemory, BackendManifestParseError };
 /// floors are unknown, and judging the project as if it had none would pass
 /// a pairing the backend refuses.
 pub fn manifest(arena: std.mem.Allocator, cfg: config.ProjectConfig, project_dir: []const u8) Error!?manifest_v2.BackendManifestV2 {
-    return manifest_v2.loadNamedManifest(arena, cfg, project_dir, manifest_v2.V2_MANIFEST_NAME) catch |err| switch (err) {
+    // A package that does not resolve to a directory is not installed.
+    _ = backend_registry.resolveBackendPackage(arena, cfg, project_dir) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
-        error.BackendManifestParseError => return error.BackendManifestParseError,
-        // There, but not readable: its floors are just as unknown.
-        else => |e| switch (@as(anyerror, e)) {
-            error.AccessDenied, error.PermissionDenied, error.IsDir, error.StreamTooLong, error.InputOutput => return error.BackendManifestParseError,
-            else => null,
-        },
+        else => return null,
+    };
+    return manifest_v2.loadNamedManifest(arena, cfg, project_dir, manifest_v2.V2_MANIFEST_NAME) catch |err| switch (@as(anyerror, err)) {
+        error.OutOfMemory => return error.OutOfMemory,
+        // No such file.
+        error.FileNotFound, error.NotDir => null,
+        // A schema this assembler does not generate from.
+        error.BackendManifestUnknownVersion,
+        error.BackendManifestDeclaresRemovedTarget,
+        error.BackendManifestPredatesGamepadPlugin,
+        => null,
+        // Anything else: it is there, and what it asks for is unknown.
+        else => return error.BackendManifestParseError,
     };
 }
 
@@ -146,6 +154,31 @@ test "an installed manifest that cannot be read is an error too (#1052 review)" 
     try installBackend(&tmp, "// " ++ @as([70 * 1024]u8, @splat('x')));
     const dir = try tmp.dir.realPathFileAlloc(testing.io, ".", a);
     try testing.expectError(error.BackendManifestParseError, (Source{ .installed = dir }).requires(a, localCfg()));
+}
+
+test "any other read failure of an installed manifest is an error: a symlink loop (#1052 review)" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var ar = std.heap.ArenaAllocator.init(testing.allocator);
+    defer ar.deinit();
+    const a = ar.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(testing.io, "be");
+    try tmp.dir.symLink(testing.io, "backend.manifest.v2.zon", "be/backend.manifest.v2.zon", .{});
+    const dir = try tmp.dir.realPathFileAlloc(testing.io, ".", a);
+    try testing.expectError(error.BackendManifestParseError, (Source{ .installed = dir }).requires(a, localCfg()));
+}
+
+test "a manifest of an unsupported schema falls back to the tables, whose message says what to do (#1052 review)" {
+    var ar = std.heap.ArenaAllocator.init(testing.allocator);
+    defer ar.deinit();
+    const a = ar.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(testing.io, "be");
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "be/backend.manifest.v2.zon", .data = ".{ .manifest_version = 99 }" });
+    const dir = try tmp.dir.realPathFileAlloc(testing.io, ".", a);
+    try testing.expect((try (Source{ .installed = dir }).requires(a, localCfg())) == null);
 }
 
 test "providerId: the manifest's id, else the official package's, else null (#1052)" {
