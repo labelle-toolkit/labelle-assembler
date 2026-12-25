@@ -352,17 +352,34 @@ fn generateZonPathsFallback(allocator: std.mem.Allocator, cfg: ProjectConfig, ta
 /// data on POSIX and must survive escaped rather than be translated into a
 /// different path (#708 review).
 /// The directory the generated zon's `.path` entries are relative to: the
-/// canonical `target_dir` when it can be resolved, else `target_dir` as given
-/// (#919). The old `catch null` made `relativePath` emit every dep path
-/// unchanged, so a cwd-relative dep ("gui") landed in the zon as if it were
-/// relative to the target. `relativePath` resolves an unresolved (possibly
-/// cwd-relative) target against the real cwd, so the fallback still yields a
-/// correct relative path. Caller owns the result.
+/// physical (canonical) `target_dir` (#919). A target that does not exist
+/// yet is resolved through its nearest existing ancestor, with the missing
+/// components appended, so a symlinked ancestor is followed and the paths
+/// stay relative to where the target will physically be. The old
+/// `catch null` made `relativePath` emit every dep path unchanged, so a
+/// cwd-relative dep ("gui") landed in the zon as if it were relative to the
+/// target. Only when no ancestor resolves (not even the cwd) is
+/// `target_dir` returned as given; `relativePath` then resolves it against
+/// the real cwd. Caller owns the result.
 fn resolveTargetDir(allocator: std.mem.Allocator, target_dir: []const u8) ![]const u8 {
-    return std.Io.Dir.cwd().realPathFileAlloc(config.globalIo(), target_dir, allocator) catch |err| switch (err) {
-        error.OutOfMemory => return error.OutOfMemory,
-        else => try allocator.dupe(u8, target_dir),
-    };
+    const io = config.globalIo();
+    const cwd = std.Io.Dir.cwd();
+    // The longest existing prefix of `target_dir`; `missing` is the rest.
+    var existing: []const u8 = target_dir;
+    while (true) {
+        const real = cwd.realPathFileAlloc(io, if (existing.len == 0) "." else existing, allocator) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => {
+                if (existing.len == 0) return allocator.dupe(u8, target_dir);
+                existing = std.fs.path.dirname(existing) orelse "";
+                continue;
+            },
+        };
+        if (existing.len == target_dir.len) return real;
+        defer allocator.free(real);
+        const missing = std.mem.trimStart(u8, target_dir[existing.len..], std.fs.path.sep_str ++ "/");
+        return std.fs.path.join(allocator, &.{ real, missing });
+    }
 }
 
 fn relativePath(allocator: std.mem.Allocator, from_dir: ?[]const u8, to_path: []const u8) ![]const u8 {
@@ -402,13 +419,47 @@ test "resolveTargetDir: an unresolvable target dir still yields target-relative 
     // POSIX literals.
     if (@import("builtin").target.os.tag == .windows) return error.SkipZigTest;
     const allocator = std.testing.allocator;
-    // A cwd-relative target dir that does not exist: realPath fails.
+    const cwd = try std.Io.Dir.cwd().realPathFileAlloc(config.globalIo(), ".", allocator);
+    defer allocator.free(cwd);
+    // A cwd-relative target dir that does not exist: realPath fails, so it
+    // is resolved through its nearest existing ancestor (here the cwd or
+    // `.labelle`), with the missing components appended.
     const td = try resolveTargetDir(allocator, ".labelle/no-such-target-919");
     defer allocator.free(td);
-    try std.testing.expectEqualStrings(".labelle/no-such-target-919", td);
+    const want = try std.fs.path.join(allocator, &.{ cwd, ".labelle", "no-such-target-919" });
+    defer allocator.free(want);
+    try std.testing.expectEqualStrings(want, td);
     // Before #919 the dep path came out unchanged ("gui"), i.e. relative to
     // the cwd instead of the target.
     const gp = try relativePath(allocator, td, "gui");
     defer allocator.free(gp);
     try std.testing.expectEqualStrings("../../gui", gp);
+}
+
+test "resolveTargetDir: a missing target below a symlinked dir is relative to its physical place (#919 review)" {
+    if (@import("builtin").target.os.tag == .windows) return error.SkipZigTest;
+    const allocator = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(io, "mnt/build/out");
+    try tmp.dir.createDirPath(io, "work/repo/cache/core");
+    try tmp.dir.symLink(io, "../mnt/build/out", "work/out", .{ .is_directory = true });
+    const root = try tmp.dir.realPathFileAlloc(io, ".", allocator);
+    defer allocator.free(root);
+    // `work/out/new` does not exist; `work/out` is a symlink to `mnt/build/out`.
+    const target = try std.fs.path.join(allocator, &.{ root, "work", "out", "new" });
+    defer allocator.free(target);
+    const td = try resolveTargetDir(allocator, target);
+    defer allocator.free(td);
+    const want = try std.fs.path.join(allocator, &.{ root, "mnt", "build", "out", "new" });
+    defer allocator.free(want);
+    try std.testing.expectEqualStrings(want, td);
+    // A lexical path from the unresolved target would be "../../repo/cache/core",
+    // which from the physical place points into mnt/.
+    const core = try std.fs.path.join(allocator, &.{ root, "work", "repo", "cache", "core" });
+    defer allocator.free(core);
+    const cp = try relativePath(allocator, td, core);
+    defer allocator.free(cp);
+    try std.testing.expectEqualStrings("../../../../work/repo/cache/core", cp);
 }
