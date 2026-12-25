@@ -341,7 +341,9 @@ fn generateZonPathsFallback(allocator: std.mem.Allocator, cfg: ProjectConfig, ta
 /// stay relative to where the target will physically be. The old
 /// `catch null` made `relativePath` emit every dep path unchanged, so a
 /// cwd-relative dep ("gui") landed in the zon as if it were relative to the
-/// target. Only a missing component (`FileNotFound`) is walked past: any
+/// target. Only a missing component (`FileNotFound`) is walked past, and a
+/// dangling symlink among them is `error.DanglingTargetSymlink` (no physical
+/// place to be relative to; #919 review): any
 /// other failure (permissions, a symlink loop, …), or no ancestor resolving
 /// at all, returns `target_dir` as given, and `relativePath` then resolves
 /// it against the real cwd. `std.fs.path.dirname` only ever cuts at a
@@ -357,6 +359,14 @@ fn resolveTargetDir(allocator: std.mem.Allocator, target_dir: []const u8) ![]con
             error.OutOfMemory => return error.OutOfMemory,
             error.FileNotFound => {
                 if (existing.len == 0) return allocator.dupe(u8, target_dir);
+                // The entry is there but doesn't resolve: a dangling symlink.
+                // Where the target will physically be is unknowable, and a
+                // path computed from the lexical parent would point
+                // elsewhere once the link's destination exists.
+                if (cwd.statFile(io, existing, .{ .follow_symlinks = false })) |_| {
+                    std.log.warn("the output directory {s} goes through {s}, a symlink whose destination does not exist; create it or choose another output directory", .{ target_dir, existing });
+                    return error.DanglingTargetSymlink;
+                } else |_| {}
                 existing = std.fs.path.dirname(existing) orelse "";
                 continue;
             },
@@ -466,4 +476,24 @@ test "resolveTargetDir: a missing target below a symlinked dir is relative to it
     const cp = try relativePath(allocator, td, core);
     defer allocator.free(cp);
     try std.testing.expectEqualStrings("../../../../work/repo/cache/core", cp);
+}
+
+test "resolveTargetDir: a dangling symlink on the way to the target is an error (#919 review)" {
+    if (@import("builtin").target.os.tag == .windows) return error.SkipZigTest;
+    const allocator = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(io, "work");
+    // `work/out` -> `../mnt/build/out`, which does not exist (yet).
+    try tmp.dir.symLink(io, "../mnt/build/out", "work/out", .{ .is_directory = true });
+    const root = try tmp.dir.realPathFileAlloc(io, ".", allocator);
+    defer allocator.free(root);
+    const target = try std.fs.path.join(allocator, &.{ root, "work", "out", "x" });
+    defer allocator.free(target);
+    try std.testing.expectError(error.DanglingTargetSymlink, resolveTargetDir(allocator, target));
+    // The link itself as the target, too.
+    const link = try std.fs.path.join(allocator, &.{ root, "work", "out" });
+    defer allocator.free(link);
+    try std.testing.expectError(error.DanglingTargetSymlink, resolveTargetDir(allocator, link));
 }
