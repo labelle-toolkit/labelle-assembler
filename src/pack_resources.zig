@@ -255,6 +255,28 @@ pub fn processOnePack(
     const dst_base = try std.fs.path.join(allocator, &.{ target_dir, "packs", pack_name });
     defer allocator.free(dst_base);
 
+    // 0. Every declared path must stay inside the pack (#974). One that
+    //    climbs out (`../shared.png`, `..\shared.png`) or is absolute would
+    //    pass the source check below if the file exists, yet it is never
+    //    shipped: `mergePackResources` repaths it to `packs/<pack>/../x`,
+    //    which is another pack's target dir, and the asset copy refuses it
+    //    (#888). Refuse it here, before this pass writes anything.
+    for (entry.manifest.resources) |res| {
+        const fields = [_]struct { []const u8, []const u8 }{
+            .{ "atlas JSON", res.json }, .{ "atlas texture", res.texture },
+            .{ "image", res.image },     .{ "sound", res.sound },
+            .{ "font", res.font },
+        };
+        for (fields) |f| {
+            const what, const path = f;
+            if (path.len == 0 or staysInsidePack(path)) continue;
+            std.debug.print(
+                "labelle-assembler: pack '{s}' declares resource \"{s}\" with {s} path \"{s}\", which leaves the pack: a pack resource must be a relative path inside the pack, with no \"..\" and no drive or absolute root.\n",
+                .{ pack_name, res.name, what, path },
+            );
+            return error.PackResourceEscapesPack;
+        }
+    }
     // 1. Build each own atlas JSON readable at the SOURCE (under `assets/`
     //    or not) in its FINAL form: frame keys namespaced to `<pack>/<frame>`.
     //    The asset copy below leaves the `assets/` ones out and every staged
@@ -272,28 +294,6 @@ pub fn processOnePack(
     //    source would still be served from an older generate's copy (#885).
     //    A declared loose `.image`, `.sound` or `.font` gone from the source
     //    is refused the same way, for the same reason (#886).
-    // 0. Every declared path must stay inside the pack (#974). One that
-    //    climbs out (`../shared.png`, `..\shared.png`) or is absolute would
-    //    pass the source check below if the file exists, yet it is never
-    //    shipped: `mergePackResources` repaths it to `packs/<pack>/../x`,
-    //    which is another pack's target dir, and the asset copy refuses it
-    //    (#888). Refuse it here, before anything is written.
-    for (entry.manifest.resources) |res| {
-        const fields = [_]struct { []const u8, []const u8 }{
-            .{ "atlas JSON", res.json }, .{ "atlas texture", res.texture },
-            .{ "image", res.image },     .{ "sound", res.sound },
-            .{ "font", res.font },
-        };
-        for (fields) |f| {
-            const what, const path = f;
-            if (path.len == 0 or staysInsidePack(path)) continue;
-            std.debug.print(
-                "labelle-assembler: pack '{s}' declares resource \"{s}\" with {s} path \"{s}\", which leaves the pack: a pack resource must be a relative path inside the pack, with no \"..\" and no drive or absolute root.\n",
-                .{ pack_name, res.name, what, path },
-            );
-            return error.PackResourceEscapesPack;
-        }
-    }
     for (entry.manifest.resources) |res| {
         const kind_name, const path = switch (res.kind()) {
             .image => .{ "image", res.image },
