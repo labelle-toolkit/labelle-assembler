@@ -74,16 +74,17 @@ test "trio floor: suffixed subject and requirement are compared as their release
 }
 
 test "material gates: a suffixed official bgfx pin picks the toolchain and floor of its release (#783)" {
-    // 0.23.0-rc.1 is judged as 0.23.0: bgfx API 142, no shaderc for it.
+    // 0.46.0-rc.1 is judged as 0.46.0: below it the runtime can't read v14.
+    try testing.expectEqualStrings("0.45.0-rc.1", (try material_pipeline.toolchainViolation(bgfxCfg("0.45.0-rc.1", "2.1.0"))).?);
     try testing.expectEqualStrings("0.23.0-rc.1", (try material_pipeline.toolchainViolation(bgfxCfg("0.23.0-rc.1", "2.1.0"))).?);
-    try testing.expect((try material_pipeline.toolchainViolation(bgfxCfg("0.24.0+b.1", "2.1.0"))) == null);
-    try testing.expectEqual(schema.toolchain_api161, material_pipeline.toolchain(bgfxCfg("0.24.0+b.1", "2.1.0")));
+    try testing.expect((try material_pipeline.toolchainViolation(bgfxCfg("0.46.0+b.1", "2.1.0"))) == null);
+    try testing.expectEqual(schema.toolchain_api178, material_pipeline.toolchain(bgfxCfg("0.46.0+b.1", "2.1.0")));
     const v = (try material_pipeline.contractViolation(bgfxCfg("0.20.0-rc.1", "2.1.0"))).?;
     try testing.expectEqualStrings("labelle-bgfx", v.what);
     try testing.expectEqualStrings("0.20.0-rc.1", v.pinned);
     // Control: a branch pin is never judged.
     try testing.expect((try material_pipeline.toolchainViolation(bgfxCfg("main", "2.1.0"))) == null);
-    try testing.expectEqual(schema.toolchain_api161, material_pipeline.toolchain(bgfxCfg("main", "2.1.0")));
+    try testing.expectEqual(schema.toolchain_api178, material_pipeline.toolchain(bgfxCfg("main", "2.1.0")));
 }
 
 test "upgrade backend and the fetch path agree on a pre-release pin (#783)" {

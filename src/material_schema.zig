@@ -15,22 +15,35 @@ pub const Descriptor = struct {
 };
 /// The shaderc that compiles game materials, and the GLSL profile it takes.
 ///
-/// It MUST come from the same bgfx API the game links: the shader container
-/// version and the GLSL dialect both changed at bgfx API 161 (labelle-bgfx
-/// v0.24.0), and each runtime rejects the other's container.
+/// Its shader container must be one the game's bgfx runtime reads. A
+/// runtime reads its own container version and older ones down to a floor,
+/// never a newer one:
+///   - bgfx API 142 (labelle-bgfx < 0.24.0): container < v12. Later
+///     runtimes reject it (`isShaderVerLess(magic, 12)`), and the 142 runtime
+///     cannot read v12: the container and the GLSL dialect both changed at 161.
+///   - bgfx API 161 (labelle-bgfx 0.24.0-0.45.x): container v12.
+///   - bgfx API 175 and 178 (labelle-bgfx >= 0.46.0): container v14, which
+///     widens the uniform count to 16 bits (`readUniformNum`). An API 161
+///     runtime reads that count as 8 bits and misparses the shader.
 ///
-/// There is ONE toolchain now (`toolchain_api161`). Assemblers up to 0.127.x
-/// also carried an API 142 one (zbgfx 934372f, GLSL 120) for labelle-bgfx
-/// < 0.24.0. That zbgfx commit does not build on Zig 0.17 and has no Zig 0.17
-/// equivalent, and no labelle-bgfx below 0.24.0 builds on Zig 0.17 either, so
-/// a project that owns materials and pins such a backend is rejected at
-/// generate time (`material_pipeline.toolchainViolation`) instead of being
-/// handed a shaderc that cannot be built.
+/// There is ONE toolchain (`toolchain_api178`), at the zbgfx commit the
+/// builtin labelle-bgfx links (#938). Every labelle-bgfx this assembler
+/// generates for is >= 0.52.0 (`version_floors.minimum_release_floors`), so
+/// API 175 or 178, and both read v14. 178's shaderc only adds the opt-in
+/// `--combined-samplers`, so without it the output is the same as 175's.
+/// Until #938 the toolchain stayed on API 161 (zbgfx v0.13.0). That gave a
+/// container the newer runtimes still read, but through a legacy path: on
+/// Vulkan a container below v13 marks every sampler as MSAA-capable.
+///
+/// Assemblers up to 0.127.x also carried an API 142 toolchain. A project
+/// that owns materials and pins an official labelle-bgfx below 0.46.0 is
+/// rejected at generate time (`material_pipeline.toolchainViolation`)
+/// instead of being handed shaders its runtime cannot read.
 pub const Toolchain = struct {
     url: []const u8,
     hash: []const u8,
-    /// `-p` for `.glsl`. API 161's shaderc starts its GLSL profiles at 330
-    /// (and the GL renderer loads `#version 430`).
+    /// `-p` for `.glsl`. The shaderc starts its GLSL profiles at 330 (since
+    /// API 161), and the GL renderer loads `#version 430`.
     glsl_profile: []const u8,
     /// The bgfx API this shaderc belongs to, as `shaderc --version` reports it
     /// (`version 1.19.<api>.`). Used to reject a `-Dshaderc`/`LABELLE_SHADERC`
@@ -58,16 +71,15 @@ test "shadercReportsApi reads the API off shaderc --version" {
     try std.testing.expect(!shadercReportsApi("version 1.19.1142.", "142"));
     try std.testing.expect(!shadercReportsApi("not a shaderc", "161"));
 }
-/// bgfx API 161: labelle-bgfx >= 0.24.0. Container v12. The same zbgfx pin
-/// as labelle-bgfx v0.43.0 and labelle-imgui v0.16.0's bgfx bridge: zbgfx
-/// v0.13.0, the Zig 0.17 release of the API 161 line (v0.12.3's build.zig
-/// does not configure on Zig 0.17). Same bgfx sources, so compiled
-/// materials are unchanged; one zbgfx commit across the toolkit.
-pub const toolchain_api161: Toolchain = .{
-    .url = "https://github.com/labelle-toolkit/zbgfx/archive/refs/tags/v0.13.0.tar.gz",
-    .hash = "zbgfx-0.13.0-Sm4IxAJXDQcDwnM2AIuhGSVZVenOKlymA3LhRLRpGa6G",
+/// bgfx API 178, container v14: the zbgfx fork commit labelle-bgfx links
+/// (42458e1, zbgfx 0.32.0, labelle-bgfx#300). Its output loads on every
+/// labelle-bgfx >= 0.46.0 (API 175+), so on every release this assembler
+/// generates for. One zbgfx commit across the toolkit (#938).
+pub const toolchain_api178: Toolchain = .{
+    .url = "https://github.com/labelle-toolkit/zbgfx/archive/42458e11f14a0a917668e73f218da7a6c1ed3306.tar.gz",
+    .hash = "zbgfx-0.32.0-Sm4IxFHOPweZ3yczfT1PYy6a3QtCYbB3fo4vObLgmRoQ",
     .glsl_profile = "330",
-    .api = "161",
+    .api = "178",
 };
 pub const varying =
     \\vec4 v_color0 : COLOR0 = vec4(1.0, 1.0, 1.0, 1.0);

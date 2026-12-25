@@ -50,37 +50,36 @@ pub const ContractError = error{ MaterialContractUnsupported, UnparsableVersionP
 /// Returns the offending side so the caller can name it; the tests target
 /// (`.backend = .null`) is skipped like `requireBackend` skips it.
 pub const ContractViolation = struct { what: []const u8, pinned: []const u8, floor: []const u8 };
-/// First official labelle-bgfx on bgfx API 161 (shader container v12).
-pub const min_bgfx_for_api161 = "0.24.0";
+/// First official labelle-bgfx whose runtime reads the material toolchain's
+/// container (v14): 0.46.0, the first on bgfx API 175 (#938).
+pub const min_bgfx_for_material_toolchain = "0.46.0";
 /// The material shaderc + GLSL profile for this project's bgfx.
 ///
-/// Always the API 161 toolchain: it is the only one this assembler carries.
-/// The API 142 toolchain (labelle-bgfx < 0.24.0) was dropped with the move
-/// to Zig 0.17 — its zbgfx pin cannot build there and nothing replaces it —
-/// and `toolchainViolation` rejects the one case that used to select it, so
-/// by the time this value is used the project's bgfx is API 161, a custom
-/// provider, or a non-semver (commit / `local:`) pin. Those last two cannot
-/// be judged here; the runtime's container check is the backstop.
+/// Always the API 178 toolchain: it is the only one this assembler carries.
+/// `toolchainViolation` rejects an official labelle-bgfx whose runtime cannot
+/// read its container, so by the time this value is used the project's bgfx
+/// is >= 0.46.0 (API 175+), a custom provider, or a non-semver (commit /
+/// `local:`) pin. Those last two cannot be judged here; the runtime's
+/// container check is the backstop.
 pub fn toolchain(cfg: config.ProjectConfig) schema.Toolchain {
     _ = cfg;
-    return schema.toolchain_api161;
+    return schema.toolchain_api178;
 }
 /// The official labelle-bgfx pin of a project whose material shaders this
 /// assembler cannot compile, or null.
 ///
-/// Official labelle-bgfx with a semver pin below 0.24.0 links bgfx API 142
-/// (a pre-release/build pin is judged as its `MAJOR.MINOR.PATCH`,
-/// `config.parsePin`, #783). Its runtime rejects API 161 shader containers,
-/// and the API 142 shaderc is not available under Zig 0.17, so generating
-/// would produce a build that either cannot compile its shaders or loads
-/// none of them. Such a backend does not build on Zig 0.17 anyway (the first
-/// Zig 0.17 labelle-bgfx is 0.43.0); this names the pin instead of leaving
-/// the failure to a build error inside a dependency.
+/// Official labelle-bgfx with a semver pin below 0.46.0 links bgfx API 161 or
+/// older (a pre-release/build pin is judged as its `MAJOR.MINOR.PATCH`,
+/// `config.parsePin`, #783). Its runtime cannot read the toolchain's v14
+/// containers (see `schema.Toolchain`), so generating would produce a build
+/// that loads none of its materials. Such a release is below the minimum
+/// this assembler generates for anyway (0.52.0); this names the pin in
+/// materials terms instead of leaving the failure to the runtime.
 pub fn toolchainViolation(cfg: config.ProjectConfig) error{UnparsableVersionPin}!?[]const u8 {
     if (cfg.effectiveBackend() != .bgfx) return null;
     const bp = cfg.effectiveBackendPackage() orelse return null;
     if (!isOfficialBgfx(bp) or !config.isTagVersion(bp.version)) return null;
-    return if (try config.pinAtLeast(bp.version, min_bgfx_for_api161)) null else bp.version;
+    return if (try config.pinAtLeast(bp.version, min_bgfx_for_material_toolchain)) null else bp.version;
 }
 pub fn contractViolation(cfg: config.ProjectConfig) error{UnparsableVersionPin}!?ContractViolation {
     if (cfg.effectiveBackend() != .bgfx) return null;
@@ -255,7 +254,7 @@ pub fn stage(a: std.mem.Allocator, game_dir: []const u8, target_dir: []const u8,
         }
         if (try toolchainViolation(cfg)) |pinned| {
             // Silenced in tests (a logged err fails the test runner).
-            if (!@import("builtin").is_test) std.log.err("materials/: project pins labelle-bgfx {s}, which links bgfx API 142. This assembler only carries the bgfx API 161 material shader compiler (labelle-bgfx >= {s}): the API 142 one cannot be built with Zig 0.17. Pin labelle-bgfx >= 0.43.0 (the first Zig 0.17 release), or stay on labelle-assembler 0.127.x with Zig 0.16.", .{ pinned, min_bgfx_for_api161 });
+            if (!@import("builtin").is_test) std.log.err("materials/: project pins labelle-bgfx {s}, whose bgfx runtime cannot load the shaders this assembler compiles (bgfx API 178, shader container v14; readable from labelle-bgfx {s}). Pin labelle-bgfx >= 0.52.0, the oldest release this assembler supports.", .{ pinned, min_bgfx_for_material_toolchain });
             return error.MaterialToolchainUnavailable;
         }
         if (missing_targets) return error.MissingMaterialShaderTargets;
@@ -284,39 +283,43 @@ test "materials build emission has explicit embedded descriptors and empty no-op
     _ = schema;
     var out = std.Io.Writer.Allocating.init(std.testing.allocator);
     defer out.deinit();
-    try emit(&out.writer, &.{}, "desktop", schema.toolchain_api161);
+    try emit(&out.writer, &.{}, "desktop", schema.toolchain_api178);
     try std.testing.expectEqual(@as(usize, 0), out.written().len);
-    try emit(&out.writer, &.{ "fog", "lamp" }, "desktop", schema.toolchain_api161);
+    try emit(&out.writer, &.{ "fog", "lamp" }, "desktop", schema.toolchain_api178);
     try std.testing.expect(std.mem.indexOf(u8, out.written(), "materials/fog/material.json") != null);
     try std.testing.expect(std.mem.indexOf(u8, out.written(), "materials/lamp/material.json") != null);
     // The toolchain's GLSL profile and API reach material_build.create.
-    try std.testing.expect(std.mem.indexOf(u8, out.written(), "}, \"desktop\", \"330\", \"161\");") != null);
+    try std.testing.expect(std.mem.indexOf(u8, out.written(), "}, \"desktop\", \"330\", \"178\");") != null);
 }
 
-test "toolchain: one material shaderc (bgfx API 161); an official labelle-bgfx below 0.24.0 is a violation" {
+test "toolchain: one material shaderc (bgfx API 178); an official labelle-bgfx below 0.46.0 is a violation" {
     const bgfx_repo = (config.ProjectConfig.builtinProvider(.bgfx) orelse return error.TestUnexpectedResult).repo;
     const T = struct {
         fn pinned(repo: []const u8, version: []const u8) config.ProjectConfig {
             return .{ .name = "g", .backend = .bgfx, .backend_package = .{ .name = "bgfx", .repo = repo, .version = version } };
         }
     };
-    // Below 0.24.0 the game links API 142, whose shaderc this assembler no
-    // longer carries: there is no second toolchain to select, and the pin is
-    // reported as a violation (which `stage` turns into a generate error).
-    try std.testing.expectEqualStrings(schema.toolchain_api161.url, toolchain(T.pinned(bgfx_repo, "0.23.0")).url);
+    // Below 0.46.0 the game links bgfx API 161 or older, whose runtime cannot
+    // read v14 containers: there is no second toolchain to select, and the
+    // pin is reported as a violation (which `stage` turns into a generate
+    // error).
+    try std.testing.expectEqualStrings(schema.toolchain_api178.url, toolchain(T.pinned(bgfx_repo, "0.45.0")).url);
+    try std.testing.expectEqualStrings("0.45.0", (try toolchainViolation(T.pinned(bgfx_repo, "0.45.0"))).?);
+    try std.testing.expectEqualStrings("0.24.0", (try toolchainViolation(T.pinned(bgfx_repo, "0.24.0"))).?);
     try std.testing.expectEqualStrings("0.23.2", (try toolchainViolation(T.pinned(bgfx_repo, "0.23.2"))).?);
     try std.testing.expectEqualStrings("0.21.0", (try toolchainViolation(T.pinned("https://github.com/labelle-toolkit/labelle-bgfx.git", "0.21.0"))).?);
-    // From 0.24.0: API 161, container v12, GLSL 330. Every spelling of the
+    // From 0.46.0: API 175+, container v14, GLSL 330. Every spelling of the
     // official repo is judged the same (#742).
-    try std.testing.expectEqualStrings(schema.toolchain_api161.url, toolchain(T.pinned(bgfx_repo, "0.24.0")).url);
-    try std.testing.expectEqualStrings("330", toolchain(T.pinned("https://github.com/labelle-toolkit/labelle-bgfx.git", "0.25.1")).glsl_profile);
-    try std.testing.expect((try toolchainViolation(T.pinned(bgfx_repo, "0.24.0"))) == null);
-    // No pin: the builtin provider's default, which must be an API 161 release.
+    try std.testing.expectEqualStrings(schema.toolchain_api178.url, toolchain(T.pinned(bgfx_repo, "0.46.0")).url);
+    try std.testing.expectEqualStrings("330", toolchain(T.pinned("https://github.com/labelle-toolkit/labelle-bgfx.git", "0.52.0")).glsl_profile);
+    try std.testing.expect((try toolchainViolation(T.pinned(bgfx_repo, "0.46.0"))) == null);
+    try std.testing.expect((try toolchainViolation(T.pinned("https://github.com/labelle-toolkit/labelle-bgfx.git", "0.61.0"))) == null);
+    // No pin: the builtin provider's default, which must read v14.
     try std.testing.expect((try toolchainViolation(.{ .name = "g", .backend = .bgfx })) == null);
-    try std.testing.expectEqualStrings(schema.toolchain_api161.url, toolchain(.{ .name = "g", .backend = .bgfx }).url);
+    try std.testing.expectEqualStrings(schema.toolchain_api178.url, toolchain(.{ .name = "g", .backend = .bgfx }).url);
     // A custom provider or a non-semver pin cannot be judged: newest toolchain.
-    try std.testing.expectEqualStrings(schema.toolchain_api161.url, toolchain(T.pinned("github.com/acme/bgfx", "0.1.0")).url);
-    try std.testing.expectEqualStrings(schema.toolchain_api161.url, toolchain(T.pinned("local:../labelle-bgfx", "main")).url);
+    try std.testing.expectEqualStrings(schema.toolchain_api178.url, toolchain(T.pinned("github.com/acme/bgfx", "0.1.0")).url);
+    try std.testing.expectEqualStrings(schema.toolchain_api178.url, toolchain(T.pinned("local:../labelle-bgfx", "main")).url);
     try std.testing.expect((try toolchainViolation(T.pinned("github.com/acme/bgfx", "0.1.0"))) == null);
     try std.testing.expect((try toolchainViolation(T.pinned("local:../labelle-bgfx", "main"))) == null);
     // Not a bgfx project: nothing to judge.
@@ -445,10 +448,11 @@ test "stage: materials on an official labelle-bgfx below 0.24.0 (bgfx API 142) f
             return stage(a, game, out, .{ .name = "g", .backend = .bgfx, .backend_package = .{ .name = "bgfx", .repo = official.repo, .version = bgfx_version } });
         }
     };
-    // 0.21.0-0.23.x pass the material contract floor but link API 142.
+    // 0.21.0-0.45.x pass the material contract floor but cannot read v14.
+    try std.testing.expectError(error.MaterialToolchainUnavailable, T.run("0.45.0"));
     try std.testing.expectError(error.MaterialToolchainUnavailable, T.run("0.23.2"));
     try std.testing.expectError(error.MaterialToolchainUnavailable, T.run("0.21.0"));
-    const ok = try T.run(min_bgfx_for_api161);
+    const ok = try T.run(min_bgfx_for_material_toolchain);
     defer scanner.freeNames(std.testing.allocator, ok);
     try std.testing.expectEqual(@as(usize, 1), ok.len);
 }
