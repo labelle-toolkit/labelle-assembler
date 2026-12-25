@@ -491,6 +491,40 @@ pub fn parseHeader(allocator: std.mem.Allocator, raw_z: [:0]const u8) !ManifestH
 /// The re-parse uses `ignore_unknown_fields = true`, matching the repo-wide
 /// forward-compat convention (additive fields tolerated within a major; a hard
 /// incompatibility bumps `manifest_version` and is caught by the bound above).
+pub fn parseManifest(allocator: std.mem.Allocator, raw_z: [:0]const u8) !BackendManifestV2 {
+    const header = try parseHeader(allocator, raw_z);
+    const v = header.manifest_version;
+
+    if (v < MINIMUM_MANIFEST_VERSION or v > SUPPORTED_MANIFEST_VERSION) {
+        std.log.warn(
+            "labelle-assembler: backend.manifest.v2.zon declares manifest_version {d}, " ++
+                "but this assembler release supports manifest_version {d}..{d} " ++
+                "(v1/legacy manifests are no longer a codegen input) — " ++
+                "upgrade/downgrade the assembler or fix the manifest.",
+            .{ v, MINIMUM_MANIFEST_VERSION, SUPPORTED_MANIFEST_VERSION },
+        );
+        return error.BackendManifestUnknownVersion;
+    }
+
+    // A removed target (`.platforms.ios`, `.frameworks.ios`,
+    // `.system_libs.ios`, the `.ios` capability; #951): name it, instead of
+    // the unknown field being dropped silently below.
+    try removed_targets.checkBackendManifest(allocator, raw_z, V2_MANIFEST_NAME);
+    // A release from before the labelle-gamepad plugin (`.gamepad_polling`,
+    // `.value = .gamepad_enabled`; #954): name it, not a bare parse error.
+    try @import("../removed_gamepad.zig").checkBackendManifest(raw_z, V2_MANIFEST_NAME);
+
+    // An optional enum set to a tag from a NEWER assembler (#947): fall back
+    // to the field's default with a warning, not a bare parse error.
+    const rewritten = try defaultUnknownOptionalEnums(allocator, raw_z, V2_MANIFEST_NAME);
+    defer if (rewritten) |r| allocator.free(r);
+    const src = rewritten orelse raw_z;
+
+    return zon_owned.fromSliceAlloc(BackendManifestV2, allocator, src, null, .{
+        .ignore_unknown_fields = true,
+    }) catch return error.BackendManifestParseError;
+}
+
 /// One unknown tag found by `defaultUnknownOptionalEnums`: the byte span of
 /// its identifier token in the source.
 const UnknownTag = struct {
@@ -538,6 +572,9 @@ pub fn defaultUnknownOptionalEnums(gpa: std.mem.Allocator, source: [:0]const u8,
             else => continue,
         };
         const platform = pname.get(&zoir);
+        // Only platforms this release knows: the typed parse drops any other
+        // key (`ignore_unknown_fields`), so a warning about it would be noise.
+        if (!isKnownPlatform(platform)) continue;
         try checkEnumField(gpa, &ast, &zoir, entry, "preview_readback", BackendManifestV2.PlatformEntry.PreviewReadback, platform, "", label, &found);
         if (structField(&zoir, entry, "lifecycle")) |lc| {
             try checkEnumField(gpa, &ast, &zoir, lc, "preview", BackendManifestV2.PlatformEntry.Lifecycle.Preview, platform, "lifecycle.", label, &found);
@@ -562,6 +599,13 @@ pub fn defaultUnknownOptionalEnums(gpa: std.mem.Allocator, source: [:0]const u8,
     }
     try out.appendSlice(gpa, source[cursor..]);
     return try out.toOwnedSliceSentinel(gpa, 0);
+}
+
+fn isKnownPlatform(name: []const u8) bool {
+    inline for (comptime std.meta.fieldNames(BackendManifestV2.Platforms)) |f| {
+        if (std.mem.eql(u8, name, f)) return true;
+    }
+    return false;
 }
 
 const ZoirStruct = @FieldType(std.zig.Zoir.Node, "struct_literal");
@@ -607,40 +651,6 @@ fn checkEnumField(
         try found.append(gpa, .{ .start = ast.tokenStart(tok), .len = ast.tokenSlice(tok).len });
         return;
     }
-}
-
-pub fn parseManifest(allocator: std.mem.Allocator, raw_z: [:0]const u8) !BackendManifestV2 {
-    const header = try parseHeader(allocator, raw_z);
-    const v = header.manifest_version;
-
-    if (v < MINIMUM_MANIFEST_VERSION or v > SUPPORTED_MANIFEST_VERSION) {
-        std.log.warn(
-            "labelle-assembler: backend.manifest.v2.zon declares manifest_version {d}, " ++
-                "but this assembler release supports manifest_version {d}..{d} " ++
-                "(v1/legacy manifests are no longer a codegen input) — " ++
-                "upgrade/downgrade the assembler or fix the manifest.",
-            .{ v, MINIMUM_MANIFEST_VERSION, SUPPORTED_MANIFEST_VERSION },
-        );
-        return error.BackendManifestUnknownVersion;
-    }
-
-    // A removed target (`.platforms.ios`, `.frameworks.ios`,
-    // `.system_libs.ios`, the `.ios` capability; #951): name it, instead of
-    // the unknown field being dropped silently below.
-    try removed_targets.checkBackendManifest(allocator, raw_z, V2_MANIFEST_NAME);
-    // A release from before the labelle-gamepad plugin (`.gamepad_polling`,
-    // `.value = .gamepad_enabled`; #954): name it, not a bare parse error.
-    try @import("../removed_gamepad.zig").checkBackendManifest(raw_z, V2_MANIFEST_NAME);
-
-    // An optional enum set to a tag from a NEWER assembler (#947): fall back
-    // to the field's default with a warning, not a bare parse error.
-    const rewritten = try defaultUnknownOptionalEnums(allocator, raw_z, V2_MANIFEST_NAME);
-    defer if (rewritten) |r| allocator.free(r);
-    const src = rewritten orelse raw_z;
-
-    return zon_owned.fromSliceAlloc(BackendManifestV2, allocator, src, null, .{
-        .ignore_unknown_fields = true,
-    }) catch return error.BackendManifestParseError;
 }
 
 /// Load + header-first parse a NAMED manifest file from the resolved backend
@@ -1019,6 +1029,19 @@ test "parseManifest: a KNOWN optional enum tag is kept as declared (#947)" {
         BackendManifestV2.PlatformEntry.PreviewReadback.window_preview_pbo,
         m.platforms.desktop.?.preview_readback,
     );
+}
+
+test "defaultUnknownOptionalEnums: a platform this release does not know is left to the typed parse (#947 review)" {
+    const src = try replaceInFixture(
+        "    .platforms = .{\n",
+        "    .platforms = .{\n        .future_os = .{ .preview_readback = .from_a_newer_assembler },\n",
+    );
+    defer testing.allocator.free(src);
+    try testing.expect(try defaultUnknownOptionalEnums(testing.allocator, src, "test") == null);
+
+    const m = try parseManifest(testing.allocator, src);
+    defer zon_owned.free(testing.allocator, m);
+    try testing.expect(m.platforms.desktop != null);
 }
 
 test "parseManifest: an unknown REQUIRED enum (loop_style) still fails (#947)" {
