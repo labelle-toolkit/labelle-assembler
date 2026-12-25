@@ -334,6 +334,41 @@ fn generateZonPathsFallback(allocator: std.mem.Allocator, cfg: ProjectConfig, ta
     }
 }
 
+/// The directory the generated zon's `.path` entries are relative to: the
+/// physical (canonical) `target_dir` (#919). A target that does not exist
+/// yet is resolved through its nearest existing ancestor, with the missing
+/// components appended, so a symlinked ancestor is followed and the paths
+/// stay relative to where the target will physically be. The old
+/// `catch null` made `relativePath` emit every dep path unchanged, so a
+/// cwd-relative dep ("gui") landed in the zon as if it were relative to the
+/// target. Only a missing component (`FileNotFound`) is walked past: any
+/// other failure (permissions, a symlink loop, …), or no ancestor resolving
+/// at all, returns `target_dir` as given, and `relativePath` then resolves
+/// it against the real cwd. `std.fs.path.dirname` only ever cuts at a
+/// separator, so the existing prefix always ends on a component boundary.
+/// Caller owns the result.
+fn resolveTargetDir(allocator: std.mem.Allocator, target_dir: []const u8) ![]const u8 {
+    const io = config.globalIo();
+    const cwd = std.Io.Dir.cwd();
+    // The longest existing prefix of `target_dir`; `missing` is the rest.
+    var existing: []const u8 = target_dir;
+    while (true) {
+        const real = cwd.realPathFileAlloc(io, if (existing.len == 0) "." else existing, allocator) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.FileNotFound => {
+                if (existing.len == 0) return allocator.dupe(u8, target_dir);
+                existing = std.fs.path.dirname(existing) orelse "";
+                continue;
+            },
+            else => return allocator.dupe(u8, target_dir),
+        };
+        if (existing.len == target_dir.len) return real;
+        defer allocator.free(real);
+        const missing = std.mem.trimStart(u8, target_dir[existing.len..], std.fs.path.sep_str ++ "/");
+        return std.fs.path.join(allocator, &.{ real, missing });
+    }
+}
+
 /// Compute a relative path from `from_dir` to `to_path`, ready to embed in a
 /// ZON string literal.
 /// If from_dir is null, uses `to_path` as-is (absolute).
@@ -351,37 +386,6 @@ fn generateZonPathsFallback(allocator: std.mem.Allocator, cfg: ProjectConfig, ta
 /// Only the HOST separator is rewritten: a backslash is ordinary filename
 /// data on POSIX and must survive escaped rather than be translated into a
 /// different path (#708 review).
-/// The directory the generated zon's `.path` entries are relative to: the
-/// physical (canonical) `target_dir` (#919). A target that does not exist
-/// yet is resolved through its nearest existing ancestor, with the missing
-/// components appended, so a symlinked ancestor is followed and the paths
-/// stay relative to where the target will physically be. The old
-/// `catch null` made `relativePath` emit every dep path unchanged, so a
-/// cwd-relative dep ("gui") landed in the zon as if it were relative to the
-/// target. Only when no ancestor resolves (not even the cwd) is
-/// `target_dir` returned as given; `relativePath` then resolves it against
-/// the real cwd. Caller owns the result.
-fn resolveTargetDir(allocator: std.mem.Allocator, target_dir: []const u8) ![]const u8 {
-    const io = config.globalIo();
-    const cwd = std.Io.Dir.cwd();
-    // The longest existing prefix of `target_dir`; `missing` is the rest.
-    var existing: []const u8 = target_dir;
-    while (true) {
-        const real = cwd.realPathFileAlloc(io, if (existing.len == 0) "." else existing, allocator) catch |err| switch (err) {
-            error.OutOfMemory => return error.OutOfMemory,
-            else => {
-                if (existing.len == 0) return allocator.dupe(u8, target_dir);
-                existing = std.fs.path.dirname(existing) orelse "";
-                continue;
-            },
-        };
-        if (existing.len == target_dir.len) return real;
-        defer allocator.free(real);
-        const missing = std.mem.trimStart(u8, target_dir[existing.len..], std.fs.path.sep_str ++ "/");
-        return std.fs.path.join(allocator, &.{ real, missing });
-    }
-}
-
 fn relativePath(allocator: std.mem.Allocator, from_dir: ?[]const u8, to_path: []const u8) ![]const u8 {
     const raw = if (from_dir == null)
         try allocator.dupe(u8, to_path)
