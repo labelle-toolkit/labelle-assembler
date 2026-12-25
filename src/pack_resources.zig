@@ -202,6 +202,9 @@ pub fn preferCompressedPackTextures(
 ///   - `error.MissingPackResource` — a loose `.image`, `.sound` or `.font`
 ///     the pack declares in `.resources` is missing or unusable at the pack
 ///     source (#886).
+///   - `error.PackResourceEscapesPack` — a path the pack declares in
+///     `.resources` (atlas `.json`/`.texture`, loose `.image`/`.sound`/`.font`)
+///     climbs out of the pack (`..`) or is absolute (#974).
 ///
 /// Copy each pack's `assets/` into the target with its atlas frame keys
 /// namespaced (#574), namespace the `sprite_name` refs of any own prefab
@@ -269,6 +272,28 @@ pub fn processOnePack(
     //    source would still be served from an older generate's copy (#885).
     //    A declared loose `.image`, `.sound` or `.font` gone from the source
     //    is refused the same way, for the same reason (#886).
+    // 0. Every declared path must stay inside the pack (#974). One that
+    //    climbs out (`../shared.png`, `..\shared.png`) or is absolute would
+    //    pass the source check below if the file exists, yet it is never
+    //    shipped: `mergePackResources` repaths it to `packs/<pack>/../x`,
+    //    which is another pack's target dir, and the asset copy refuses it
+    //    (#888). Refuse it here, before anything is written.
+    for (entry.manifest.resources) |res| {
+        const fields = [_]struct { []const u8, []const u8 }{
+            .{ "atlas JSON", res.json }, .{ "atlas texture", res.texture },
+            .{ "image", res.image },     .{ "sound", res.sound },
+            .{ "font", res.font },
+        };
+        for (fields) |f| {
+            const what, const path = f;
+            if (path.len == 0 or staysInsidePack(path)) continue;
+            std.debug.print(
+                "labelle-assembler: pack '{s}' declares resource \"{s}\" with {s} path \"{s}\", which leaves the pack: a pack resource must be a relative path inside the pack, with no \"..\" and no drive or absolute root.\n",
+                .{ pack_name, res.name, what, path },
+            );
+            return error.PackResourceEscapesPack;
+        }
+    }
     for (entry.manifest.resources) |res| {
         const kind_name, const path = switch (res.kind()) {
             .image => .{ "image", res.image },
@@ -507,8 +532,8 @@ fn copyOwnFileOutsideAssets(
 /// not absolute, and no drive or stream colon. `\` counts as a separator on
 /// every host: on Windows the native copy treats it as one, so `..\x.png`
 /// must be caught there, and refusing it on POSIX too keeps one rule for
-/// every host (#888 review). Such a path is left uncopied; refusing it at
-/// generate time is #974.
+/// every host (#888 review). `processOnePack` refuses such a path at
+/// generate time (#974); the asset copy also leaves it uncopied.
 fn staysInsidePack(rel: []const u8) bool {
     if (std.fs.path.isAbsolutePosix(rel) or std.fs.path.isAbsoluteWindows(rel)) return false;
     if (std.mem.indexOfScalar(u8, rel, ':') != null) return false;
@@ -2233,6 +2258,67 @@ test "pack .resources: a declared image, sound or font that names a directory fa
         const entry = PackEntry{ .plugin = .{ .name = "ui" }, .manifest = manifest };
         try testing.expectError(error.MissingPackResource, processOnePack(allocator, entry, &.{}, src_path, target_path));
     }
+}
+
+/// Runs `processOnePack` for a pack "ui" whose source is `src/ui`, with
+/// `src/shared.png` and `src/shared.json` present next to it (so a path that
+/// climbs out of the pack names a file that exists), and expects
+/// `PackResourceEscapesPack` (#974). `absolute` swaps the resource's path for
+/// the absolute path of `src/shared.png`.
+fn expectEscapingResource(res_in: ResourceDef, absolute: bool) !void {
+    const allocator = testing.allocator;
+    const tio = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(tio, "src/ui/assets");
+    try tmp.dir.createDirPath(tio, "target");
+    try writeTestFile(tmp.dir, "src/shared.png", "png");
+    try writeTestFile(tmp.dir, "src/shared.json", "{\"frames\":{}}");
+    try writeTestFile(tmp.dir, "src/ui/assets/ok.png", "png");
+    try writeTestFile(tmp.dir, "src/ui/assets/ok.json", "{\"frames\":{}}");
+    const src_path = try tmp.dir.realPathFileAlloc(tio, "src/ui", allocator);
+    defer allocator.free(src_path);
+    const target_path = try tmp.dir.realPathFileAlloc(tio, "target", allocator);
+    defer allocator.free(target_path);
+    const shared_abs = try tmp.dir.realPathFileAlloc(tio, "src/shared.png", allocator);
+    defer allocator.free(shared_abs);
+    var res = res_in;
+    if (absolute) {
+        if (res.image.len != 0) res.image = shared_abs;
+        if (res.texture.len != 0) res.texture = shared_abs;
+    }
+    const resources = [_]ResourceDef{res};
+    const manifest = plugin_manifest.PackManifest{
+        .name = "ui",
+        .manifest_version = 1,
+        .convention_dirs = .copy_and_scan,
+        .resources = &resources,
+        .allocator = allocator,
+    };
+    const entry = PackEntry{ .plugin = .{ .name = "ui" }, .manifest = manifest };
+    try testing.expectError(error.PackResourceEscapesPack, processOnePack(allocator, entry, &.{}, src_path, target_path));
+    // Refused before anything is written to the target.
+    try testing.expectError(error.FileNotFound, tmp.dir.statFile(tio, "target/packs", .{}));
+}
+
+test "pack .resources: a loose image, sound or font that climbs out of the pack fails generate even if the file exists (#974)" {
+    try expectEscapingResource(.{ .name = "shared", .image = "../shared.png" }, false);
+    try expectEscapingResource(.{ .name = "shared", .sound = "assets/../../shared.png" }, false);
+    try expectEscapingResource(.{ .name = "shared", .font = "../shared.png" }, false);
+}
+
+test "pack .resources: a backslash path that climbs out of the pack fails generate on every host (#974)" {
+    try expectEscapingResource(.{ .name = "shared", .image = "..\\shared.png" }, false);
+    try expectEscapingResource(.{ .name = "shared", .json = "assets/ok.json", .texture = "assets\\..\\..\\shared.png" }, false);
+}
+
+test "pack .resources: an absolute image or atlas texture path fails generate (#974)" {
+    try expectEscapingResource(.{ .name = "shared", .image = "x" }, true);
+    try expectEscapingResource(.{ .name = "shared", .json = "assets/ok.json", .texture = "x" }, true);
+}
+
+test "pack .resources: an atlas JSON that climbs out of the pack fails generate (#974)" {
+    try expectEscapingResource(.{ .name = "shared", .json = "../shared.json", .texture = "assets/ok.png" }, false);
 }
 
 test "pack .resources: present image, sound and font at the source copy through (#886)" {
