@@ -881,6 +881,34 @@ pub fn requireEngineTracingSupport(
     return error.EngineTracingUnsupported;
 }
 
+/// `error.PluginNotInstalled` when `plugin` resolves to a directory that does
+/// not exist (a remote plugin not fetched into the package cache yet, or a
+/// `local:` path that points nowhere), so the caller does not read the missing
+/// manifest as "declares no `.params_schema`" (#979).
+fn requirePluginOnDisk(allocator: std.mem.Allocator, plugin: config.PluginDep, game_dir: []const u8) !void {
+    const plugin_dir = try cache.resolvePlugin(allocator, plugin, game_dir);
+    defer allocator.free(plugin_dir);
+    std.Io.Dir.cwd().access(config.globalIo(), plugin_dir, .{}) catch |err| switch (err) {
+        error.FileNotFound => {
+            if (plugin.isLocal()) {
+                std.debug.print(
+                    "labelle-assembler: plugin '{s}' sets params, but its local path {s} does not exist.\n" ++
+                        "  fix the plugin's `.repo` path in project.labelle.\n",
+                    .{ plugin.name, plugin_dir },
+                );
+            } else {
+                std.debug.print(
+                    "labelle-assembler: plugin '{s}' sets params, but the plugin is not installed (nothing at {s}), so its `.params_schema` cannot be read.\n" ++
+                        "  run `labelle-assembler install --project-root <project>` (or `labelle install`), then generate again.\n",
+                    .{ plugin.name, plugin_dir },
+                );
+            }
+            return error.PluginNotInstalled;
+        },
+        else => return err,
+    };
+}
+
 /// Schema-declared plugin params gate + resolution (labelle-assembler#591).
 /// Runs beside `validatePackGraph` — BEFORE the target dir is created —
 /// so an invalid `.params` rejects the build cheaply with no stale output.
@@ -888,7 +916,8 @@ pub fn requireEngineTracingSupport(
 ///
 ///   1. Its manifest (re-read via `loadOptional`, the same per-phase pattern
 ///      as `copyPluginConventionDirs`) supplies the `.params_schema` — empty for a
-///      manifest-less or schema-less plugin.
+///      manifest-less or schema-less plugin. A plugin with params whose
+///      directory is not on disk at all is `error.PluginNotInstalled` (#979).
 ///   2. The entry's bag — the generic `params_bag` the tolerant parse
 ///      extracted (empty when the entry spells no `.params`) — is validated
 ///      + resolved against the
@@ -914,6 +943,10 @@ pub fn resolvePluginParams(
 
         var maybe_manifest = try plugin_manifest.loadOptional(allocator, plugin, game_dir);
         defer if (maybe_manifest) |*m| m.deinit();
+        // No manifest AND params set: tell a plugin that is not on disk yet
+        // apart from one that ships no `plugin.labelle` (#979). Reading the
+        // first as an empty schema sent the user to remove a valid param.
+        if (maybe_manifest == null and bag.len != 0) try requirePluginOnDisk(allocator, plugin, game_dir);
         const schema: []const plugin_params.ParamSchema = if (maybe_manifest) |m| m.params_schema else &.{};
 
         const params = (try plugin_params.validateAndResolve(allocator, plugin.name, bag, schema)) orelse continue;

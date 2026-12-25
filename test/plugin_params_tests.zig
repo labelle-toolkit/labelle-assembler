@@ -313,6 +313,57 @@ pub const GENERATE_GATE = struct {
     }
 };
 
+pub const NOT_INSTALLED = struct {
+    /// Generate with one plugin `{ .name = "gamepad", .repo, .version }` that
+    /// sets a param, against an empty game dir, and expect
+    /// `PluginNotInstalled` before any target write (#979).
+    fn expectNotInstalled(repo: []const u8, version: []const u8) !void {
+        const allocator = std.testing.allocator;
+        var tmp = std.testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try tmp.dir.createDirPath(io, "game");
+        try tmp.dir.createDirPath(io, "out");
+        const game_abs = try tmp.dir.realPathFileAlloc(io, "game", allocator);
+        defer allocator.free(game_abs);
+        const out_abs = try tmp.dir.realPathFileAlloc(io, "out", allocator);
+        defer allocator.free(out_abs);
+
+        const backend = try backendFixtureAbs(allocator);
+        defer allocator.free(backend.repo);
+
+        const bag = [_]generate.plugin_params.Param{
+            .{ .name = "max_players", .value = .{ .int = 4 } },
+        };
+        const plugins = [_]generate.PluginDep{
+            .{ .name = "gamepad", .repo = repo, .version = version, .params_bag = &bag },
+        };
+        const cfg = generate.ProjectConfig{
+            .name = "pad-game",
+            .backend_package = backend,
+            .ecs = .mock,
+            .plugins = &plugins,
+        };
+        try std.testing.expectError(
+            error.PluginNotInstalled,
+            generate.generate(allocator, cfg, out_abs, game_abs, .{ .is_tests_target = true }),
+        );
+        try std.testing.expectError(
+            error.FileNotFound,
+            tmp.dir.access(io, "out/acme_callback_desktop", .{}),
+        );
+    }
+
+    test "a remote plugin with params that is not in the package cache is 'not installed', not 'accepts no params' (#979)" {
+        // A repo/version no cache holds: the plugin dir resolves to a path
+        // that does not exist, exactly like a fresh machine before install.
+        try expectNotInstalled("github.com/labelle-toolkit/labelle-not-a-real-plugin-979", "0.0.979");
+    }
+
+    test "a local plugin path that does not exist, with params, is 'not installed' (#979)" {
+        try expectNotInstalled("local:plugins/missing", "");
+    }
+};
+
 pub const BYTE_IDENTITY = struct {
     test "schema-less plugin + `.params.language` fails before any target write (#915)" {
         // Script-language support was removed (labelle-assembler#915): the
