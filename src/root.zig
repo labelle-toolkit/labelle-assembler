@@ -1235,7 +1235,7 @@ pub fn generate(
     var flow_result = try flow_scanner.scanAndEmitFor(allocator, game_dir, target_dir, plugin_flow_decls.flow_nodes, flow_plugin_names);
     defer flow_result.deinit();
 
-    const material_names = try material_pipeline.stage(allocator, game_dir, target_dir, cfg);
+    const material_names = try material_pipeline.stage(allocator, game_dir, target_dir, cfg, is_tests_target);
     defer scanner.freeNames(allocator, material_names);
     if (material_names.len != 0) for (cfg.plugins) |plugin| {
         if (std.mem.eql(u8, plugin.name, "materials")) {
@@ -2224,13 +2224,22 @@ pub fn generateTestsTarget(
 /// What a project without a tests backend is told to add.
 pub const tests_backend_example = ".tests_backend_package = .{ .name = \"null\", .repo = \"github.com/labelle-toolkit/labelle-null\", .version = \"...\" },";
 
+/// Whether the project has a `tests/` dir: something to run on a tests backend.
+pub fn hasGameTests(allocator: std.mem.Allocator, game_dir: []const u8) !bool {
+    const dir = try std.fs.path.join(allocator, &.{ game_dir, "tests" });
+    defer allocator.free(dir);
+    std.Io.Dir.cwd().access(config.globalIo(), dir, .{}) catch return false;
+    return true;
+}
+
 /// Remove a `.labelle/tests/` an earlier generate left: once the project
 /// stops naming a tests backend, `labelle test` must not go on running it.
 pub fn dropTestsTarget(allocator: std.mem.Allocator, output_dir: []const u8) !void {
     const dir = try std.fs.path.join(allocator, &.{ output_dir, "tests" });
     defer allocator.free(dir);
     std.Io.Dir.cwd().deleteTree(config.globalIo(), dir) catch |err| {
-        std.log.warn("labelle-assembler: could not remove the old tests target '{s}': {s}", .{ dir, @errorName(err) });
+        std.log.err("labelle-assembler: could not remove the old tests target '{s}': {s}", .{ dir, @errorName(err) });
+        return err;
     };
 }
 

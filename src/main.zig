@@ -342,8 +342,13 @@ fn cmdGenerate(allocator: std.mem.Allocator, io: std.Io, args: *std.process.Args
     // the project names for it, so `zig build test` works on any host without
     // the game backend's native libs (X11/GL/Cocoa/etc.).
     if (cfg.tests_backend_package == null) {
-        try gen.dropTestsTarget(allocator, output_dir);
-        std.log.info("labelle-assembler: no tests target: `labelle test` needs `{s}` in project.labelle", .{gen.tests_backend_example});
+        gen.dropTestsTarget(allocator, output_dir) catch std.process.exit(1);
+        // A project with tests just lost the way to run them: say it loudly.
+        const fmt = "labelle-assembler: no tests target: `labelle test` needs `{s}` in project.labelle";
+        if (try gen.hasGameTests(allocator, root))
+            std.log.warn(fmt ++ " (`labelle-assembler upgrade backend` adds it)", .{gen.tests_backend_example})
+        else
+            std.log.info(fmt, .{gen.tests_backend_example});
     } else {
         gen.generateTestsTarget(allocator, cfg, output_dir, root) catch |err| {
             std.log.err("labelle-assembler: tests target generate failed: {s}", .{@errorName(err)});

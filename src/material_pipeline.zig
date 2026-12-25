@@ -172,7 +172,7 @@ test "contractViolation names an OLD official bgfx pinned with the `https://…/
 pub fn requireContract(cfg: config.ProjectConfig) ContractError!void {
     if (try contractViolation(cfg)) |_| return error.MaterialContractUnsupported;
 }
-pub fn stage(a: std.mem.Allocator, game_dir: []const u8, target_dir: []const u8, cfg: config.ProjectConfig) ![][]const u8 {
+pub fn stage(a: std.mem.Allocator, game_dir: []const u8, target_dir: []const u8, cfg: config.ProjectConfig, is_tests_target: bool) ![][]const u8 {
     const io = config.globalIo();
     const root = try std.fs.path.join(a, &.{ game_dir, "materials" });
     defer a.free(root);
@@ -242,16 +242,20 @@ pub fn stage(a: std.mem.Allocator, game_dir: []const u8, target_dir: []const u8,
         try names.append(a, name);
     }
     if (names.items.len != 0) {
-        const declared = blk: {
-            var arena = std.heap.ArenaAllocator.init(a);
-            defer arena.deinit();
-            const m = try provider_requires.manifest(arena.allocator(), cfg, game_dir) orelse break :blk false;
-            break :blk m.game_materials;
-        };
-        requireBackend(cfg, declared) catch |err| {
-            std.log.err("game-owned .sc materials need a backend that supports them: bgfx, or one whose backend.manifest.v2.zon declares `.game_materials = true` (selected backend: {s})", .{cfg.backendName()});
-            return err;
-        };
+        // The tests backend draws nothing; the game only ships its materials
+        // module there, so it is not held to supporting them.
+        if (!is_tests_target) {
+            const declared = blk: {
+                var arena = std.heap.ArenaAllocator.init(a);
+                defer arena.deinit();
+                const m = try provider_requires.manifest(arena.allocator(), cfg, game_dir) orelse break :blk false;
+                break :blk m.game_materials;
+            };
+            requireBackend(cfg, declared) catch |err| {
+                std.log.err("game-owned .sc materials need a backend that supports them: bgfx, or one whose backend.manifest.v2.zon declares `.game_materials = true` (selected backend: {s})", .{cfg.backendName()});
+                return err;
+            };
+        }
         if (try contractViolation(cfg)) |v| {
             std.log.err("materials/: game-owned materials require material contract v2 (labelle-bgfx >= {s} on labelle-core >= {s}); project pins {s} {s}. Bump the pin, or drop it to take the default.", .{ min_bgfx_for_materials, min_core_for_materials, v.what, v.pinned });
             return error.MaterialContractUnsupported;
@@ -456,7 +460,7 @@ test "stage: materials on an official labelle-bgfx below 0.46.0 (bgfx API 161 or
             const out = try std.fs.path.join(a, &.{ root, "out" });
             defer a.free(out);
             const official = legacy_backends.lastDefault(.bgfx);
-            return stage(a, game, out, .{ .name = "g", .backend_package = .{ .name = "bgfx", .repo = official.repo, .version = bgfx_version } });
+            return stage(a, game, out, .{ .name = "g", .backend_package = .{ .name = "bgfx", .repo = official.repo, .version = bgfx_version } }, false);
         }
     };
     // 0.21.0-0.45.x pass the material contract floor but cannot read v14.
@@ -487,7 +491,7 @@ test "stage: an Android material needs essl AND spv at generate time; wasm essl-
             defer std.testing.allocator.free(game);
             const out = try std.fs.path.join(std.testing.allocator, &.{ root, "out" });
             defer std.testing.allocator.free(out);
-            return stage(std.testing.allocator, game, out, .{ .name = "g", .backend_package = legacy_backends.lastDefault(.bgfx), .platform = platform });
+            return stage(std.testing.allocator, game, out, .{ .name = "g", .backend_package = legacy_backends.lastDefault(.bgfx), .platform = platform }, false);
         }
     };
     try std.testing.expectError(error.MissingMaterialShaderTargets, T.run("[\"essl\"]", .android));

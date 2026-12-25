@@ -651,6 +651,17 @@ pub fn cmdUpgrade(allocator: std.mem.Allocator, io: std.Io, args: *std.process.A
         std.log.info("labelle-assembler upgrade: replaced the removed `.backend` key with `.backend_package`, at the version this project already used", .{});
     }
 
+    // One that named its backend all along only lacks the tests backend.
+    if (upgrade_backend.hasTestsDir(arena_alloc, root)) {
+        if (upgrade_backend.addTestsBackendIfMissing(arena_alloc, content) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.CannotMigrate => null,
+        }) |with_tests| {
+            content = try arena_alloc.dupe(u8, with_tests);
+            std.log.info("labelle-assembler upgrade: added `.tests_backend_package`, which `labelle test` needs", .{});
+        }
+    }
+
     // Parsed for the floor gate below, which judges the pins as they would
     // be AFTER this upgrade; the rewrite itself edits the raw text
     // (`replaceVersionField`).

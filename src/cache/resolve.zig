@@ -517,9 +517,10 @@ pub fn validateCache(allocator: std.mem.Allocator, cfg: config.ProjectConfig) ![
     }
 
     // The backend the tests target builds on, when the project declares one.
+    // Asked even when it is the project's own package: `isPluginCached` also
+    // looks at the `.subdir`, which can differ within one archive.
     if (cfg.tests_backend_package) |tests_bp| {
-        const same = config.sameRemote(bp.repo, tests_bp.repo) and std.mem.eql(u8, bp.version, tests_bp.version);
-        if (!same and !try isPluginCached(allocator, tests_bp)) {
+        if (!try isPluginCached(allocator, tests_bp)) {
             try missing.append(allocator, try allocator.print("tests backend {s} {s}", .{ tests_bp.name, tests_bp.version }));
         }
     }

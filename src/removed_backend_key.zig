@@ -51,8 +51,9 @@ pub fn find(gpa: std.mem.Allocator, source: [:0]const u8) error{OutOfMemory}!?Sh
             has_key = true;
             switch (root.vals.at(@intCast(i)).get(&zoir)) {
                 .enum_literal => |t| tag = std.meta.stringToEnum(legacy_backends.Backend, t.get(&zoir)),
-                // `.backend = .null` is an enum literal; a bare `null` was
-                // the optional's "no key".
+                // A bare `null` was the optional's "not set", which meant
+                // bgfx. (labelle-null is the enum literal `.null`.)
+                .null => tag = .bgfx,
                 else => {},
             }
         }
@@ -124,7 +125,8 @@ test "a .backend tag prints the exact package line it stood for (#1052)" {
         "upgrade backend",
     });
     try expectHint(".{ .name = \"g\", .backend = .null }", &.{"labelle-null"});
-    // No key at all meant bgfx.
+    // Neither key, or a bare `null`, meant bgfx.
+    try expectHint(".{ .name = \"g\", .backend = null }", &.{ "Replace the line", "labelle-bgfx" });
     try expectHint(".{ .name = \"g\" }", &.{ "no `.backend_package`", "labelle-bgfx" });
 }
 

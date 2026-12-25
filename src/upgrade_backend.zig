@@ -70,6 +70,8 @@ pub const Outcome = struct {
 pub const Env = struct {
     /// Where a backend's own version floors are read from.
     requires: provider_requires.Source = .tables,
+    /// The project has a `tests/` dir, so it needs a tests backend.
+    has_tests: bool = false,
     latest: *const fn (arena: std.mem.Allocator, repo: []const u8) latest_release.Error![]const u8 = noLookup,
 
     fn noLookup(_: std.mem.Allocator, _: []const u8) latest_release.Error![]const u8 {
@@ -107,6 +109,18 @@ pub fn planWith(a: std.mem.Allocator, content: []const u8, requested: ?[]const u
 
     const cfg = try parse(a, content);
     var out = try planPackage(a, content, cfg, requested, env);
+    if (env.has_tests and out.kind != .refuse) {
+        const base = if (out.kind == .rewrite) out.content else content;
+        const with_tests = addTestsBackendIfMissing(a, base) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.CannotMigrate => null,
+        };
+        if (with_tests) |text| {
+            _ = parse(a, text) catch return refuse(a, 1, "adding `.tests_backend_package` did not parse back — add it by hand", .{});
+            const warnings = if (out.kind == .noop) try currentFloorWarnings(a, cfg, env.requires) else out.warnings;
+            return .{ .kind = .rewrite, .content = text, .warnings = warnings, .message = try a.print("{s}; added `.tests_backend_package`, which `labelle test` needs", .{out.message}) };
+        }
+    }
     // A no-op writes nothing, but a pairing that is ALREADY below a floor
     // is still worth saying: this is the command the user would reach for.
     if (out.kind == .noop) out.warnings = try currentFloorWarnings(a, cfg, env.requires);
@@ -125,7 +139,6 @@ pub fn migrate(a: std.mem.Allocator, content: []const u8) error{ OutOfMemory, Ca
     // A removed backend (sokol, raylib) has no package to write; the parse
     // that follows says so.
     if (shape == .unknown_key) return null;
-    const tests_pkg = try packageField(a, "tests_backend_package", legacy_backends.lastDefault(.null));
     const top = topLevel(content) orelse return error.CannotMigrate;
     const has_tests = findField(content, top, "tests_backend_package") != null;
 
@@ -133,7 +146,10 @@ pub fn migrate(a: std.mem.Allocator, content: []const u8) error{ OutOfMemory, Ca
     if (removed_backend_key.packageFor(shape)) |bp| {
         const pkg = try packageField(a, "backend_package", bp);
         if (findField(content, top, "backend")) |loc| {
-            out = try splice(a, content, loc.name, loc.end - loc.name, pkg);
+            // Up to the value's last byte: a last field has no comma, and what
+            // follows it may be its comment.
+            const end = lastSignificant(content, loc.value, loc.end).? + 1;
+            out = try splice(a, content, loc.name, end - loc.name, pkg);
         } else {
             out = try insertFieldsAfter(a, content, top, lastSignificant(content, top.open + 1, top.close), &.{pkg});
         }
@@ -142,6 +158,22 @@ pub fn migrate(a: std.mem.Allocator, content: []const u8) error{ OutOfMemory, Ca
         out = try dropField(a, content, top, loc);
     }
     if (has_tests) return out;
+    return try addTestsBackend(a, out);
+}
+
+/// `content` with a `.tests_backend_package` after its `.backend_package`, at
+/// the version `labelle test` used while the assembler chose it; null when it
+/// has one. For a project that named its backend all along: nothing in it had
+/// to change, except that its tests need this now.
+pub fn addTestsBackendIfMissing(a: std.mem.Allocator, content: []const u8) error{ OutOfMemory, CannotMigrate }!?[]const u8 {
+    const top = topLevel(content) orelse return null;
+    if (findField(content, top, "tests_backend_package") != null) return null;
+    if (findField(content, top, "backend_package") == null) return null;
+    return try addTestsBackend(a, content);
+}
+
+fn addTestsBackend(a: std.mem.Allocator, out: []const u8) error{ OutOfMemory, CannotMigrate }![]const u8 {
+    const tests_pkg = try packageField(a, "tests_backend_package", legacy_backends.lastDefault(.null));
     const new_top = topLevel(out) orelse return error.CannotMigrate;
     const pkg_loc = findField(out, new_top, "backend_package") orelse return error.CannotMigrate;
     const anchor = if (pkg_loc.end < new_top.close) pkg_loc.end else lastSignificant(out, new_top.open + 1, new_top.close);
@@ -155,10 +187,11 @@ fn packageField(a: std.mem.Allocator, name: []const u8, bp: config.PluginDep) ![
 /// Remove a field and its comma: the whole line when nothing else is on it.
 /// A trailing comment on that line describes the field, so it goes too.
 fn dropField(a: std.mem.Allocator, s: []const u8, top: Span, loc: FieldLoc) ![]const u8 {
-    const after = if (loc.end < top.close) loc.end + 1 else loc.end;
+    const has_comma = loc.end < top.close;
+    const after = if (has_comma) loc.end + 1 else lastSignificant(s, loc.value, loc.end).? + 1;
     const line_start = if (std.mem.lastIndexOfScalar(u8, s[0..loc.name], '\n')) |n| n + 1 else 0;
     const eol = std.mem.indexOfScalarPos(u8, s, after, '\n') orelse s.len;
-    const alone = std.mem.trim(u8, s[line_start..loc.name], " \t").len == 0 and lastSignificant(s, after, @min(eol, top.close)) == null and eol < top.close;
+    const alone = std.mem.trim(u8, s[line_start..loc.name], " \t").len == 0 and eol < top.close and lastSignificant(s, after, eol) == null;
     if (alone) return splice(a, s, line_start, eol + 1 - line_start, "");
     var end = after;
     while (end < s.len and s[end] == ' ') end += 1;
@@ -339,10 +372,17 @@ fn refuse(a: std.mem.Allocator, code: u8, comptime fmt: []const u8, args: anytyp
     return .{ .kind = .refuse, .code = code, .message = try a.print(fmt, args) };
 }
 
+pub fn hasTestsDir(a: std.mem.Allocator, project_dir: []const u8) bool {
+    const dir = std.fs.path.join(a, &.{ project_dir, "tests" }) catch return false;
+    std.Io.Dir.cwd().access(config.globalIo(), dir, .{}) catch return false;
+    return true;
+}
+
 /// Run it: print, and write `project.labelle` on a rewrite. Returns the
 /// exit code.
 pub fn run(a: std.mem.Allocator, io: std.Io, labelle_path: []const u8, content: []const u8, requested: ?[]const u8) u8 {
-    const out = planWith(a, content, requested, .{ .requires = .{ .installed = std.fs.path.dirname(labelle_path) orelse "." }, .latest = latest_release.lookup }) catch |err| {
+    const project_dir = std.fs.path.dirname(labelle_path) orelse ".";
+    const out = planWith(a, content, requested, .{ .requires = .{ .installed = project_dir }, .has_tests = hasTestsDir(a, project_dir), .latest = latest_release.lookup }) catch |err| {
         std.log.err("labelle-assembler upgrade backend: {s}", .{@errorName(err)});
         return 1;
     };
@@ -759,6 +799,34 @@ test "migrate: no backend at all meant bgfx; one-line files and a last field sta
         try testing.expectEqualStrings("null", cfg.tests_backend_package.?.name);
         try testing.expectEqualStrings("g", cfg.name);
     }
+}
+
+test "migrate keeps the comment after a last .backend with no comma (#1056 review)" {
+    var ar = Arena.init();
+    defer ar.deinit();
+    const alone = (try migrate(ar.a(), ".{\n    .name = \"g\",\n    .backend = .bgfx // renderer\n}\n")).?;
+    try testing.expect(std.mem.indexOf(u8, alone, "\"0.59.2\" }, // renderer\n") != null);
+    _ = try parse(ar.a(), alone);
+    // Beside a package, the line goes and the struct stays valid.
+    const pkg = ".backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.59.2\" }";
+    const beside = (try migrate(ar.a(), ".{\n    .name = \"g\",\n    " ++ pkg ++ ", // mine\n    .backend = .bgfx // renderer\n}\n")).?;
+    try testing.expect(std.mem.indexOf(u8, beside, "// mine\n") != null);
+    try testing.expect(std.mem.indexOf(u8, beside, ".backend = ") == null);
+    _ = try parse(ar.a(), beside);
+}
+
+test "a project that already named its backend gets a tests backend from any upgrade, if it has tests (#1056 review)" {
+    var ar = Arena.init();
+    defer ar.deinit();
+    const src = ".{ .name = \"g\", .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.59.2\" } }";
+    const out = try planWith(ar.a(), src, null, .{ .latest = fakeLatest, .has_tests = true });
+    try testing.expectEqual(Outcome.Kind.rewrite, out.kind);
+    const cfg = try parse(ar.a(), out.content);
+    try testing.expectEqualStrings("0.5.0", cfg.tests_backend_package.?.version);
+    try testing.expectEqualStrings("0.59.2", cfg.backend_package.version);
+    try testing.expectEqual(Outcome.Kind.noop, (try planWith(ar.a(), out.content, null, .{ .latest = fakeLatest, .has_tests = true })).kind);
+    // No tests to run: left alone.
+    try testing.expectEqual(Outcome.Kind.noop, (try planWith(ar.a(), src, null, .{ .latest = fakeLatest })).kind);
 }
 
 test "upgrade backend <version> on an old project migrates and moves the pin in one go (#1052)" {
