@@ -491,6 +491,124 @@ pub fn parseHeader(allocator: std.mem.Allocator, raw_z: [:0]const u8) !ManifestH
 /// The re-parse uses `ignore_unknown_fields = true`, matching the repo-wide
 /// forward-compat convention (additive fields tolerated within a major; a hard
 /// incompatibility bumps `manifest_version` and is caught by the bound above).
+/// One unknown tag found by `defaultUnknownOptionalEnums`: the byte span of
+/// its identifier token in the source.
+const UnknownTag = struct {
+    start: usize,
+    len: usize,
+};
+
+/// Optional, defaulted enum fields of a v2 manifest (assembler#947). A tag
+/// this assembler release does not know — a backend written for a NEWER
+/// assembler that added a value — falls back to the field's default
+/// (`.none`) with a warning, instead of failing the whole manifest. Required
+/// enums (`loop_style`, `target`, ...) stay strict: they have no default to
+/// fall back to.
+fn isKnownOptionalTag(comptime E: type, tag: []const u8) bool {
+    return std.meta.stringToEnum(E, tag) != null;
+}
+
+/// Rewrite every unknown tag of an optional manifest enum
+/// (`platforms.<p>.preview_readback`, `platforms.<p>.lifecycle.preview`,
+/// `platforms.<p>.lifecycle.android_register`) to `none`, logging one
+/// warning per rewrite that names the platform, field and tag. Returns the
+/// rewritten source (caller frees) or null when there is nothing to rewrite.
+/// A source that does not parse returns null: the typed parse owns that
+/// diagnostic.
+pub fn defaultUnknownOptionalEnums(gpa: std.mem.Allocator, source: [:0]const u8, label: []const u8) !?[:0]u8 {
+    var ast = try std.zig.Ast.parse(gpa, source, .{ .mode = .zon });
+    defer ast.deinit(gpa);
+    if (ast.errors.len != 0) return null;
+    var zoir = try std.zig.ZonGen.generate(gpa, ast, .{});
+    defer zoir.deinit(gpa);
+    if (zoir.hasCompileErrors()) return null;
+
+    const root = switch (std.zig.Zoir.Node.Index.root.get(&zoir)) {
+        .struct_literal => |s| s,
+        else => return null,
+    };
+    const platforms = structField(&zoir, root, "platforms") orelse return null;
+
+    var found: std.ArrayList(UnknownTag) = .empty;
+    defer found.deinit(gpa);
+
+    for (platforms.names, 0..) |pname, i| {
+        const entry = switch (platforms.vals.at(@intCast(i)).get(&zoir)) {
+            .struct_literal => |s| s,
+            else => continue,
+        };
+        const platform = pname.get(&zoir);
+        try checkEnumField(gpa, &ast, &zoir, entry, "preview_readback", BackendManifestV2.PlatformEntry.PreviewReadback, platform, "", label, &found);
+        if (structField(&zoir, entry, "lifecycle")) |lc| {
+            try checkEnumField(gpa, &ast, &zoir, lc, "preview", BackendManifestV2.PlatformEntry.Lifecycle.Preview, platform, "lifecycle.", label, &found);
+            try checkEnumField(gpa, &ast, &zoir, lc, "android_register", BackendManifestV2.PlatformEntry.Lifecycle.AndroidRegister, platform, "lifecycle.", label, &found);
+        }
+    }
+    if (found.items.len == 0) return null;
+
+    std.mem.sort(UnknownTag, found.items, {}, struct {
+        fn lt(_: void, a: UnknownTag, b: UnknownTag) bool {
+            return a.start < b.start;
+        }
+    }.lt);
+
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(gpa);
+    var cursor: usize = 0;
+    for (found.items) |t| {
+        try out.appendSlice(gpa, source[cursor..t.start]);
+        try out.appendSlice(gpa, "none");
+        cursor = t.start + t.len;
+    }
+    try out.appendSlice(gpa, source[cursor..]);
+    return try out.toOwnedSliceSentinel(gpa, 0);
+}
+
+const ZoirStruct = @FieldType(std.zig.Zoir.Node, "struct_literal");
+
+fn structField(zoir: *const std.zig.Zoir, s: ZoirStruct, name: []const u8) ?ZoirStruct {
+    for (s.names, 0..) |n, i| {
+        if (!std.mem.eql(u8, n.get(zoir), name)) continue;
+        return switch (s.vals.at(@intCast(i)).get(zoir)) {
+            .struct_literal => |inner| inner,
+            else => null,
+        };
+    }
+    return null;
+}
+
+fn checkEnumField(
+    gpa: std.mem.Allocator,
+    ast: *const std.zig.Ast,
+    zoir: *const std.zig.Zoir,
+    s: ZoirStruct,
+    field: []const u8,
+    comptime E: type,
+    platform: []const u8,
+    prefix: []const u8,
+    label: []const u8,
+    found: *std.ArrayList(UnknownTag),
+) !void {
+    for (s.names, 0..) |n, i| {
+        if (!std.mem.eql(u8, n.get(zoir), field)) continue;
+        const val = s.vals.at(@intCast(i));
+        const tag = switch (val.get(zoir)) {
+            .enum_literal => |t| t.get(zoir),
+            else => return, // not an enum literal: the typed parse reports it
+        };
+        if (isKnownOptionalTag(E, tag)) return;
+        std.log.warn(
+            "labelle-assembler: {s}: `.platforms.{s}.{s}{s} = .{s}` is not a value this " ++
+                "assembler release knows; using the default `.none`. Upgrade the " ++
+                "assembler to get the backend's `.{s}` behaviour.",
+            .{ label, platform, prefix, field, tag, tag },
+        );
+        const tok = ast.nodeMainToken(val.getAstNode(zoir));
+        try found.append(gpa, .{ .start = ast.tokenStart(tok), .len = ast.tokenSlice(tok).len });
+        return;
+    }
+}
+
 pub fn parseManifest(allocator: std.mem.Allocator, raw_z: [:0]const u8) !BackendManifestV2 {
     const header = try parseHeader(allocator, raw_z);
     const v = header.manifest_version;
@@ -514,7 +632,13 @@ pub fn parseManifest(allocator: std.mem.Allocator, raw_z: [:0]const u8) !Backend
     // `.value = .gamepad_enabled`; #954): name it, not a bare parse error.
     try @import("../removed_gamepad.zig").checkBackendManifest(raw_z, V2_MANIFEST_NAME);
 
-    return zon_owned.fromSliceAlloc(BackendManifestV2, allocator, raw_z, null, .{
+    // An optional enum set to a tag from a NEWER assembler (#947): fall back
+    // to the field's default with a warning, not a bare parse error.
+    const rewritten = try defaultUnknownOptionalEnums(allocator, raw_z, V2_MANIFEST_NAME);
+    defer if (rewritten) |r| allocator.free(r);
+    const src = rewritten orelse raw_z;
+
+    return zon_owned.fromSliceAlloc(BackendManifestV2, allocator, src, null, .{
         .ignore_unknown_fields = true,
     }) catch return error.BackendManifestParseError;
 }
@@ -837,6 +961,73 @@ test "parseManifest: a manifest that still declares ios fails with BackendManife
         defer testing.allocator.free(z);
         try testing.expectError(error.BackendManifestDeclaresRemovedTarget, parseManifest(testing.allocator, z));
     }
+}
+
+fn replaceInFixture(from: []const u8, to: []const u8) ![:0]const u8 {
+    const replaced = try std.mem.replaceOwned(u8, testing.allocator, synthetic_v2, from, to);
+    defer testing.allocator.free(replaced);
+    try testing.expect(!std.mem.eql(u8, replaced, synthetic_v2));
+    return dupeZ(replaced);
+}
+
+test "parseManifest: an unknown preview_readback tag falls back to .none (#947)" {
+    const src = try replaceInFixture(
+        "            .package = .binary,",
+        "            .package = .binary,\n            .preview_readback = .from_a_newer_assembler,",
+    );
+    defer testing.allocator.free(src);
+
+    const m = try parseManifest(testing.allocator, src);
+    defer zon_owned.free(testing.allocator, m);
+
+    const desktop = m.platforms.desktop.?;
+    try testing.expectEqual(BackendManifestV2.PlatformEntry.PreviewReadback.none, desktop.preview_readback);
+    // The rest of the entry is untouched by the rewrite.
+    try testing.expectEqual(BackendManifestV2.PlatformEntry.LoopStyle.callback, desktop.loop_style);
+    try testing.expect(desktop.lifecycle.?.cleanup_callback);
+    try testing.expectEqualStrings("templates/desktop.txt", desktop.entry);
+}
+
+test "parseManifest: unknown lifecycle.preview / android_register tags fall back to .none (#947)" {
+    const src = try replaceInFixture(
+        ".lifecycle = .{ .runner_module_var = true, .cleanup_callback = true, .imgui_dispatch = true },",
+        ".lifecycle = .{ .runner_module_var = true, .cleanup_callback = true, .imgui_dispatch = true, .preview = .future_preview, .android_register = .@\"future shell\" },",
+    );
+    defer testing.allocator.free(src);
+
+    const m = try parseManifest(testing.allocator, src);
+    defer zon_owned.free(testing.allocator, m);
+
+    const lc = m.platforms.desktop.?.lifecycle.?;
+    try testing.expectEqual(BackendManifestV2.PlatformEntry.Lifecycle.Preview.none, lc.preview);
+    try testing.expectEqual(BackendManifestV2.PlatformEntry.Lifecycle.AndroidRegister.none, lc.android_register);
+    try testing.expect(lc.imgui_dispatch);
+    try testing.expect(lc.cleanup_callback);
+}
+
+test "parseManifest: a KNOWN optional enum tag is kept as declared (#947)" {
+    const src = try replaceInFixture(
+        "            .package = .binary,",
+        "            .package = .binary,\n            .preview_readback = .window_preview_pbo,",
+    );
+    defer testing.allocator.free(src);
+    try testing.expect(try defaultUnknownOptionalEnums(testing.allocator, src, "test") == null);
+
+    const m = try parseManifest(testing.allocator, src);
+    defer zon_owned.free(testing.allocator, m);
+    try testing.expectEqual(
+        BackendManifestV2.PlatformEntry.PreviewReadback.window_preview_pbo,
+        m.platforms.desktop.?.preview_readback,
+    );
+}
+
+test "parseManifest: an unknown REQUIRED enum (loop_style) still fails (#947)" {
+    const src = try replaceInFixture(
+        "            .entry = \"templates/desktop.txt\",\n            .loop_style = .callback,",
+        "            .entry = \"templates/desktop.txt\",\n            .loop_style = .from_a_newer_assembler,",
+    );
+    defer testing.allocator.free(src);
+    try testing.expectError(error.BackendManifestParseError, parseManifest(testing.allocator, src));
 }
 
 test "HookContext + HOOK_ABI_VERSION: type surface is stable (compile-time only)" {
