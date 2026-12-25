@@ -98,6 +98,7 @@ jobs:
             condenser-labelle-${{ runner.os }}-
 
       - name: Build the condenser for wasm
+        id: build
         working-directory: examples/condenser
         run: |
           set -euo pipefail
@@ -105,14 +106,20 @@ jobs:
           labelle build --platform=wasm
           test -f .labelle/bgfx_wasm/zig-out/web/index.html
 
+      # Also saved when the build fails or hits the job cap: a cold build can
+      # take the whole 15 minutes, and if only a finished build saved its
+      # cache, every later run would start cold and be cancelled too. An
+      # unfinished build saves under its own `-partial-<run>` key, never the
+      # exact one (an exact hit skips this step, so the entry would stay
+      # incomplete); the restore key above still picks it up.
       - name: Save the labelle build cache
-        if: steps.labelle-cache.outputs.cache-hit != 'true'
+        if: always() && steps.build.outcome != 'skipped' && steps.labelle-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: |
             ~/.labelle/zig-local-cache
             ~/.labelle/packages
-          key: ${{ steps.labelle-cache.outputs.cache-primary-key }}
+          key: ${{ steps.labelle-cache.outputs.cache-primary-key }}${{ steps.build.outcome != 'success' && format('-partial-{0}-{1}', github.run_id, github.run_attempt) || '' }}
 
       - name: Install Playwright Chromium
         run: |
