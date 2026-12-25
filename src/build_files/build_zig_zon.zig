@@ -241,7 +241,7 @@ pub fn generateBuildZigZon(allocator: std.mem.Allocator, cfg: ProjectConfig, tar
 /// generated build.zig; null keeps the `labelle_<name>` derivation.
 fn generateZonPathsFallback(allocator: std.mem.Allocator, cfg: ProjectConfig, target_dir: ?[]const u8, project_dir: ?[]const u8, v2_backend_dep_name: ?[]const u8, w: anytype) !void {
     const abs_target: ?[]const u8 = if (target_dir) |td|
-        std.Io.Dir.cwd().realPathFileAlloc(config.globalIo(), td, allocator) catch null
+        try resolveTargetDir(allocator, td)
     else
         null;
     defer if (abs_target) |at| allocator.free(at);
@@ -351,6 +351,20 @@ fn generateZonPathsFallback(allocator: std.mem.Allocator, cfg: ProjectConfig, ta
 /// Only the HOST separator is rewritten: a backslash is ordinary filename
 /// data on POSIX and must survive escaped rather than be translated into a
 /// different path (#708 review).
+/// The directory the generated zon's `.path` entries are relative to: the
+/// canonical `target_dir` when it can be resolved, else `target_dir` as given
+/// (#919). The old `catch null` made `relativePath` emit every dep path
+/// unchanged, so a cwd-relative dep ("gui") landed in the zon as if it were
+/// relative to the target. `relativePath` resolves an unresolved (possibly
+/// cwd-relative) target against the real cwd, so the fallback still yields a
+/// correct relative path. Caller owns the result.
+fn resolveTargetDir(allocator: std.mem.Allocator, target_dir: []const u8) ![]const u8 {
+    return std.Io.Dir.cwd().realPathFileAlloc(config.globalIo(), target_dir, allocator) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => try allocator.dupe(u8, target_dir),
+    };
+}
+
 fn relativePath(allocator: std.mem.Allocator, from_dir: ?[]const u8, to_path: []const u8) ![]const u8 {
     const raw = if (from_dir == null)
         try allocator.dupe(u8, to_path)
@@ -382,4 +396,19 @@ test "relativePath: canonical target dir against a cwd-relative dep (#904)" {
     const dp = try relativePath(allocator, target, "./.labelle/deps/labelle-gui");
     defer allocator.free(dp);
     try std.testing.expectEqualStrings("../deps/labelle-gui", dp);
+}
+
+test "resolveTargetDir: an unresolvable target dir still yields target-relative paths (#919)" {
+    // POSIX literals.
+    if (@import("builtin").target.os.tag == .windows) return error.SkipZigTest;
+    const allocator = std.testing.allocator;
+    // A cwd-relative target dir that does not exist: realPath fails.
+    const td = try resolveTargetDir(allocator, ".labelle/no-such-target-919");
+    defer allocator.free(td);
+    try std.testing.expectEqualStrings(".labelle/no-such-target-919", td);
+    // Before #919 the dep path came out unchanged ("gui"), i.e. relative to
+    // the cwd instead of the target.
+    const gp = try relativePath(allocator, td, "gui");
+    defer allocator.free(gp);
+    try std.testing.expectEqualStrings("../../gui", gp);
 }
