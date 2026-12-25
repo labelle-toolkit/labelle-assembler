@@ -1,0 +1,131 @@
+//! What the project's INSTALLED backend package says about itself, for the
+//! checks that used to need a per-backend table in the assembler
+//! (labelle-assembler#1052, Epic #1050).
+//!
+//! Every door that judges version floors asks here first. A backend whose
+//! manifest declares `.requires` is judged by it; one that does not (every
+//! release before the field), or that is not on disk yet, is judged by the
+//! tables in `version_floors.zig`. Nothing here fetches: `check` and
+//! `upgrade` stay offline.
+
+const std = @import("std");
+const config = @import("config.zig");
+const backend_registry = @import("backend_registry.zig");
+const manifest_v2 = @import("codegen/manifest_v2.zig");
+const version_floors = @import("version_floors.zig");
+
+pub const Requires = manifest_v2.BackendManifestV2.Requires;
+
+/// Where a door may look for the backend's `.requires`.
+pub const Source = union(enum) {
+    /// The assembler's own tables only: no I/O.
+    tables,
+    /// The package on disk, resolved against this project dir.
+    installed: []const u8,
+
+    pub fn requires(self: Source, arena: std.mem.Allocator, cfg: config.ProjectConfig) error{OutOfMemory}!?Requires {
+        return switch (self) {
+            .tables => null,
+            .installed => |dir| if (try manifest(arena, cfg, dir)) |m| m.requires else null,
+        };
+    }
+};
+
+/// The installed backend's v2 manifest, or null when there is none to read:
+/// not fetched yet, legacy-only, or unreadable. An unreadable manifest is
+/// reported by `provider_contracts.checkProvider`, with its path.
+pub fn manifest(arena: std.mem.Allocator, cfg: config.ProjectConfig, project_dir: []const u8) error{OutOfMemory}!?manifest_v2.BackendManifestV2 {
+    return manifest_v2.loadNamedManifest(arena, cfg, project_dir, manifest_v2.V2_MANIFEST_NAME) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => null,
+    };
+}
+
+/// The backend's canonical provider ID (`labelle.bgfx`): the installed
+/// manifest's `.id`, else the one an official package is known by. Null for
+/// a third-party package that declares none.
+pub fn providerId(arena: std.mem.Allocator, cfg: config.ProjectConfig, project_dir: []const u8) error{OutOfMemory}!?[]const u8 {
+    if (try manifest(arena, cfg, project_dir)) |m| if (m.id) |id| return id;
+    const bp = cfg.effectiveBackendPackage() orelse return null;
+    const official = version_floors.officialBackendOf(bp) orelse return null;
+    return try arena.print("labelle.{s}", .{@tagName(official)});
+}
+
+const testing = std.testing;
+
+/// Install a local backend package `<tmp>/be` whose manifest carries `extra`.
+fn installBackend(tmp: *std.testing.TmpDir, extra: []const u8) !void {
+    try tmp.dir.createDirPath(testing.io, "be");
+    const src = try testing.allocator.print(
+        \\.{{
+        \\    .manifest_version = 2,
+        \\    .dir_name = "acme",
+        \\    .dep_name = "acme",
+        \\    .id = "acme.render",
+        \\    .modules = .{{}},
+        \\    .platforms = .{{}},
+        \\    {s}
+        \\}}
+    , .{extra});
+    defer testing.allocator.free(src);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "be/backend.manifest.v2.zon", .data = src });
+}
+
+fn localCfg() config.ProjectConfig {
+    return .{
+        .name = "g",
+        .backend_package = .{ .name = "acme", .repo = "local:be", .version = "" },
+        .core_version = "3.0.0",
+    };
+}
+
+test "Source.installed reads a third-party backend's own core floor; .tables knows nothing of it (#1052)" {
+    var ar = std.heap.ArenaAllocator.init(testing.allocator);
+    defer ar.deinit();
+    const a = ar.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try installBackend(&tmp, ".requires = .{ .core = .{ .at_least = \"3.2.0\", .why = \"it imports video_frames\" } },");
+    const dir = try tmp.dir.realPathFileAlloc(testing.io, ".", a);
+
+    const cfg = localCfg();
+    try testing.expect((try (@as(Source, .tables)).requires(a, cfg)) == null);
+    const req = (try (Source{ .installed = dir }).requires(a, cfg)).?;
+    const v = (try version_floors.configBackendCoreFloorViolationWith(cfg, req)).?;
+    try testing.expectEqualStrings("3.2.0", v.core_floor);
+    try testing.expectEqualStrings("acme", v.backend);
+    try testing.expect((try version_floors.configBackendCoreFloorViolation(cfg)) == null);
+}
+
+test "a backend that is not installed, or declares no .requires, falls back to the tables (#1052)" {
+    var ar = std.heap.ArenaAllocator.init(testing.allocator);
+    defer ar.deinit();
+    const a = ar.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try installBackend(&tmp, "");
+    const dir = try tmp.dir.realPathFileAlloc(testing.io, ".", a);
+    try testing.expect((try (Source{ .installed = dir }).requires(a, localCfg())) == null);
+
+    var missing = localCfg();
+    missing.backend_package.?.repo = "local:nope";
+    try testing.expect((try (Source{ .installed = dir }).requires(a, missing)) == null);
+}
+
+test "providerId: the manifest's id, else the official package's, else null (#1052)" {
+    var ar = std.heap.ArenaAllocator.init(testing.allocator);
+    defer ar.deinit();
+    const a = ar.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try installBackend(&tmp, "");
+    const dir = try tmp.dir.realPathFileAlloc(testing.io, ".", a);
+    try testing.expectEqualStrings("acme.render", (try providerId(a, localCfg(), dir)).?);
+
+    // Not on disk: an official remote is still known, a third party is not.
+    var cfg = localCfg();
+    cfg.backend_package = .{ .name = "x", .repo = "https://github.com/labelle-toolkit/labelle-bgfx.git", .version = "0.0.1-not-a-release" };
+    try testing.expectEqualStrings("labelle.bgfx", (try providerId(a, cfg, dir)).?);
+    cfg.backend_package = .{ .name = "x", .repo = "github.com/acme/not-a-real-backend-1052", .version = "0.0.1052" };
+    try testing.expect((try providerId(a, cfg, dir)) == null);
+}

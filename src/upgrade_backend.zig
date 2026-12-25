@@ -55,6 +55,7 @@
 const std = @import("std");
 const config = @import("config.zig");
 const version_floors = @import("version_floors.zig");
+const provider_requires = @import("provider_requires.zig");
 const plugin_params = @import("plugin_params.zig");
 
 const ProjectConfig = config.ProjectConfig;
@@ -77,6 +78,13 @@ pub const Outcome = struct {
 /// `project.labelle`). Pure: no I/O. Every returned slice is owned by `a`
 /// (use an arena).
 pub fn plan(a: std.mem.Allocator, content: []const u8, requested: ?[]const u8) !Outcome {
+    return planWith(a, content, requested, .tables);
+}
+
+/// `plan`, reading a backend's own version floors from `src`. The target
+/// version is often not cached yet; the tables judge it then, and `generate`
+/// judges its manifest once it is fetched.
+pub fn planWith(a: std.mem.Allocator, content: []const u8, requested: ?[]const u8, src: provider_requires.Source) !Outcome {
     const cfg = try parse(a, content);
 
     if (requested) |v| {
@@ -85,20 +93,20 @@ pub fn plan(a: std.mem.Allocator, content: []const u8, requested: ?[]const u8) !
     }
 
     var out = if (cfg.backend_package) |bp|
-        try planExplicit(a, content, cfg, bp, requested)
+        try planExplicit(a, content, cfg, bp, requested, src)
     else
-        try planShorthand(a, content, cfg, requested);
+        try planShorthand(a, content, cfg, requested, src);
     // A no-op writes nothing, but a pairing that is ALREADY below a floor
     // (e.g. the shorthand's default bgfx on a hand-edited older core) is
     // still worth saying: this is the command the user would reach for.
-    if (out.kind == .noop) out.warnings = try currentFloorWarnings(a, cfg);
+    if (out.kind == .noop) out.warnings = try currentFloorWarnings(a, cfg, src);
     return out;
 }
 
-fn currentFloorWarnings(a: std.mem.Allocator, cfg: ProjectConfig) ![]const []const u8 {
+fn currentFloorWarnings(a: std.mem.Allocator, cfg: ProjectConfig, src: provider_requires.Source) ![]const []const u8 {
     // A pre-release pin already in the file is judged as its
     // MAJOR.MINOR.PATCH by the table itself (`config.parsePin`), not skipped.
-    const v = version_floors.verdict(cfg) catch return &.{};
+    const v = version_floors.verdictWith(cfg, try src.requires(a, cfg)) catch return &.{};
     var warnings: std.ArrayList([]const u8) = .empty;
     if (v.backend) |b| {
         var buf: [512]u8 = undefined;
@@ -125,7 +133,7 @@ fn currentFloorWarnings(a: std.mem.Allocator, cfg: ProjectConfig) ![]const []con
     return warnings.items;
 }
 
-fn planExplicit(a: std.mem.Allocator, content: []const u8, cfg: ProjectConfig, bp: config.PluginDep, requested: ?[]const u8) !Outcome {
+fn planExplicit(a: std.mem.Allocator, content: []const u8, cfg: ProjectConfig, bp: config.PluginDep, requested: ?[]const u8, src: provider_requires.Source) !Outcome {
     if (bp.isLocal()) {
         if (requested != null) return refuse(a, 2, "backend package '{s}' is a local checkout ('{s}'): it builds from that directory, so there is no version to pin. Point `.repo` at a remote first", .{ bp.name, bp.repo });
         return noop(a, "backend package '{s}' is a local checkout ('{s}') — left unchanged", .{ bp.name, bp.repo });
@@ -153,7 +161,7 @@ fn planExplicit(a: std.mem.Allocator, content: []const u8, cfg: ProjectConfig, b
     var prospective = cfg;
     prospective.backend_package.?.version = target;
     var warnings: std.ArrayList([]const u8) = .empty;
-    if (try floorGate(a, prospective, &warnings)) |r| return r;
+    if (try floorGate(a, prospective, &warnings, src)) |r| return r;
 
     const new_content = (try rewritePackageVersion(a, content, target)) orelse
         return refuse(a, 1, "could not locate `.backend_package` in project.labelle to rewrite — set its `.version` to \"{s}\" by hand", .{target});
@@ -166,7 +174,7 @@ fn planExplicit(a: std.mem.Allocator, content: []const u8, cfg: ProjectConfig, b
     };
 }
 
-fn planShorthand(a: std.mem.Allocator, content: []const u8, cfg: ProjectConfig, requested: ?[]const u8) !Outcome {
+fn planShorthand(a: std.mem.Allocator, content: []const u8, cfg: ProjectConfig, requested: ?[]const u8, src: provider_requires.Source) !Outcome {
     // No `.backend_package` here, so the tag is never null.
     const tag = cfg.effectiveBackend().?;
     const official = ProjectConfig.builtinProvider(tag).?;
@@ -182,7 +190,7 @@ fn planShorthand(a: std.mem.Allocator, content: []const u8, cfg: ProjectConfig, 
     var prospective = cfg;
     prospective.backend_package = .{ .name = official.name, .repo = official.repo, .version = target };
     var warnings: std.ArrayList([]const u8) = .empty;
-    if (try floorGate(a, prospective, &warnings)) |r| return r;
+    if (try floorGate(a, prospective, &warnings, src)) |r| return r;
 
     const package_field = try a.print(".backend_package = .{{ .name = \"{s}\", .repo = \"{s}\", .version = \"{s}\" }}", .{ official.name, official.repo, target });
     const new_content = if (cfg.backend == null) blk: {
@@ -204,8 +212,8 @@ fn planShorthand(a: std.mem.Allocator, content: []const u8, cfg: ProjectConfig, 
 /// the floor's own diagnostic; a curated floor warns. The trio is not moved
 /// by this command, so a trio already below a floor only warns (the
 /// `upgrade cli` rule in `cmdUpgrade`).
-fn floorGate(a: std.mem.Allocator, prospective: ProjectConfig, warnings: *std.ArrayList([]const u8)) !?Outcome {
-    const v = version_floors.verdict(prospective) catch |err| return try refuse(a, 2, "version pins: {s}", .{@errorName(err)});
+fn floorGate(a: std.mem.Allocator, prospective: ProjectConfig, warnings: *std.ArrayList([]const u8), src: provider_requires.Source) !?Outcome {
+    const v = version_floors.verdictWith(prospective, try src.requires(a, prospective)) catch |err| return try refuse(a, 2, "version pins: {s}", .{@errorName(err)});
     if (v.backend) |b| {
         var buf: [512]u8 = undefined;
         const msg = try a.dupe(u8, b.describe(&buf));
@@ -298,7 +306,7 @@ fn refuse(a: std.mem.Allocator, code: u8, comptime fmt: []const u8, args: anytyp
 /// Run it: print, and write `project.labelle` on a rewrite. Returns the
 /// exit code.
 pub fn run(a: std.mem.Allocator, io: std.Io, labelle_path: []const u8, content: []const u8, requested: ?[]const u8) u8 {
-    const out = plan(a, content, requested) catch |err| {
+    const out = planWith(a, content, requested, .{ .installed = std.fs.path.dirname(labelle_path) orelse "." }) catch |err| {
         std.log.err("labelle-assembler upgrade backend: {s}", .{@errorName(err)});
         return 1;
     };

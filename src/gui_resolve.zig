@@ -8,6 +8,7 @@ const std = @import("std");
 const zon_owned = @import("zon_owned.zig");
 const config = @import("config.zig");
 const cache = @import("cache.zig");
+const provider_requires = @import("provider_requires.zig");
 
 /// Logs a resolution failure for the user. Silent under `zig test`: the
 /// test runner fails any test that logs at error level, and the error-path
@@ -57,15 +58,20 @@ pub fn resolveGuiPlugin(allocator: std.mem.Allocator, cfg: *config.ProjectConfig
     // Resolve bridge directory for raw_backend GUIs
     var bridge_dir: ?[]const u8 = null;
     if (manifest.rendering == .raw_backend) {
-        const bridges = manifest.bridges orelse {
+        if (manifest.bridges == null and manifest.backend_bridges.len == 0) {
             std.debug.print("labelle: GUI plugin '{s}' declares raw_backend rendering but has no bridges\n", .{manifest.name});
             return error.GuiMissingBridges;
-        };
+        }
 
-        const bridge_def = getBridgeForBackendName(bridges, cfg.backendName()) orelse {
+        // Only a plugin with ID-keyed bridges needs the backend's ID.
+        var id_arena = std.heap.ArenaAllocator.init(allocator);
+        defer id_arena.deinit();
+        const id = if (manifest.backend_bridges.len == 0) null else try provider_requires.providerId(id_arena.allocator(), cfg.*, project_dir);
+
+        const bridge_def = selectBridge(manifest, id, cfg.backendName()) orelse {
             std.debug.print("labelle: GUI plugin '{s}' requires a bridge for backend '{s}', but none is declared in gui.labelle.\n", .{ manifest.name, cfg.backendName() });
             std.debug.print("  available bridges:", .{});
-            printAvailableBridges(bridges);
+            printAvailableBridges(manifest);
             std.debug.print("\n", .{});
             return error.GuiMissingBridge;
         };
@@ -272,8 +278,31 @@ const GuiLabelle = struct {
     library: LibraryDef = .{},
     rendering: config.RenderingMode,
     lifecycle: config.GuiLifecycle = .{},
+    /// Bridges by backend NAME, one field per first-party backend. Kept for
+    /// released GUI plugins; `.backend_bridges` replaces it (#1052).
     bridges: ?Bridges = null,
+    /// Bridges by provider ID (`labelle.bgfx`, `acme.render`), so a GUI
+    /// plugin can support a backend this assembler has never heard of
+    /// (#1052). Wins over `.bridges`. A plugin that sets it needs an
+    /// assembler with this field: `gui.labelle` is parsed strictly.
+    backend_bridges: []const IdBridge = &.{},
 };
+
+const IdBridge = struct {
+    /// The provider ID, as in the backend manifest's `.id`.
+    backend: []const u8,
+    adapter: []const u8 = "",
+    path: ?[]const u8 = null,
+};
+
+/// The bridge for a backend: by provider ID in `.backend_bridges`, else by
+/// name in the older `.bridges`.
+fn selectBridge(manifest: GuiLabelle, id: ?[]const u8, name: []const u8) ?BridgeDef {
+    if (id) |want| for (manifest.backend_bridges) |b| {
+        if (std.mem.eql(u8, b.backend, want)) return .{ .adapter = b.adapter, .path = b.path };
+    };
+    return getBridgeForBackendName(manifest.bridges orelse return null, name);
+}
 
 /// Select the GUI bridge variant for a backend by its NAME (not the closed
 /// `config.Backend` enum). An EXTERNAL backend named only by package has no
@@ -306,8 +335,14 @@ fn isIgnoredBridge(f_name: []const u8) bool {
     return false;
 }
 
-fn printAvailableBridges(bridges: Bridges) void {
+fn printAvailableBridges(manifest: GuiLabelle) void {
     var first = true;
+    for (manifest.backend_bridges) |b| {
+        if (!first) std.debug.print(",", .{});
+        std.debug.print(" {s}", .{b.backend});
+        first = false;
+    }
+    const bridges = manifest.bridges orelse return;
     inline for (.{ "sdl", "bgfx", "wgpu" }) |name| {
         if (@field(bridges, name) != null) {
             if (!first) std.debug.print(",", .{});
@@ -485,6 +520,58 @@ test "getBridgeForBackendName: external backend selects its bridge by NAME, not 
     // A name with no declared bridge (null backend / unknown third-party) → null.
     try std.testing.expect(getBridgeForBackendName(bridges, "sokol") == null);
     try std.testing.expect(getBridgeForBackendName(bridges, "somethirdparty") == null);
+}
+
+test "gui.labelle: .backend_bridges selects by provider ID, wins over .bridges, and falls back to it (#1052)" {
+    var ar = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer ar.deinit();
+    const src: [:0]const u8 =
+        \\.{
+        \\    .name = "imgui",
+        \\    .rendering = .raw_backend,
+        \\    .bridges = .{
+        \\        .bgfx = .{ .adapter = "old_bgfx", .path = "./old" },
+        \\        .sdl = .{ .adapter = "old_sdl", .path = "./sdl" },
+        \\    },
+        \\    .backend_bridges = .{
+        \\        .{ .backend = "labelle.bgfx", .adapter = "new_bgfx", .path = "./new" },
+        \\        .{ .backend = "acme.render", .adapter = "acme", .path = "./acme" },
+        \\    },
+        \\}
+    ;
+    const m = try zon_owned.fromSliceAlloc(GuiLabelle, ar.allocator(), src, null, .{});
+    try std.testing.expectEqualStrings("new_bgfx", selectBridge(m, "labelle.bgfx", "bgfx").?.adapter);
+    // The ID decides, whatever the project calls the package.
+    try std.testing.expectEqualStrings("acme", selectBridge(m, "acme.render", "my_backend").?.adapter);
+    // Not listed by ID, or no ID known: the name-keyed bridges still work.
+    try std.testing.expectEqualStrings("old_sdl", selectBridge(m, "labelle.sdl", "sdl").?.adapter);
+    try std.testing.expectEqualStrings("old_bgfx", selectBridge(m, null, "bgfx").?.adapter);
+    try std.testing.expect(selectBridge(m, "acme.other", "other") == null);
+}
+
+test "resolveGuiPlugin: an ID-keyed bridge is found through the installed backend's manifest (#1052)" {
+    var ar = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer ar.deinit();
+    const a = ar.allocator();
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(io, "gui/bridge");
+    try tmp.dir.createDirPath(io, "be");
+    try tmp.dir.writeFile(io, .{ .sub_path = "gui/gui.labelle", .data =
+        \\.{ .name = "g", .rendering = .raw_backend, .backend_bridges = .{ .{ .backend = "acme.render", .adapter = "acme_bridge", .path = "./bridge" } } }
+    });
+    try tmp.dir.writeFile(io, .{ .sub_path = "be/backend.manifest.v2.zon", .data =
+        \\.{ .manifest_version = 2, .dir_name = "acme", .dep_name = "acme", .id = "acme.render", .modules = .{}, .platforms = .{} }
+    });
+    const dir = try tmp.dir.realPathFileAlloc(io, ".", a);
+    var cfg: config.ProjectConfig = .{
+        .name = "p",
+        .backend_package = .{ .name = "whatever", .repo = "local:be", .version = "" },
+        .gui = .{ .path = "gui" },
+    };
+    try resolveGuiPlugin(a, &cfg, dir);
+    try std.testing.expectEqualStrings("acme_bridge", cfg.resolved_gui.?.bridge_artifact);
 }
 
 test "gui.labelle: a released imgui manifest's .sokol / .raylib bridges still parse but never select (labelle-assembler#914, #941)" {

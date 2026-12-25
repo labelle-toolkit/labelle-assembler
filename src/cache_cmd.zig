@@ -21,6 +21,7 @@ const std = @import("std");
 const zon_owned = @import("zon_owned.zig");
 const gen = @import("root.zig");
 const version_floors = @import("version_floors.zig");
+const provider_requires = @import("provider_requires.zig");
 const cache = @import("cache.zig");
 const config = @import("config.zig");
 const upgrade_backend = @import("upgrade_backend.zig");
@@ -727,16 +728,19 @@ pub fn cmdUpgrade(allocator: std.mem.Allocator, io: std.Io, args: *std.process.A
         if (next_core) |v| prospective.core_version = v;
         if (next_engine) |v| prospective.engine_version = v;
         if (next_gfx) |v| prospective.gfx_version = v;
+        // The backend pin does not move here, so an installed backend's own
+        // floors (`.requires`) apply to the prospective pins too.
+        const requires = try (provider_requires.Source{ .installed = std.fs.path.dirname(labelle_path) orelse "." }).requires(arena_alloc, current);
         const touches_floor_pin = next_core != null or next_engine != null or next_gfx != null;
         if (touches_floor_pin) {
             // Platform floors (provider/assembler pins) only warn: this
             // upgrade cannot move those pins.
-            version_floors.enforceWith(prospective, "labelle-assembler upgrade", .warn) catch |err| {
+            version_floors.enforceWith(prospective, "labelle-assembler upgrade", .warn, requires) catch |err| {
                 std.log.err("labelle-assembler upgrade: {s} — project.labelle left unchanged", .{@errorName(err)});
                 std.process.exit(2);
             };
         } else {
-            const v = version_floors.verdict(prospective) catch |err| {
+            const v = version_floors.verdictWith(prospective, requires) catch |err| {
                 std.log.err("labelle-assembler upgrade: version pins: {s}", .{@errorName(err)});
                 std.process.exit(2);
             };

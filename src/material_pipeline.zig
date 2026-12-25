@@ -3,6 +3,7 @@ const std = @import("std");
 const config = @import("config.zig");
 const scanner = @import("scanner.zig");
 const version_floors = @import("version_floors.zig");
+const provider_requires = @import("provider_requires.zig");
 pub const schema = @import("material_schema.zig");
 /// Whether the selected backend can consume game-owned `.sc` materials.
 ///
@@ -19,9 +20,11 @@ pub const schema = @import("material_schema.zig");
 ///
 /// LIMITATION (documented): a third-party bgfx-shaped
 /// provider selected purely via `.backend_package` with `.backend` left unset
-/// (no tag) is rejected; declare `.backend = .bgfx` alongside the
-/// package. There is no material capability in the provider manifest yet.
-pub fn requireBackend(cfg: config.ProjectConfig) error{UnsupportedMaterialBackend}!void {
+/// (no tag) is rejected unless its manifest declares `.game_materials`
+/// (#1052), which is what replaces the tag; older releases need
+/// `.backend = .bgfx` alongside the package.
+pub fn requireBackend(cfg: config.ProjectConfig, declares_game_materials: bool) error{UnsupportedMaterialBackend}!void {
+    if (declares_game_materials) return;
     switch (cfg.effectiveBackend() orelse return error.UnsupportedMaterialBackend) {
         .bgfx, .null => {},
         else => return error.UnsupportedMaterialBackend,
@@ -85,13 +88,20 @@ pub fn toolchain(cfg: config.ProjectConfig) schema.Toolchain {
 /// this assembler generates for anyway (0.52.0); this names the pin in
 /// materials terms instead of leaving the failure to the runtime.
 pub fn toolchainViolation(cfg: config.ProjectConfig) error{UnparsableVersionPin}!?[]const u8 {
-    if (cfg.effectiveBackend() != .bgfx) return null;
+    if (notBgfxTag(cfg)) return null;
     const bp = cfg.effectiveBackendPackage() orelse return null;
     if (!isOfficialBgfx(bp) or !config.isTagVersion(bp.version)) return null;
     return if (try config.pinAtLeast(bp.version, min_bgfx_for_material_toolchain)) null else bp.version;
 }
+/// A `.backend` tag that says this is some other backend. No tag at all (only
+/// a `.backend_package`) is not one: such a project gets here when its
+/// manifest declares `.game_materials` (#1052).
+fn notBgfxTag(cfg: config.ProjectConfig) bool {
+    const tag = cfg.effectiveBackend() orelse return false;
+    return tag != .bgfx;
+}
 pub fn contractViolation(cfg: config.ProjectConfig) error{UnparsableVersionPin}!?ContractViolation {
-    if (cfg.effectiveBackend() != .bgfx) return null;
+    if (notBgfxTag(cfg)) return null;
     if (cfg.effectiveBackendPackage()) |bp| {
         // The 0.21.0 floor is a fact about the OFFICIAL labelle-bgfx release
         // train only. A custom provider (`.backend_package` on another repo)
@@ -253,8 +263,14 @@ pub fn stage(a: std.mem.Allocator, game_dir: []const u8, target_dir: []const u8,
         try names.append(a, name);
     }
     if (names.items.len != 0) {
-        requireBackend(cfg) catch |err| {
-            std.log.err("game-owned .sc materials require bgfx (selected backend: {s})", .{cfg.backendName()});
+        const declared = blk: {
+            var arena = std.heap.ArenaAllocator.init(a);
+            defer arena.deinit();
+            const m = try provider_requires.manifest(arena.allocator(), cfg, game_dir) orelse break :blk false;
+            break :blk m.game_materials;
+        };
+        requireBackend(cfg, declared) catch |err| {
+            std.log.err("game-owned .sc materials need a backend that supports them: bgfx, or one whose backend.manifest.v2.zon declares `.game_materials = true` (selected backend: {s})", .{cfg.backendName()});
             return err;
         };
         if (try contractViolation(cfg)) |v| {
@@ -344,18 +360,37 @@ test "requireBackend: keyed off the .bgfx enum tag, not the resolved package nam
         .name = "g",
         .backend = .bgfx,
         .backend_package = .{ .name = "bgfx_v2", .repo = "local:backends/bgfx_v2" },
-    });
+    }, false);
     // Plain enum-as-shorthand default and the tests-target `.null` substitution.
-    try requireBackend(.{ .name = "g", .backend = .bgfx });
-    try requireBackend(.{ .name = "g", .backend = .null });
+    try requireBackend(.{ .name = "g", .backend = .bgfx }, false);
+    try requireBackend(.{ .name = "g", .backend = .null }, false);
     // A non-bgfx backend is still rejected — including one whose PACKAGE is
     // named "bgfx" (the name must not be the signal in either direction).
-    try std.testing.expectError(error.UnsupportedMaterialBackend, requireBackend(.{ .name = "g", .backend = .sdl }));
+    try std.testing.expectError(error.UnsupportedMaterialBackend, requireBackend(.{ .name = "g", .backend = .sdl }, false));
     try std.testing.expectError(error.UnsupportedMaterialBackend, requireBackend(.{
         .name = "g",
         .backend = .sdl,
         .backend_package = .{ .name = "bgfx", .repo = "local:backends/bgfx_v2" },
-    }));
+    }, false));
+}
+
+test "requireBackend: a backend whose manifest declares .game_materials needs no tag (#1052)" {
+    const cfg: config.ProjectConfig = .{ .name = "g", .backend_package = .{ .name = "acme", .repo = "github.com/acme/render", .version = "1.0.0" } };
+    try std.testing.expectError(error.UnsupportedMaterialBackend, requireBackend(cfg, false));
+    try requireBackend(cfg, true);
+}
+
+test "an official bgfx pin with no `.backend` tag is still held to the materials floors (#1052)" {
+    var cfg: config.ProjectConfig = .{
+        .name = "g",
+        .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.20.0" },
+        .core_version = "2.1.0",
+    };
+    try std.testing.expectEqualStrings("labelle-bgfx", (try contractViolation(cfg)).?.what);
+    try std.testing.expectEqualStrings("0.20.0", (try toolchainViolation(cfg)).?);
+    cfg.backend_package.?.version = "0.61.0";
+    try std.testing.expect((try contractViolation(cfg)) == null);
+    try std.testing.expect((try toolchainViolation(cfg)) == null);
 }
 
 test "contractViolation: an explicit pre-contract-v2 bgfx or core pin is rejected at generate time; defaults and local pins pass (#733 P1)" {
