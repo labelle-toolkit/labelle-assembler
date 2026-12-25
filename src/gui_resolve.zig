@@ -70,6 +70,13 @@ pub fn resolveGuiPlugin(allocator: std.mem.Allocator, cfg: *config.ProjectConfig
 
         const bridge_def = selectBridge(manifest, id, cfg.backendName()) orelse {
             std.debug.print("labelle: GUI plugin '{s}' requires a bridge for backend '{s}', but none is declared in gui.labelle.\n", .{ manifest.name, cfg.backendName() });
+            if (manifest.backend_bridges.len != 0) {
+                if (id) |looked_up| {
+                    std.debug.print("  looked up provider ID: {s}\n", .{looked_up});
+                } else {
+                    std.debug.print("  the backend's provider ID is unknown: it is not installed, or its manifest declares no `.id`\n", .{});
+                }
+            }
             std.debug.print("  available bridges:", .{});
             printAvailableBridges(manifest);
             std.debug.print("\n", .{});

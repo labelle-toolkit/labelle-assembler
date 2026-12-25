@@ -236,7 +236,8 @@ fn floorGate(a: std.mem.Allocator, prospective: ProjectConfig, warnings: *std.Ar
     if (v.platform) |p| {
         var buf: [512]u8 = undefined;
         const msg = try a.dupe(u8, p.describe(&buf));
-        return try refuse(a, 2, "{s} Upgrade that pin first, or choose a backend version below {s}", .{ msg, p.backend_at_least });
+        const free_below = p.backend_at_least orelse return try refuse(a, 2, "{s} Upgrade that pin first", .{msg});
+        return try refuse(a, 2, "{s} Upgrade that pin first, or choose a backend version below {s}", .{ msg, free_below });
     }
     // The backend version this upgrade writes is below what the core needs
     // (labelle-core#90): refuse.

@@ -287,8 +287,10 @@ pub const android_provider_repo = "github.com/labelle-toolkit/labelle-android";
 pub const PlatformViolation = struct {
     backend: []const u8,
     backend_version: []const u8,
-    /// The backend version the rule starts at: every pin below it is free of it.
-    backend_at_least: []const u8,
+    /// The backend version the rule starts at: every pin below it is free of
+    /// it. Null when the floor comes from the release's own manifest, which
+    /// says nothing about other releases.
+    backend_at_least: ?[]const u8,
     requires: PlatformRequirement,
     pinned: []const u8,
     floor: []const u8,
@@ -358,7 +360,7 @@ pub fn configPlatformFloorViolationWith(cfg: config.ProjectConfig, requires: ?Re
             return .{
                 .backend = bp.name,
                 .backend_version = shownVersion(bp),
-                .backend_at_least = shownVersion(bp),
+                .backend_at_least = null,
                 .requires = what,
                 .pinned = pin,
                 .floor = f.at_least,
@@ -1047,6 +1049,7 @@ test "a manifest's .requires replaces the Android table, for Android projects on
     } };
     const v = (try configPlatformFloorViolationWith(cfg, own)).?;
     try std.testing.expectEqual(PlatformRequirement.assembler, v.requires);
+    try std.testing.expect(v.backend_at_least == null);
     var buf: [512]u8 = undefined;
     try std.testing.expect(std.mem.indexOf(u8, v.describe(&buf), "acme 1.0.0 requires labelle-assembler >= 0.151.0; got 0.150.0 (needs Z)") != null);
     // The third-party provider is unknown to the table.
@@ -1320,7 +1323,7 @@ test "bgfx >= 0.58.0 floors the assembler at 0.145.0 on Android — labelle-asse
     old_asm.assembler_version = "0.144.0";
     const v = (try configPlatformFloorViolation(old_asm)) orelse return error.TestUnexpectedResult;
     try std.testing.expectEqual(PlatformRequirement.assembler, v.requires);
-    try std.testing.expectEqualStrings("0.58.0", v.backend_at_least);
+    try std.testing.expectEqualStrings("0.58.0", v.backend_at_least.?);
     try std.testing.expectEqualStrings("0.145.0", v.floor);
     var buf: [512]u8 = undefined;
     try std.testing.expect(std.mem.indexOf(u8, v.describe(&buf), "Set .assembler_version to 0.145.0") != null);
