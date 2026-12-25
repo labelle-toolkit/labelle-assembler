@@ -601,6 +601,28 @@ pub fn defaultUnknownOptionalEnums(gpa: std.mem.Allocator, source: [:0]const u8,
     return try out.toOwnedSliceSentinel(gpa, 0);
 }
 
+/// Hashes of the fallback warnings already printed by this process. The
+/// manifest is re-parsed from several phases of one command, and the same
+/// "using the default" line once is enough (#947 review). A full table
+/// just stops deduping; it never drops a warning.
+var warned: [32]u64 = undefined;
+var warned_len: usize = 0;
+
+fn firstWarning(parts: []const []const u8) bool {
+    var h = std.hash.Wyhash.init(0);
+    for (parts) |part| {
+        h.update(part);
+        h.update("\x00");
+    }
+    const key = h.final();
+    for (warned[0..warned_len]) |k| if (k == key) return false;
+    if (warned_len < warned.len) {
+        warned[warned_len] = key;
+        warned_len += 1;
+    }
+    return true;
+}
+
 fn isKnownPlatform(name: []const u8) bool {
     inline for (comptime std.meta.fieldNames(BackendManifestV2.Platforms)) |f| {
         if (std.mem.eql(u8, name, f)) return true;
@@ -641,7 +663,7 @@ fn checkEnumField(
             else => return, // not an enum literal: the typed parse reports it
         };
         if (isKnownOptionalTag(E, tag)) return;
-        std.log.warn(
+        if (firstWarning(&.{ label, platform, prefix, field, tag })) std.log.warn(
             "labelle-assembler: {s}: `.platforms.{s}.{s}{s} = .{s}` is not a value this " ++
                 "assembler release knows; using the default `.none`. Upgrade the " ++
                 "assembler to get the backend's `.{s}` behaviour.",
@@ -1042,6 +1064,14 @@ test "defaultUnknownOptionalEnums: a platform this release does not know is left
     const m = try parseManifest(testing.allocator, src);
     defer zon_owned.free(testing.allocator, m);
     try testing.expect(m.platforms.desktop != null);
+}
+
+test "firstWarning: the same fallback warning prints once per process (#947 review)" {
+    const a = [_][]const u8{ "m", "desktop", "", "preview_readback", "firstwarning_test_tag" };
+    const b = [_][]const u8{ "m", "desktop", "", "preview_readback", "firstwarning_other_tag" };
+    try testing.expect(firstWarning(&a));
+    try testing.expect(!firstWarning(&a));
+    try testing.expect(firstWarning(&b));
 }
 
 test "parseManifest: an unknown REQUIRED enum (loop_style) still fails (#947)" {
