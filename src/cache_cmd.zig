@@ -460,6 +460,7 @@ pub fn cmdClean(allocator: std.mem.Allocator, io: std.Io, args: *std.process.Arg
     }
 
     var removed_count: u32 = 0;
+    const now_ns = std.Io.Clock.real.now(io).nanoseconds;
     for (pkg_names) |pkg_name| {
         const pkg_dir_path = std.fs.path.join(arena_alloc, &.{ packages_dir, pkg_name }) catch continue;
 
@@ -472,6 +473,16 @@ pub fn cmdClean(allocator: std.mem.Allocator, io: std.Io, args: *std.process.Arg
         while (it.next(io) catch null) |entry| {
             if (entry.kind != .directory and entry.kind != .sym_link) continue;
             if (version_set.contains(entry.name)) continue;
+            // A concurrent fetch's staging (`.tmp-`) or aside (`.old-`) dir
+            // (#912): deleting it makes that fetch fail at its publishing
+            // rename. Only an old one is a leftover of a killed fetch (#918).
+            if (isStagingDirName(entry.name)) {
+                const st = pkg_dir.statFile(io, entry.name, .{ .follow_symlinks = false }) catch continue;
+                if (!stagingDirIsStale(st.mtime.nanoseconds, now_ns)) {
+                    std.log.info("  skipping {s}/{s}: a fetch may still be using it", .{ pkg_name, entry.name });
+                    continue;
+                }
+            }
 
             if (dry_run) {
                 std.log.info("  would remove {s}/{s}", .{ pkg_name, entry.name });
@@ -1147,6 +1158,22 @@ fn readProjectConfig(allocator: std.mem.Allocator, io: std.Io, project_dir: []co
 /// readProjectConfig for `clean`, where no project.labelle is normal:
 /// a missing file yields null. Any other failure (unreadable file, parse
 /// error) is returned, so the caller can tell it apart from "no file" (#962).
+/// How long a `.tmp-`/`.old-` dir must sit untouched before `clean` treats
+/// it as left behind by a killed fetch rather than in use by a live one.
+const staging_stale_ns: i96 = 60 * std.time.ns_per_min;
+
+/// A fetch's staging dir `<ver>.tmp-<hex>` (`env.createUniqueSiblingDir`) or
+/// the aside dir `<ver>.old-<hex>` it moves a stale slot to (`fetch.publishSlot`).
+fn isStagingDirName(name: []const u8) bool {
+    return std.mem.indexOf(u8, name, ".tmp-") != null or std.mem.indexOf(u8, name, ".old-") != null;
+}
+
+/// True once the dir's mtime is at least `staging_stale_ns` in the past. A
+/// future mtime (clock skew) counts as live.
+fn stagingDirIsStale(mtime_ns: i96, now_ns: i96) bool {
+    return now_ns - mtime_ns >= staging_stale_ns;
+}
+
 fn readProjectConfigQuiet(allocator: std.mem.Allocator, io: std.Io, project_dir: []const u8) !?config.ProjectConfig {
     return readProjectConfig(allocator, io, project_dir) catch |err| switch (err) {
         error.FileNotFound => null,
@@ -1369,6 +1396,24 @@ test "isSafePathComponent: slash-delimited git refs are versions, traversal is n
 // `clean` used to treat any project.labelle failure as "no project.labelle",
 // so a file that stopped parsing (removed key) had its pinned versions
 // pruned. A missing file must stay distinguishable from a broken one.
+
+test "isStagingDirName: fetch staging and aside dirs, not versions (#918)" {
+    try std.testing.expect(isStagingDirName("0.43.0.tmp-0123456789abcdef"));
+    try std.testing.expect(isStagingDirName("0.43.0.old-0123456789abcdef"));
+    try std.testing.expect(!isStagingDirName("0.43.0"));
+    try std.testing.expect(!isStagingDirName("feature-tmp"));
+    try std.testing.expect(!isStagingDirName("v1.2.3-old"));
+}
+
+test "stagingDirIsStale: young dirs are live, old ones stale (#918)" {
+    const now: i96 = 1_700_000_000 * std.time.ns_per_s;
+    try std.testing.expect(!stagingDirIsStale(now, now));
+    try std.testing.expect(!stagingDirIsStale(now - 59 * std.time.ns_per_min, now));
+    try std.testing.expect(stagingDirIsStale(now - 60 * std.time.ns_per_min, now));
+    try std.testing.expect(stagingDirIsStale(now - 24 * 60 * std.time.ns_per_min, now));
+    // Clock skew: an mtime in the future is not stale.
+    try std.testing.expect(!stagingDirIsStale(now + std.time.ns_per_min, now));
+}
 
 test "readProjectConfigQuiet: missing project.labelle is null" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
