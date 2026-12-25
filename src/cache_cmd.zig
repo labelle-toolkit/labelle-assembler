@@ -21,6 +21,7 @@ const std = @import("std");
 const zon_owned = @import("zon_owned.zig");
 const gen = @import("root.zig");
 const version_floors = @import("version_floors.zig");
+const provider_requires = @import("provider_requires.zig");
 const cache = @import("cache.zig");
 const config = @import("config.zig");
 const upgrade_backend = @import("upgrade_backend.zig");
@@ -727,16 +728,27 @@ pub fn cmdUpgrade(allocator: std.mem.Allocator, io: std.Io, args: *std.process.A
         if (next_core) |v| prospective.core_version = v;
         if (next_engine) |v| prospective.engine_version = v;
         if (next_gfx) |v| prospective.gfx_version = v;
+        // The backend pin does not move here, so an installed backend's own
+        // floors (`.requires`) apply to the prospective pins too.
+        const requires = (provider_requires.Source{ .installed = std.fs.path.dirname(labelle_path) orelse "." }).requires(arena_alloc, current) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            // Its floors are unknown, so say so. Not refused: these commands
+            // cannot repair the backend, and `generate` stops on it.
+            error.BackendManifestParseError => blk: {
+                std.log.warn("labelle-assembler upgrade: the installed backend '{s}' has a backend.manifest.v2.zon that cannot be read or does not parse; its own version requirements were not checked", .{current.backendName()});
+                break :blk null;
+            },
+        };
         const touches_floor_pin = next_core != null or next_engine != null or next_gfx != null;
         if (touches_floor_pin) {
             // Platform floors (provider/assembler pins) only warn: this
             // upgrade cannot move those pins.
-            version_floors.enforceWith(prospective, "labelle-assembler upgrade", .warn) catch |err| {
+            version_floors.enforceWith(prospective, "labelle-assembler upgrade", .warn, requires) catch |err| {
                 std.log.err("labelle-assembler upgrade: {s} — project.labelle left unchanged", .{@errorName(err)});
                 std.process.exit(2);
             };
         } else {
-            const v = version_floors.verdict(prospective) catch |err| {
+            const v = version_floors.verdictWith(prospective, requires) catch |err| {
                 std.log.err("labelle-assembler upgrade: version pins: {s}", .{@errorName(err)});
                 std.process.exit(2);
             };
@@ -755,7 +767,12 @@ pub fn cmdUpgrade(allocator: std.mem.Allocator, io: std.Io, args: *std.process.A
                 }
             }
             const pins_refused = (version_floors.Verdict{ .backend = v.backend, .trio = v.trio, .minimum_engine = v.minimum_engine }).refused();
-            if (pins_refused) std.log.warn("labelle-assembler upgrade: this project's core/engine/gfx pins are already below a hard floor and cannot build — run 'labelle-assembler upgrade all' to snap them to the compatible set (this upgrade changes none of them)", .{});
+            // A backend's own floor can be above the core `upgrade all` writes;
+            // the tables' never are.
+            const own_floor: ?version_floors.FloorViolation = if (v.backend) |b| (if (b.severity == .compile_break and !(config.pinAtLeast(gen.CORE_VERSION, b.core_floor) catch true)) b else null) else null;
+            if (own_floor) |b| {
+                std.log.warn("labelle-assembler upgrade: backend '{s}' needs labelle-core >= {s}, newer than the {s} this assembler's 'upgrade all' writes, so this project cannot build — run 'labelle-assembler upgrade core {s}', or use a newer assembler (this upgrade changes neither pin)", .{ b.backend, b.core_floor, gen.CORE_VERSION, b.core_floor });
+            } else if (pins_refused) std.log.warn("labelle-assembler upgrade: this project's core/engine/gfx pins are already below a hard floor and cannot build — run 'labelle-assembler upgrade all' to snap them to the compatible set (this upgrade changes none of them)", .{});
         }
     }
 

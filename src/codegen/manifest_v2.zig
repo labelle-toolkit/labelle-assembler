@@ -138,6 +138,59 @@ pub const BackendManifestV2 = struct {
     /// `HookContext.backend_dep`.
     build_hook: ?[]const u8 = null,
 
+    /// OPTIONAL (labelle-assembler#1052). The versions THIS release of the
+    /// backend needs of the packages it is built with. When present it
+    /// replaces the assembler's own per-backend floor tables
+    /// (`version_floors.zig`) for this package, whoever publishes it. Null
+    /// (every release before the field) keeps the tables. Older assemblers
+    /// skip the field.
+    requires: ?Requires = null,
+
+    /// OPTIONAL (labelle-assembler#1052). This backend builds games that own
+    /// `.sc` materials: its `gfx` module speaks core's material contract v2,
+    /// and its runtime reads the containers the assembler's material shaderc
+    /// writes (`docs/shader-materials.md`). A field, not a `Capability`: the
+    /// capability list is a strict enum, so an older assembler would reject
+    /// the whole manifest over a tag it does not know.
+    game_materials: bool = false,
+
+    pub const Requires = struct {
+        /// labelle-core below this does not COMPILE with the backend: refused.
+        core: ?Floor = null,
+        /// The labelle-core it is released against. Below it the project
+        /// builds, but something is missing: warned.
+        core_recommended: ?Floor = null,
+        /// Judged only for a project that builds for Android.
+        android: Android = .{},
+
+        pub const Android = struct {
+            /// The `android` platform provider plugin (labelle-android).
+            provider: ?Floor = null,
+            /// The project's `.assembler_version`.
+            assembler: ?Floor = null,
+        };
+
+        pub const Floor = struct {
+            /// `MAJOR.MINOR.PATCH`.
+            at_least: []const u8,
+            /// The reason, as the diagnostic prints it. Optional, but
+            /// without it the user only learns the number.
+            why: []const u8 = "",
+        };
+
+        /// The first `.at_least` that is not a plain MAJOR.MINOR.PATCH, or
+        /// null. `isTagVersion` too: `std.SemanticVersion` alone takes a
+        /// numeric core like `1_0.2.3`.
+        fn badVersion(self: Requires) ?[]const u8 {
+            for ([_]?Floor{ self.core, self.core_recommended, self.android.provider, self.android.assembler }) |opt| {
+                const f = opt orelse continue;
+                const v = std.SemanticVersion.parse(f.at_least) catch return f.at_least;
+                if (v.pre != null or v.build != null or !config.isTagVersion(f.at_least)) return f.at_least;
+            }
+            return null;
+        }
+    };
+
     pub const ModuleDecl = struct {
         /// Provider module name, e.g. "gfx".
         name: []const u8,
@@ -520,9 +573,16 @@ pub fn parseManifest(allocator: std.mem.Allocator, raw_z: [:0]const u8) !Backend
     defer if (rewritten) |r| allocator.free(r);
     const src = rewritten orelse raw_z;
 
-    return zon_owned.fromSliceAlloc(BackendManifestV2, allocator, src, null, .{
+    const m = zon_owned.fromSliceAlloc(BackendManifestV2, allocator, src, null, .{
         .ignore_unknown_fields = true,
     }) catch return error.BackendManifestParseError;
+    if (m.requires) |r| if (r.badVersion()) |bad| {
+        // Once: the manifest is read from several phases of one command.
+        if (firstWarning(&.{ V2_MANIFEST_NAME, "requires", bad })) std.log.warn("labelle-assembler: {s}: `.requires` has `.at_least = \"{s}\"`, which is not a MAJOR.MINOR.PATCH version.", .{ V2_MANIFEST_NAME, bad });
+        zon_owned.free(allocator, m);
+        return error.BackendManifestParseError;
+    };
+    return m;
 }
 
 /// One unknown tag found by `defaultUnknownOptionalEnums`: the byte span of
@@ -1064,6 +1124,37 @@ test "defaultUnknownOptionalEnums: a platform this release does not know is left
     const m = try parseManifest(testing.allocator, src);
     defer zon_owned.free(testing.allocator, m);
     try testing.expect(m.platforms.desktop != null);
+}
+
+test "parseManifest: .requires and .game_materials parse, and default to absent (#1052)" {
+    const src = try replaceInFixture(
+        "    .build_hook = \"backend.hook.zig\",",
+        "    .build_hook = \"backend.hook.zig\",\n    .game_materials = true,\n    .requires = .{ .core = .{ .at_least = \"3.2.0\", .why = \"w\" }, .android = .{ .assembler = .{ .at_least = \"0.145.0\", .why = \"x\" } } },",
+    );
+    defer testing.allocator.free(src);
+    const m = try parseManifest(testing.allocator, src);
+    defer zon_owned.free(testing.allocator, m);
+    try testing.expect(m.game_materials);
+    try testing.expectEqualStrings("3.2.0", m.requires.?.core.?.at_least);
+    try testing.expect(m.requires.?.core_recommended == null);
+    try testing.expect(m.requires.?.android.provider == null);
+    try testing.expectEqualStrings("0.145.0", m.requires.?.android.assembler.?.at_least);
+
+    const plain_z = try dupeZ(synthetic_v2);
+    defer testing.allocator.free(plain_z);
+    const plain = try parseManifest(testing.allocator, plain_z);
+    defer zon_owned.free(testing.allocator, plain);
+    try testing.expect(plain.requires == null and !plain.game_materials);
+}
+
+test "parseManifest: a .requires floor that is not a version is refused (#1052)" {
+    for ([_][]const u8{ "main", "3.2", "1_0.2.3", "3.2.0-rc.1", "v3.2.0", "" }) |bad| {
+        const with = try testing.allocator.print("    .build_hook = \"backend.hook.zig\",\n    .requires = .{{ .core = .{{ .at_least = \"{s}\", .why = \"w\" }} }},", .{bad});
+        defer testing.allocator.free(with);
+        const src = try replaceInFixture("    .build_hook = \"backend.hook.zig\",", with);
+        defer testing.allocator.free(src);
+        try testing.expectError(error.BackendManifestParseError, parseManifest(testing.allocator, src));
+    }
 }
 
 test "firstWarning: the same fallback warning prints once per process (#947 review)" {

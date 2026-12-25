@@ -74,6 +74,7 @@ test {
     // Only aliased below (`resolveGuiPlugin`), and its one caller is in
     // main.zig code a test build never analyzes, so its tests need this.
     _ = @import("gui_resolve.zig");
+    _ = @import("provider_requires.zig");
     _ = @import("zon_escape.zig");
     _ = @import("write_if_changed.zig"); // #674
     _ = @import("rel_path.zig"); // #904

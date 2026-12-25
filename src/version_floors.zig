@@ -22,6 +22,12 @@
 //!     rewrite lands, so a bump cannot move `.core_version` below the
 //!     floor of the backend the project already pins (#739).
 //!
+//! A backend release that declares `.requires` in its manifest carries its
+//! own core and platform floors, and those replace the two per-backend
+//! tables here (#1052). The `*With` functions take them; the doors read them
+//! through `provider_requires.Source`. The tables stay for the releases
+//! published before the field.
+//!
 //! Severity split (#736): a `compile_break` refuses — the pairing cannot
 //! build at all, and the alternative is a `@compileError` deep inside a
 //! dependency; a `curated` floor warns and proceeds — it builds, it is
@@ -30,6 +36,7 @@
 const std = @import("std");
 const zon_owned = @import("zon_owned.zig");
 const config = @import("config.zig");
+const Requires = @import("codegen/manifest_v2.zig").BackendManifestV2.Requires;
 
 /// The pin comparison lives in `config` (PR #733) so the generate-time
 /// materials contract gate shares it; the guards below keep the short name.
@@ -280,8 +287,10 @@ pub const android_provider_repo = "github.com/labelle-toolkit/labelle-android";
 pub const PlatformViolation = struct {
     backend: []const u8,
     backend_version: []const u8,
-    /// The backend version the rule starts at: every pin below it is free of it.
-    backend_at_least: []const u8,
+    /// The backend version the rule starts at: every pin below it is free of
+    /// it. Null when the floor comes from the release's own manifest, which
+    /// says nothing about other releases.
+    backend_at_least: ?[]const u8,
     requires: PlatformRequirement,
     pinned: []const u8,
     floor: []const u8,
@@ -330,6 +339,36 @@ fn platformPin(cfg: config.ProjectConfig, requires: PlatformRequirement) ?[]cons
 /// The first platform floor the project's resolved official backend puts on
 /// its provider or assembler pin, or null when every pinned one is fine.
 pub fn configPlatformFloorViolation(cfg: config.ProjectConfig) error{UnparsableVersionPin}!?PlatformViolation {
+    return configPlatformFloorViolationWith(cfg, null);
+}
+
+/// `configPlatformFloorViolation`, judged by the backend's own `.requires`
+/// when it declares one.
+pub fn configPlatformFloorViolationWith(cfg: config.ProjectConfig, requires: ?Requires) error{UnparsableVersionPin}!?PlatformViolation {
+    if (requires) |r| {
+        if (!targetsAndroid(cfg)) return null;
+        const bp = cfg.effectiveBackendPackage() orelse return null;
+        const own = [_]struct { PlatformRequirement, ?Requires.Floor }{
+            .{ .android_provider, r.android.provider },
+            .{ .assembler, r.android.assembler },
+        };
+        for (own) |entry| {
+            const what, const opt = entry;
+            const f = opt orelse continue;
+            const pin = platformPin(cfg, what) orelse continue;
+            if (try pinAtLeast(pin, f.at_least)) continue;
+            return .{
+                .backend = bp.name,
+                .backend_version = shownVersion(bp),
+                .backend_at_least = null,
+                .requires = what,
+                .pinned = pin,
+                .floor = f.at_least,
+                .why = shortWhy(f.why),
+            };
+        }
+        return null;
+    }
     if (!targetsAndroid(cfg)) return null;
     const bp = cfg.effectiveBackendPackage() orelse return null;
     const backend = officialBackendOf(bp) orelse return null;
@@ -916,10 +955,138 @@ pub fn isOfficialProvider(bp: config.PluginDep) bool {
 /// The floor TABLE is chosen by the backend the PACKAGE identifies, never
 /// by `cfg.backend` — see `officialBackendOf`.
 pub fn configBackendCoreFloorViolation(cfg: config.ProjectConfig) error{UnparsableVersionPin}!?FloorViolation {
+    return configBackendCoreFloorViolationWith(cfg, null);
+}
+
+/// `configBackendCoreFloorViolation`, judged by the backend's own `.requires`
+/// when it declares one. That covers what a table of official releases
+/// cannot: a third-party provider, and a `local:` checkout.
+pub fn configBackendCoreFloorViolationWith(cfg: config.ProjectConfig, requires: ?Requires) error{UnparsableVersionPin}!?FloorViolation {
+    if (requires) |r| {
+        const bp = cfg.effectiveBackendPackage() orelse return null;
+        if (!config.isTagVersion(cfg.core_version)) return null;
+        const own = [_]struct { FloorSeverity, ?Requires.Floor }{
+            .{ .compile_break, r.core },
+            .{ .curated, r.core_recommended },
+        };
+        for (own) |entry| {
+            const severity, const opt = entry;
+            const f = opt orelse continue;
+            if (try pinAtLeast(cfg.core_version, f.at_least)) continue;
+            return .{
+                .backend = bp.name,
+                .backend_version = shownVersion(bp),
+                .core_version = cfg.core_version,
+                .core_floor = f.at_least,
+                .recommended_core = try strictestCore(r) orelse f.at_least,
+                .severity = severity,
+                .why = shortWhy(f.why),
+            };
+        }
+        return null;
+    }
     const bp = cfg.effectiveBackendPackage() orelse return null;
     const backend = officialBackendOf(bp) orelse return null;
     if (!config.isTagVersion(bp.version)) return null;
     return providerCoreFloorViolation(backend, bp.version, cfg.core_version);
+}
+
+/// The higher of a manifest's two core floors: what to pin instead.
+fn strictestCore(r: Requires) error{UnparsableVersionPin}!?[]const u8 {
+    const hard = (r.core orelse return if (r.core_recommended) |c| c.at_least else null).at_least;
+    const soft = (r.core_recommended orelse return hard).at_least;
+    return if (try pinAtLeast(soft, hard)) soft else hard;
+}
+
+/// A manifest's `.why`, short enough for the diagnostics' fixed buffers: a
+/// backend can write any length, and one that overflows would replace the
+/// whole message, floor and pin included.
+fn shortWhy(why: []const u8) []const u8 {
+    if (why.len == 0) return "declared by the backend";
+    const max = 240;
+    if (why.len <= max) return why;
+    var end: usize = max;
+    // Not in the middle of a UTF-8 sequence.
+    while (end > 0 and why[end] & 0xC0 == 0x80) end -= 1;
+    return why[0..end];
+}
+
+test "a floor without .why still reads well (#1052 review)" {
+    const cfg: config.ProjectConfig = .{ .name = "g", .backend_package = .{ .name = "acme", .repo = "github.com/acme/render", .version = "1.0.0" }, .core_version = "3.0.0" };
+    const v = (try configBackendCoreFloorViolationWith(cfg, .{ .core = .{ .at_least = "3.2.0" } })).?;
+    var buf: [512]u8 = undefined;
+    try std.testing.expect(std.mem.indexOf(u8, v.describe(&buf), "got 3.0.0 (declared by the backend)") != null);
+}
+
+test "a very long .why is cut, not the whole diagnostic (#1052 review)" {
+    const long: [2000]u8 = @splat('x');
+    const cfg: config.ProjectConfig = .{ .name = "g", .backend_package = .{ .name = "acme", .repo = "github.com/acme/render", .version = "1.0.0" }, .core_version = "3.0.0" };
+    const v = (try configBackendCoreFloorViolationWith(cfg, .{ .core = .{ .at_least = "3.2.0", .why = &long } })).?;
+    var buf: [512]u8 = undefined;
+    try std.testing.expect(std.mem.indexOf(u8, v.describe(&buf), "acme 1.0.0 requires labelle-core >= 3.2.0; got 3.0.0") != null);
+    const accented = "é" ++ @as([239]u8, @splat('a')) ++ "é";
+    try std.testing.expect(std.unicode.utf8ValidateSlice(shortWhy("a" ++ accented)));
+}
+
+/// The backend version a diagnostic names; a `local:` package has none.
+fn shownVersion(bp: config.PluginDep) []const u8 {
+    if (bp.isLocal()) return "(local)";
+    return if (bp.version.len == 0) "(unpinned)" else bp.version;
+}
+
+test "a manifest's .requires replaces the core table, in both directions (#1052)" {
+    var cfg: config.ProjectConfig = .{
+        .name = "g",
+        .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.61.0" },
+        .core_version = "3.1.0",
+        .engine_version = config.ENGINE_VERSION,
+        .gfx_version = config.GFX_VERSION,
+    };
+    // The table refuses core 3.1.0 for this release...
+    try std.testing.expectEqualStrings("3.2.0", (try configBackendCoreFloorViolation(cfg)).?.core_floor);
+    // ...a manifest that allows it wins...
+    try std.testing.expect((try configBackendCoreFloorViolationWith(cfg, .{ .core = .{ .at_least = "3.0.0", .why = "w" } })) == null);
+    // ...and so does one that asks for more than the table.
+    cfg.core_version = "4.0.0";
+    try std.testing.expect((try configBackendCoreFloorViolation(cfg)) == null);
+    const own: Requires = .{ .core = .{ .at_least = "4.1.0", .why = "needs X" }, .core_recommended = .{ .at_least = "4.2.0", .why = "misses Y" } };
+    const hard = (try configBackendCoreFloorViolationWith(cfg, own)).?;
+    try std.testing.expectEqual(FloorSeverity.compile_break, hard.severity);
+    try std.testing.expectEqualStrings("4.1.0", hard.core_floor);
+    try std.testing.expectEqualStrings("4.2.0", hard.recommended_core);
+    try std.testing.expect((try verdictWith(cfg, own)).refused());
+    // Between the two: a warning only.
+    cfg.core_version = "4.1.0";
+    const soft = (try configBackendCoreFloorViolationWith(cfg, own)).?;
+    try std.testing.expectEqual(FloorSeverity.curated, soft.severity);
+    try std.testing.expectEqualStrings("misses Y", soft.why);
+    // A non-release core pin is not judged.
+    cfg.core_version = "local:../labelle-core";
+    try std.testing.expect((try configBackendCoreFloorViolationWith(cfg, own)) == null);
+}
+
+test "a manifest's .requires replaces the Android table, for Android projects only (#1052)" {
+    var cfg: config.ProjectConfig = .{
+        .name = "g",
+        .backend_package = .{ .name = "acme", .repo = "github.com/acme/render", .version = "1.0.0" },
+        .core_version = config.CORE_VERSION,
+        .assembler_version = "0.150.0",
+        .plugins = &.{.{ .name = "android", .repo = "github.com/labelle-toolkit/labelle-android", .version = "0.11.0" }},
+    };
+    const own: Requires = .{ .android = .{
+        .provider = .{ .at_least = "0.11.0", .why = "p" },
+        .assembler = .{ .at_least = "0.151.0", .why = "needs Z" },
+    } };
+    const v = (try configPlatformFloorViolationWith(cfg, own)).?;
+    try std.testing.expectEqual(PlatformRequirement.assembler, v.requires);
+    try std.testing.expect(v.backend_at_least == null);
+    var buf: [512]u8 = undefined;
+    try std.testing.expect(std.mem.indexOf(u8, v.describe(&buf), "acme 1.0.0 requires labelle-assembler >= 0.151.0; got 0.150.0 (needs Z)") != null);
+    // The third-party provider is unknown to the table.
+    try std.testing.expect((try configPlatformFloorViolation(cfg)) == null);
+    // Desktop only: not judged.
+    cfg.plugins = &.{};
+    try std.testing.expect((try configPlatformFloorViolationWith(cfg, own)) == null);
 }
 
 test "an explicit bgfx `.backend_package` is floored even though `.backend` is the ignored default — #746 review" {
@@ -1019,10 +1186,16 @@ pub const Verdict = struct {
 
 /// Run every table over a config.
 pub fn verdict(cfg: config.ProjectConfig) error{UnparsableVersionPin}!Verdict {
+    return verdictWith(cfg, null);
+}
+
+/// `verdict`, with the backend's own `.requires` in place of the per-backend
+/// core and platform tables.
+pub fn verdictWith(cfg: config.ProjectConfig, requires: ?Requires) error{UnparsableVersionPin}!Verdict {
     return .{
-        .backend = try configBackendCoreFloorViolation(cfg),
+        .backend = try configBackendCoreFloorViolationWith(cfg, requires),
         .trio = try trioFloorViolation(cfg.core_version, cfg.engine_version, cfg.gfx_version),
-        .platform = try configPlatformFloorViolation(cfg),
+        .platform = try configPlatformFloorViolationWith(cfg, requires),
         .core_backend = try configCoreBackendFloorViolation(cfg),
         .minimum_backend = try configBackendMinimumViolation(cfg),
         .minimum_engine = try engineMinimumViolation(cfg.engine_version),
@@ -1037,8 +1210,8 @@ pub fn verdict(cfg: config.ProjectConfig) error{UnparsableVersionPin}!Verdict {
 /// Used by `generate`, `check` and `upgrade`. `upgrade` calls it on the
 /// PROSPECTIVE config — the pins as they would be written — so the refusal
 /// happens before `project.labelle` is rewritten, not after.
-pub fn enforce(cfg: config.ProjectConfig, ctx: []const u8) EnforceError!void {
-    return enforceWith(cfg, ctx, .refuse);
+pub fn enforce(cfg: config.ProjectConfig, ctx: []const u8, requires: ?Requires) EnforceError!void {
+    return enforceWith(cfg, ctx, .refuse, requires);
 }
 
 /// What `enforceWith` does with a platform violation.
@@ -1047,8 +1220,8 @@ pub const PlatformPolicy = enum { refuse, warn };
 /// `enforce`, with the platform table's policy chosen by the caller:
 /// `upgrade core/engine/gfx` cannot move a provider or assembler pin, so a
 /// platform violation already in the file only warns there.
-pub fn enforceWith(cfg: config.ProjectConfig, ctx: []const u8, platform_policy: PlatformPolicy) EnforceError!void {
-    const v = try verdict(cfg);
+pub fn enforceWith(cfg: config.ProjectConfig, ctx: []const u8, platform_policy: PlatformPolicy, requires: ?Requires) EnforceError!void {
+    const v = try verdictWith(cfg, requires);
     // Both diagnostics are printed before refusing: a hand-edited project
     // that broke both pairings should learn both in one run.
     if (v.backend) |b| {
@@ -1142,7 +1315,7 @@ test "bgfx >= 0.57.0 floors the android provider at 0.11.0 and the assembler at 
     // platform violation already in the file; `enforce` (generate/check)
     // refuses it, because the verdict does.
     try std.testing.expect((try verdict(old_asm)).refused());
-    try enforceWith(old_asm, "t", .warn);
+    try enforceWith(old_asm, "t", .warn, null);
 
     // Not judged: bgfx before 0.57.0, no android plugin (a desktop project),
     // a `local:` assembler, and a third-party backend.
@@ -1180,7 +1353,7 @@ test "bgfx >= 0.58.0 floors the assembler at 0.145.0 on Android — labelle-asse
     old_asm.assembler_version = "0.144.0";
     const v = (try configPlatformFloorViolation(old_asm)) orelse return error.TestUnexpectedResult;
     try std.testing.expectEqual(PlatformRequirement.assembler, v.requires);
-    try std.testing.expectEqualStrings("0.58.0", v.backend_at_least);
+    try std.testing.expectEqualStrings("0.58.0", v.backend_at_least.?);
     try std.testing.expectEqualStrings("0.145.0", v.floor);
     var buf: [512]u8 = undefined;
     try std.testing.expect(std.mem.indexOf(u8, v.describe(&buf), "Set .assembler_version to 0.145.0") != null);
@@ -1393,8 +1566,8 @@ test "the resolved-config gate judges an explicit .backend_package init can neve
     // `enforce` (the logging wrapper the commands call) returns.
     try std.testing.expect(!(try verdict(base)).refused());
     try std.testing.expect(!(try verdict(base)).warned());
-    try enforce(base, "t");
-    try enforce(.{ .name = "g" }, "t");
+    try enforce(base, "t", null);
+    try enforce(.{ .name = "g" }, "t", null);
     try std.testing.expect(!(try verdict(.{ .name = "g" })).warned());
 }
 

@@ -328,7 +328,7 @@ fn describeTarget(arena: std.mem.Allocator, cfg_in: ProjectConfig, project_dir: 
     // Not installed: only the config-only checks can run. Version floors
     // are one; capabilities come from the first-party snapshot, judged by
     // the same `capabilities.missingMessage` generate uses.
-    if (try provider_contracts.floorProblem(arena, cfg, false)) |prob| {
+    if (try provider_contracts.floorProblem(arena, cfg, false, null)) |prob| {
         desc.supported = false;
         desc.reason = prob.message;
     }

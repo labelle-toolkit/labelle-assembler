@@ -12,6 +12,7 @@ const manifest_splice = @import("../codegen/manifest_splice.zig");
 const manifest_v2 = @import("../codegen/manifest_v2.zig");
 const capabilities = @import("../capabilities.zig");
 const version_floors = @import("../version_floors.zig");
+const provider_requires = @import("../provider_requires.zig");
 const manifest_v2_splice = @import("../codegen/manifest_v2_splice.zig");
 
 const ProjectConfig = config.ProjectConfig;
@@ -108,8 +109,14 @@ pub fn checkProvider(
         return v;
     }
 
-    // 2. Version floors: config-only, but after the manifest check (#746).
-    if (try floorProblem(arena, cfg, opts.emit_warnings)) |p| {
+    // 2. Version floors, after the manifest check (#746): the backend's own
+    // `.requires` when it declares one (#1052), else the tables.
+    // One that does not parse is reported by step 3, with its path.
+    const requires = if (!has_v2) null else (provider_requires.Source{ .installed = game_dir }).requires(arena, cfg) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.BackendManifestParseError => null,
+    };
+    if (try floorProblem(arena, cfg, opts.emit_warnings, requires)) |p| {
         v.problem = p;
         // The refusal stands, but a readable manifest still names the
         // provider: report its id when it passes the identity check.
@@ -235,9 +242,9 @@ pub fn callbackBackendUnsupported(
 
 /// Version floors as a `Problem` (compile breaks) plus, when
 /// `emit_warnings`, the curated-floor warnings `version_floors.enforce` logs.
-pub fn floorProblem(arena: std.mem.Allocator, cfg: ProjectConfig, emit_warnings: bool) !?Problem {
+pub fn floorProblem(arena: std.mem.Allocator, cfg: ProjectConfig, emit_warnings: bool, requires: ?provider_requires.Requires) !?Problem {
     const ctx = "labelle-assembler generate";
-    const fv = version_floors.verdict(cfg) catch |err| {
+    const fv = version_floors.verdictWith(cfg, requires) catch |err| {
         return .{ .err = err, .message = try arena.print("{s}: a version pin in project.labelle is not a semantic version ({s})", .{ ctx, @errorName(err) }) };
     };
     if (!fv.refused()) {
@@ -440,7 +447,7 @@ test "floorProblem renders a platform-only violation (labelle-bgfx#303, Codex re
     // Only the platform table trips.
     const v = try version_floors.verdict(cfg);
     try std.testing.expect(v.backend == null and v.trio == null and v.platform != null);
-    const p = (try floorProblem(arena_state.allocator(), cfg, false)) orelse return error.TestUnexpectedResult;
+    const p = (try floorProblem(arena_state.allocator(), cfg, false, null)) orelse return error.TestUnexpectedResult;
     try std.testing.expectEqual(error.VersionFloorViolation, p.err);
     try std.testing.expect(std.mem.indexOf(u8, p.message, "labelle-assembler generate: bgfx 0.57.0 requires labelle-android >= 0.11.0; got 0.10.0") != null);
 }
@@ -458,9 +465,9 @@ test "floorProblem refuses core 4.0.0 + bgfx 0.56.0 generated for android with n
         .engine_version = config.ENGINE_VERSION,
         .gfx_version = config.GFX_VERSION,
     };
-    try std.testing.expect((try floorProblem(arena_state.allocator(), cfg, false)) == null);
+    try std.testing.expect((try floorProblem(arena_state.allocator(), cfg, false, null)) == null);
     cfg.platform = .android;
-    const p = (try floorProblem(arena_state.allocator(), cfg, false)) orelse return error.TestUnexpectedResult;
+    const p = (try floorProblem(arena_state.allocator(), cfg, false, null)) orelse return error.TestUnexpectedResult;
     try std.testing.expectEqual(error.VersionFloorViolation, p.err);
     try std.testing.expect(std.mem.indexOf(u8, p.message, "labelle-assembler generate: labelle-core 4.0.0 requires labelle-bgfx >= 0.58.0 on Android; got 0.56.0") != null);
 }

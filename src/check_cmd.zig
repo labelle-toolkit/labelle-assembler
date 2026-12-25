@@ -43,6 +43,7 @@ const idents = @import("codegen/idents.zig");
 const check = @import("check.zig");
 const scene_name_lint = @import("scene_name_lint.zig");
 const version_floors = @import("version_floors.zig");
+const provider_requires = @import("provider_requires.zig");
 
 const ProjectConfig = config.ProjectConfig;
 
@@ -97,7 +98,19 @@ pub fn cmdCheck(allocator: std.mem.Allocator, io: std.Io, args: *std.process.Arg
     // than passing a project that cannot build. Parse failures are left to
     // `runLint` below, which reports them with its own message.
     if (readProjectConfig(arena, io, root)) |cfg| {
-        version_floors.enforce(cfg, "labelle-assembler check") catch |err| {
+        // The installed backend's own floors when it has them; `check` does
+        // not fetch, so one that is not cached is judged by the tables.
+        const requires = (provider_requires.Source{ .installed = root }).requires(arena, cfg) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.BackendManifestParseError => {
+                // An old release can be unreadable and below the minimum:
+                // the tables' message is the one that says what to do.
+                version_floors.enforce(cfg, "labelle-assembler check", null) catch {};
+                std.log.err("labelle-assembler check: the installed backend '{s}' has a backend.manifest.v2.zon that cannot be read or does not parse, so its version requirements are unknown (in '{s}')", .{ cfg.backendName(), root });
+                std.process.exit(2);
+            },
+        };
+        version_floors.enforce(cfg, "labelle-assembler check", requires) catch |err| {
             std.log.err("labelle-assembler check: {s} (in '{s}')", .{ @errorName(err), root });
             std.process.exit(2);
         };
