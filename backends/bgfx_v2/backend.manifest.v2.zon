@@ -135,7 +135,7 @@
             // desktop-only, #303). The bgfx C++ TUs are NDK-sysroot-wired by the
             // backend's own build.zig, so the artifact needs no `.pic` here — enum
             // `android_link_bgfx` :880 links it without touching its module.
-            .artifacts = .{ .{ .name = "bgfx" } },
+            .artifacts = .{.{ .name = "bgfx" }},
             // The NativeActivity shell module (enum `backend_bgfx_android` :799):
             // pulled as `backend_dep.module("android_app")` and published to the
             // generated root under the alias `backend_app` (enum `android_exe_app_import`
@@ -162,11 +162,11 @@
             .entry = "templates/wasm.txt",
             .loop_style = .callback,
             .target = .{ .triple = "wasm32-emscripten" }, // static
-            .artifacts = .{ .{ .name = "bgfx" } },
+            .artifacts = .{.{ .name = "bgfx" }},
             .dep_options = .{},
             // The hook's wasm `post_wire` resolves emcc via `b.dependency("emsdk",
             // .{})`; `.builtin` reuses the assembler's pinned emsdk section.
-            .root_build_deps = .{ .{ .name = "emsdk", .resolution = .builtin } },
+            .root_build_deps = .{.{ .name = "emsdk", .resolution = .builtin }},
             .package = .{ .web = .{ .shell = null } },
         },
         // No ios — bgfx ships no iOS template (mobile is Android-only).

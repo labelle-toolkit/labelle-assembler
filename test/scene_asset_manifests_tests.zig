@@ -35,7 +35,8 @@ pub const SCENE_ASSET_MANIFESTS = struct {
             .{ .name = "menu", .assets = &[_][]const u8{"background"} },
             .{ .name = "gameplay", .assets = &[_][]const u8{ "ship", "rooms" } },
         };
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .bgfx,
             .ecs = .mock,
@@ -58,7 +59,8 @@ pub const SCENE_ASSET_MANIFESTS = struct {
         const manifests = [_]SceneManifest{
             .{ .name = "menu", .assets = &[_][]const u8{} },
         };
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .bgfx,
             .ecs = .mock,
@@ -73,7 +75,8 @@ pub const SCENE_ASSET_MANIFESTS = struct {
         const manifests = [_]SceneManifest{
             .{ .name = "world/intro", .assets = &[_][]const u8{"background"} },
         };
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .bgfx,
             .ecs = .mock,
@@ -87,7 +90,8 @@ pub const SCENE_ASSET_MANIFESTS = struct {
     }
 
     test "no scenes emits no SceneAssetManifests struct" {
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .bgfx,
             .ecs = .mock,
@@ -102,7 +106,8 @@ pub const SCENE_ASSET_MANIFESTS = struct {
         const manifests = [_]SceneManifest{
             .{ .name = "menu", .assets = &[_][]const u8{ "path\\asset", "say\"hi" } },
         };
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .bgfx,
             .ecs = .mock,
@@ -119,7 +124,8 @@ pub const SCENE_ASSET_MANIFESTS = struct {
             .{ .name = "menu", .assets = &[_][]const u8{"background"} },
             .{ .name = "gameplay", .assets = &[_][]const u8{ "ship", "rooms" } },
         };
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend = .bgfx,
             .ecs = .mock,
@@ -146,7 +152,8 @@ pub const SCENE_ASSET_MANIFESTS = struct {
         const manifests = [_]SceneManifest{
             .{ .name = "menu", .assets = &[_][]const u8{"background"} },
         };
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{ .y_axis = .up,
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
             .name = "test-game",
             .backend_package = h.acme_callback_fixture_package,
             .ecs = .mock,
