@@ -143,8 +143,8 @@ const builtin_snapshots = [_]BuiltinSnapshot{
     .{ .backend = .wgpu, .version = "0.9.0", .capabilities = &.{ .compressed_textures, .screenshots, .audio_ogg, .fonts, .wasm } },
     // labelle-null v0.5.0
     .{ .backend = .null, .version = "0.5.0", .capabilities = &.{.headless} },
-    // labelle-sdl v0.8.0 (an explicit empty `.capabilities`: enforced)
-    .{ .backend = .sdl, .version = "0.8.0", .capabilities = &.{} },
+    // labelle-sdl v0.8.1 (an explicit empty `.capabilities`: enforced)
+    .{ .backend = .sdl, .version = "0.8.1", .capabilities = &.{} },
 };
 
 /// The snapshot for `bp` when it is a first-party package at its default

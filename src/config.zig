@@ -1433,7 +1433,9 @@ pub const ProjectConfig = struct {
             // editor-preview holes and `script_contract` blocks (#913).
             .wgpu => .{ .name = "wgpu", .repo = "github.com/labelle-toolkit/labelle-wgpu", .version = "0.9.0" },
             .null => .{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.5.0" },
-            .sdl => .{ .name = "sdl", .repo = "github.com/labelle-toolkit/labelle-sdl", .version = "0.8.0" },
+            // 0.8.1 commits the Windows SDL2.dll staging marker atomically and
+            // never deletes a backup it did not make (labelle-sdl#14).
+            .sdl => .{ .name = "sdl", .repo = "github.com/labelle-toolkit/labelle-sdl", .version = "0.8.1" },
         };
     }
 
