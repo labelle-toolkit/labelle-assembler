@@ -99,13 +99,21 @@ pub fn writeHint(w: *std.Io.Writer, entry_name: []const u8) std.Io.Writer.Error!
 /// still attaches labelle-scripting.
 pub fn check(gpa: std.mem.Allocator, source: [:0]const u8) !void {
     const entry_name = (try findScriptingPlugin(gpa, source)) orelse return;
-    var buf: [512]u8 = undefined;
-    var w: std.Io.Writer = .fixed(&buf);
-    writeHint(&w, entry_name) catch {};
+    const hint = try hintAlloc(gpa, entry_name);
+    defer gpa.free(hint);
     // `warn`, not `err`: like the typed parse's diagnostic, this is the
     // DETAIL of a failure the command layer reports as an error.
-    std.log.warn("project.labelle: {s}", .{w.buffered()});
+    std.log.warn("project.labelle: {s}", .{hint});
     return error.ScriptingRemoved;
+}
+
+/// The full hint, allocated: no fixed buffer, so a longer hint is never cut
+/// off (labelle-assembler#976, as #950 did for removed_backends). Caller owns the result.
+fn hintAlloc(gpa: std.mem.Allocator, arg: []const u8) error{OutOfMemory}![]u8 {
+    var aw: std.Io.Writer.Allocating = .init(gpa);
+    errdefer aw.deinit();
+    writeHint(&aw.writer, arg) catch return error.OutOfMemory;
+    return aw.toOwnedSlice();
 }
 
 const testing = std.testing;
@@ -169,4 +177,12 @@ test "writeHint: names the entry, the removal and the replacement" {
     try testing.expect(std.mem.indexOf(u8, msg, "labelle-scripting") != null);
     try testing.expect(std.mem.indexOf(u8, msg, "was removed") != null);
     try testing.expect(std.mem.indexOf(u8, msg, "labelle-assembler#915") != null);
+}
+
+test "removed scripting: a hint longer than the old 512-byte buffer is not cut off (#976)" {
+    const long_name = &@as([600]u8, @splat('s'));
+    const hint = try hintAlloc(testing.allocator, long_name);
+    defer testing.allocator.free(hint);
+    try testing.expect(hint.len > 700);
+    try testing.expect(std.mem.endsWith(u8, hint, "write the game's scripts in Zig"));
 }
