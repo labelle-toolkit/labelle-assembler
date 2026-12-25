@@ -2238,13 +2238,14 @@ test "tests target must take the GAME's material toolchain, not its own (.null b
     // toolchain today, so both sides agree by construction; the explicit
     // `toolchain(cfg_in)` in `generateTestsTarget` is what keeps game and
     // tests on one dialect if a second toolchain is ever added again. What
-    // can still differ is the builtin bgfx default: it must be an API 161
-    // release, or every unpinned project with materials is rejected.
+    // can still differ is the builtin bgfx default: it must read the
+    // toolchain's v14 containers, or every unpinned project with materials
+    // is rejected.
     const game: ProjectConfig = .{ .name = "g", .backend = .bgfx };
     const tests_tc = material_pipeline.toolchain(testsTargetConfig(game));
-    try std.testing.expectEqualStrings(material_pipeline.schema.toolchain_api161.url, tests_tc.url);
+    try std.testing.expectEqualStrings(material_pipeline.schema.toolchain_api178.url, tests_tc.url);
     try std.testing.expectEqualStrings(material_pipeline.toolchain(game).url, tests_tc.url);
-    try std.testing.expect(try config.pinAtLeast(ProjectConfig.builtinProvider(.bgfx).?.version, material_pipeline.min_bgfx_for_api161));
+    try std.testing.expect(try config.pinAtLeast(ProjectConfig.builtinProvider(.bgfx).?.version, material_pipeline.min_bgfx_for_material_toolchain));
     try std.testing.expect((try material_pipeline.toolchainViolation(game)) == null);
 }
 

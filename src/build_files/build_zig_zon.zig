@@ -161,8 +161,9 @@ pub fn generateBuildZigZon(allocator: std.mem.Allocator, cfg: ProjectConfig, tar
     try tpl.renderSection(build_zig_zon_tmpl, "header", .{ .hash = hash_str, .version = cfg.version, .min_zig = MINIMUM_ZIG_VERSION }, w);
 
     if (opts.materials) {
-        // Chosen from the project's bgfx pin: the shader container must match
-        // the bgfx API the game links (labelle-bgfx >= 0.24.0 is API 161).
+        // The material shaderc (`material_pipeline.toolchain`): its shader
+        // container must be one the game's bgfx runtime reads (v14, read by
+        // labelle-bgfx >= 0.46.0; #938).
         const tc = opts.material_toolchain orelse @import("../material_pipeline.zig").toolchain(cfg);
         try w.print("        .material_shaderc = .{{ .url = \"{s}\", .hash = \"{s}\" }},\n", .{ tc.url, tc.hash });
     }
