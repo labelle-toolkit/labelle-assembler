@@ -319,7 +319,7 @@ test "target keys: findings name unknown keys, the web alias, both spellings, an
 }
 
 test "target keys: .asset_compression.ios is stripped, and its warning names the removal (#951)" {
-    const src: [:0]const u8 = ".{ .name = \"g\", .asset_compression = .{ .ios = .astc, .android = .astc } }";
+    const src: [:0]const u8 = ".{ .name = \"g\", .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.59.2\" }, .asset_compression = .{ .ios = .astc, .android = .astc } }";
     const out = (try stripUnknown(testing.allocator, src)) orelse return error.TestExpectedStrip;
     defer testing.allocator.free(out);
     try testing.expect(std.mem.indexOf(u8, out, "ios") == null);
@@ -363,25 +363,25 @@ test "target keys: Flying Platform's exact asset_compression literal gives ident
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     // The literal FP ships, verbatim.
-    const cfg = try parseForTest(arena.allocator(), ".{ .name = \"fp\", .asset_compression = .{ .android = .astc, .web = .astc } }");
+    const cfg = try parseForTest(arena.allocator(), ".{ .name = \"fp\", .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.59.2\" }, .asset_compression = .{ .android = .astc, .web = .astc } }");
     const ac = cfg.asset_compression;
     // Pre-P1 behaviour: desktop default png; android and wasm (via `.web`) astc.
     try testing.expectEqual(config.AssetFormat.png, ac.formatFor(.desktop));
     try testing.expectEqual(config.AssetFormat.astc, ac.formatFor(.android));
     try testing.expectEqual(config.AssetFormat.astc, ac.formatFor(.wasm));
     // And nothing is stripped or rewritten: the parse saw the source as is.
-    try testing.expect((try stripUnknown(testing.allocator, ".{ .name = \"fp\", .asset_compression = .{ .android = .astc, .web = .astc } }")) == null);
+    try testing.expect((try stripUnknown(testing.allocator, ".{ .name = \"fp\", .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.59.2\" }, .asset_compression = .{ .android = .astc, .web = .astc } }")) == null);
 }
 
 test "target keys: .wasm is read, wins over the .web alias, and absent keys stay png" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    try testing.expectEqual(config.AssetFormat.astc, (try parseForTest(a, ".{ .name = \"g\", .asset_compression = .{ .wasm = .astc } }")).asset_compression.formatFor(.wasm));
-    try testing.expectEqual(config.AssetFormat.png, (try parseForTest(a, ".{ .name = \"g\", .asset_compression = .{ .wasm = .png, .web = .astc } }")).asset_compression.formatFor(.wasm));
-    try testing.expectEqual(config.AssetFormat.astc, (try parseForTest(a, ".{ .name = \"g\", .asset_compression = .{ .wasm = .astc, .web = .png } }")).asset_compression.formatFor(.wasm));
-    try testing.expectEqual(config.AssetFormat.png, (try parseForTest(a, ".{ .name = \"g\" }")).asset_compression.formatFor(.wasm));
-    try testing.expectEqual(config.AssetFormat.png, (try parseForTest(a, ".{ .name = \"g\", .asset_compression = .{} }")).asset_compression.formatFor(.wasm));
+    try testing.expectEqual(config.AssetFormat.astc, (try parseForTest(a, ".{ .name = \"g\", .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.59.2\" }, .asset_compression = .{ .wasm = .astc } }")).asset_compression.formatFor(.wasm));
+    try testing.expectEqual(config.AssetFormat.png, (try parseForTest(a, ".{ .name = \"g\", .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.59.2\" }, .asset_compression = .{ .wasm = .png, .web = .astc } }")).asset_compression.formatFor(.wasm));
+    try testing.expectEqual(config.AssetFormat.astc, (try parseForTest(a, ".{ .name = \"g\", .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.59.2\" }, .asset_compression = .{ .wasm = .astc, .web = .png } }")).asset_compression.formatFor(.wasm));
+    try testing.expectEqual(config.AssetFormat.png, (try parseForTest(a, ".{ .name = \"g\", .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.59.2\" } }")).asset_compression.formatFor(.wasm));
+    try testing.expectEqual(config.AssetFormat.png, (try parseForTest(a, ".{ .name = \"g\", .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.59.2\" }, .asset_compression = .{} }")).asset_compression.formatFor(.wasm));
 }
 
 test "target keys: an unknown asset_compression key parses and is ignored per target" {
@@ -389,7 +389,7 @@ test "target keys: an unknown asset_compression key parses and is ignored per ta
     defer arena.deinit();
     const cfg = try parseForTest(arena.allocator(),
         \\.{
-        \\    .name = "g",
+        \\    .name = "g", .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.59.2" },
         \\    .asset_compression = .{ .xbox = .astc, .android = .astc, .@"switch" = .astc },
         \\}
     );
@@ -402,7 +402,7 @@ test "target keys: an unknown asset_compression key parses and is ignored per ta
 test "target keys: a typo elsewhere still gets the typed parse's error on the right line" {
     const src: [:0]const u8 =
         \\.{
-        \\    .name = "g",
+        \\    .name = "g", .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.59.2" },
         \\    .asset_compression = .{ .xbox = .astc },
         \\    .titel = "typo",
         \\}
@@ -416,7 +416,7 @@ test "target keys: a typo elsewhere still gets the typed parse's error on the ri
     // And a known key with a wrong value is still the typed parse's error.
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
-    try testing.expectError(error.ParseZon, parseForTest(arena.allocator(), ".{ .name = \"g\", .asset_compression = .{ .android = .jpeg } }"));
+    try testing.expectError(error.ParseZon, parseForTest(arena.allocator(), ".{ .name = \"g\", .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.59.2\" }, .asset_compression = .{ .android = .jpeg } }"));
 }
 
 test "target keys: .platform is reported only when the command line named the target" {

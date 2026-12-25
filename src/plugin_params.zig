@@ -69,6 +69,7 @@ const provider_settings = @import("provider_settings.zig");
 const android_moved_keys = @import("android_moved_keys.zig");
 const removed_targets = @import("removed_targets.zig");
 const removed_backends = @import("removed_backends.zig");
+const removed_backend_key = @import("removed_backend_key.zig");
 const removed_scripting = @import("removed_scripting.zig");
 const removed_studio = @import("removed_studio.zig");
 const removed_gamepad = @import("removed_gamepad.zig");
@@ -504,6 +505,9 @@ fn parseTypedDiag(
     // support moved to the labelle-gamepad plugin; say so instead of
     // "unexpected field".
     try removed_gamepad.check(gpa, source);
+    // The `.backend` key, or no `.backend_package` at all
+    // (labelle-assembler#1052): print the package line to write.
+    try removed_backend_key.check(gpa, source);
     const cfg = try zon_owned.fromSliceAlloc(config.ProjectConfig, gpa, source, diag, .{});
     // Defensive: the pre-pass only ever drops a ParseZon the typed parse
     // reproduces, so a source that reaches here has already passed the
@@ -1348,7 +1352,7 @@ test "extractParamsBags: `.params` outside any plugin entry → null (typed pars
 test "parseProjectConfig: heterogeneous bag parses; bag attached; other fields intact (#591)" {
     const src: [:0]const u8 =
         \\.{
-        \\    .name = "params-game",
+        \\    .name = "params-game", .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.59.2" },
         \\    .plugins = .{
         \\        .{ .name = "pathfinder", .version = "4.0.1", .params = .{ .grid_size = 32, .mode = .platformer } },
         \\        .{ .name = "plain", .version = "1.0.0" },
@@ -1381,12 +1385,12 @@ test "parseProjectConfig: `.wasm_threads` in project.labelle is rejected (labell
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const src: [:0]const u8 =
-        \\.{ .name = "g", .wasm_threads = true }
+        \\.{ .name = "g", .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.59.2" }, .wasm_threads = true }
     ;
     try testing.expectError(error.WasmThreadsInProjectConfig, parseProjectConfig(arena.allocator(), src));
     // `false` (the default) is harmless and still parses.
     const off: [:0]const u8 =
-        \\.{ .name = "g", .wasm_threads = false }
+        \\.{ .name = "g", .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.59.2" }, .wasm_threads = false }
     ;
     _ = try parseProjectConfig(arena.allocator(), off);
 }
@@ -1397,7 +1401,7 @@ test "parseProjectConfig: `.plugin_events = .all` parses; omitted defaults to .c
 
     const src_all: [:0]const u8 =
         \\.{
-        \\    .name = "all-events-game",
+        \\    .name = "all-events-game", .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.59.2" },
         \\    .plugin_events = .all,
         \\}
     ;
@@ -1406,7 +1410,7 @@ test "parseProjectConfig: `.plugin_events = .all` parses; omitted defaults to .c
 
     // Omitted key → the consumption filter is the default.
     const src_default: [:0]const u8 =
-        \\.{ .name = "default-events-game" }
+        \\.{ .name = "default-events-game", .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.59.2" } }
     ;
     const cfg_default = try parseProjectConfig(arena.allocator(), src_default);
     try testing.expectEqual(config.PluginEventsMode.consumed, cfg_default.plugin_events);
@@ -1415,7 +1419,7 @@ test "parseProjectConfig: `.plugin_events = .all` parses; omitted defaults to .c
 test "parseProjectConfig: a project that still attaches labelle-scripting fails with ScriptingRemoved (#915)" {
     const src: [:0]const u8 =
         \\.{
-        \\    .name = "lua-game",
+        \\    .name = "lua-game", .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.59.2" },
         \\    .plugins = .{
         \\        .{ .name = "scripting", .repo = "github.com/labelle-toolkit/labelle-scripting", .version = "0.2.1", .params = .{ .language = "lua" } },
         \\    },
@@ -1428,7 +1432,7 @@ test "parseProjectConfig: a project that still attaches labelle-scripting fails 
 
 test "parseProjectConfig: a project that still sets `.editor_preview` fails with StudioRemoved (#916)" {
     const src: [:0]const u8 =
-        \\.{ .name = "studio-game", .editor_preview = true }
+        \\.{ .name = "studio-game", .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.59.2" }, .editor_preview = true }
     ;
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
@@ -1437,7 +1441,7 @@ test "parseProjectConfig: a project that still sets `.editor_preview` fails with
 
 test "parseProjectConfig: no `.params` in the source is the plain typed parse (byte-identical path)" {
     const src: [:0]const u8 =
-        \\.{ .name = "plain-game", .plugins = .{ .{ .name = "pathfinding", .version = "4.0.1" } } }
+        \\.{ .name = "plain-game", .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.59.2" }, .plugins = .{ .{ .name = "pathfinding", .version = "4.0.1" } } }
     ;
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
@@ -1471,7 +1475,7 @@ test "parseProjectConfig: a manifest carrying `.prebuild` parses; the assembler 
     // `prebuild: []const PrebuildStep = &.{}` on `ProjectConfig`).
     const src: [:0]const u8 =
         \\.{
-        \\    .name = "prebuild-game",
+        \\    .name = "prebuild-game", .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.59.2" },
         \\    .prebuild = .{
         \\        .{
         \\            .run = .{ "python3", "tools/gen_tiles.py" },
@@ -1500,7 +1504,7 @@ test "parseProjectConfig: a manifest carrying `.prebuild` parses; the assembler 
 
 test "parseProjectConfig: a manifest WITHOUT `.prebuild` is unchanged — the field defaults empty (#677)" {
     const src: [:0]const u8 =
-        \\.{ .name = "no-prebuild-game" }
+        \\.{ .name = "no-prebuild-game", .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.59.2" } }
     ;
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
@@ -1514,7 +1518,7 @@ test "parseProjectConfig: `.prebuild` is strict inside — an unknown step key s
     // the manifest parse tolerant.
     const src: [:0]const u8 =
         \\.{
-        \\    .name = "typo-step",
+        \\    .name = "typo-step", .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.59.2" },
         \\    .prebuild = .{ .{ .run = .{ "make" }, .outpus = .{ "a.png" } } },
         \\}
     ;
@@ -1529,7 +1533,7 @@ test "parseProjectConfig: a manifest carrying `.build_number` parses; the assemb
     // `CFBundleVersion`. Before #686 this manifest failed `generate` with
     // `unexpected field 'build_number'`.
     const src: [:0]const u8 =
-        \\.{ .name = "bundle-game", .version = "1.0.0", .build_number = "42" }
+        \\.{ .name = "bundle-game", .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.59.2" }, .version = "1.0.0", .build_number = "42" }
     ;
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
@@ -1540,7 +1544,7 @@ test "parseProjectConfig: a manifest carrying `.build_number` parses; the assemb
 
 test "parseProjectConfig: a manifest WITHOUT `.build_number` is unchanged — the field defaults null (#686)" {
     const src: [:0]const u8 =
-        \\.{ .name = "no-build-number-game" }
+        \\.{ .name = "no-build-number-game", .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.59.2" } }
     ;
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
@@ -1552,7 +1556,7 @@ test "parseProjectConfig: `.build_number` must be a string — a bare integer st
     // The CLI field is `?[]const u8` (dotted `a.b.c` is allowed), so the two
     // schemas must agree on the type, not just the name.
     const src: [:0]const u8 =
-        \\.{ .name = "int-build-number", .build_number = 42 }
+        \\.{ .name = "int-build-number", .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.59.2" }, .build_number = 42 }
     ;
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
@@ -1562,7 +1566,7 @@ test "parseProjectConfig: `.build_number` must be a string — a bare integer st
 test "parseProjectConfig: strictness outside `.params` is untouched — a typo'd key still hard-fails" {
     const src: [:0]const u8 =
         \\.{
-        \\    .name = "typo-game",
+        \\    .name = "typo-game", .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.59.2" },
         \\    .plugins = .{
         \\        .{ .name = "acme", .verzion = "1.0.0", .params = .{ .x = 1 } },
         \\    },
@@ -1594,11 +1598,11 @@ test "parseProjectConfig: a malformed source still reaches the typed parser's di
     // `diag`", not merely the error value (which was ParseZon both ways).
     const cases = [_]struct { src: [:0]const u8, want: []const u8 }{
         .{
-            .src = ".{ .name = \"g\", .plugins = .{ .{ .name = \"fixture\" } }, .provider_config = .{ .{ .package = \"fixture\", .file = \"p.json\", .typo = true } } }",
+            .src = ".{ .name = \"g\", .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.59.2\" }, .plugins = .{ .{ .name = \"fixture\" } }, .provider_config = .{ .{ .package = \"fixture\", .file = \"p.json\", .typo = true } } }",
             .want = "typo",
         },
         .{
-            .src = ".{ .name = \"broken\" .plugins = .{} }",
+            .src = ".{ .name = \"broken\", .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.59.2\" } .plugins = .{} }",
             .want = ": error: ",
         },
     };
@@ -1951,7 +1955,7 @@ test "stagedName agrees with the build.zig emitter's b.path spelling" {
 test "provider settings: real project parser preserves mapping through params extraction" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
-    const source = ".{ .name = \"game\", .plugins = .{ .{ .name = \"fixture\", .repo = \"local:../fixture\", .params = .{ .count = 3 } } }, .provider_config = .{ .{ .package = \"fixture\", .file = \"providers/tool.json\" } } }";
+    const source = ".{ .name = \"game\", .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.59.2\" }, .plugins = .{ .{ .name = \"fixture\", .repo = \"local:../fixture\", .params = .{ .count = 3 } } }, .provider_config = .{ .{ .package = \"fixture\", .file = \"providers/tool.json\" } } }";
     const cfg = try parseProjectConfig(arena.allocator(), source);
     try std.testing.expectEqual(@as(usize, 1), cfg.provider_config.len);
     try std.testing.expectEqualStrings("providers/tool.json", cfg.provider_config[0].file);
@@ -1959,7 +1963,7 @@ test "provider settings: real project parser preserves mapping through params ex
     try std.testing.expectError(error.ParseZon, parseProjectConfig(arena.allocator(), try arena.allocator().dupeSentinel(u8, typo, 0)));
     const bad = try std.mem.replaceOwned(u8, arena.allocator(), source, "providers/tool.json", "../tool.json");
     try std.testing.expectError(error.InvalidProviderConfigPath, parseProjectConfig(arena.allocator(), try arena.allocator().dupeSentinel(u8, bad, 0)));
-    const missing = try parseProjectConfig(arena.allocator(), ".{ .name = \"game\" }");
+    const missing = try parseProjectConfig(arena.allocator(), ".{ .name = \"game\", .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.59.2\" } }");
     try std.testing.expectEqual(@as(usize, 0), missing.provider_config.len);
 }
 
@@ -2006,7 +2010,7 @@ test "parseProjectConfig: the three kept `.android` codegen keys still parse (la
     defer arena.deinit();
     const src: [:0]const u8 =
         \\.{
-        \\    .name = "android-game",
+        \\    .name = "android-game", .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.59.2" },
         \\    .android = .{ .immersive_mode = true, .target_sdk_version = 35, .load_assets_from_apk = true },
         \\}
     ;
@@ -2019,6 +2023,6 @@ test "parseProjectConfig: the three kept `.android` codegen keys still parse (la
     // A typo that was never a packaging key keeps the typed parse's error.
     try testing.expectError(
         error.ParseZon,
-        parseProjectConfig(arena.allocator(), ".{ .name = \"g\", .android = .{ .immersiv_mode = true } }"),
+        parseProjectConfig(arena.allocator(), ".{ .name = \"g\", .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.59.2\" }, .android = .{ .immersiv_mode = true } }"),
     );
 }

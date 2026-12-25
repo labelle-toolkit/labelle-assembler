@@ -19,6 +19,7 @@
 //! there would make one entry mean two different directories depending on
 //! who reads it.
 const std = @import("std");
+const legacy_backends = @import("../legacy_backends.zig");
 const config = @import("../config.zig");
 const path_key = @import("path_key.zig");
 
@@ -135,14 +136,14 @@ test "plugin_subdir: the #685 purge keeps a monorepo archive whose root zon vers
 
     const sub_pin: config.PluginDep = .{ .name = "debug", .repo = "github.com/acme/mono", .version = "0.118.0", .subdir = "plugins/debug" };
     const plugins = [_]config.PluginDep{sub_pin};
-    try disk.purgeLegacyLocalSlots(alloc, .{ .name = "g", .plugins = &plugins });
+    try disk.purgeLegacyLocalSlots(alloc, .{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "g", .plugins = &plugins });
     try tmp.dir.access(std.testing.io, rel ++ "/plugins/debug", .{});
 
     // Control: the same archive pinned WITHOUT a subdir is judged by its
     // root zon, and is dropped — the content rule is what the subdir skips.
     const root_pin: config.PluginDep = .{ .name = "mono", .repo = "github.com/acme/mono", .version = "0.118.0" };
     const root_plugins = [_]config.PluginDep{root_pin};
-    try disk.purgeLegacyLocalSlots(alloc, .{ .name = "g", .plugins = &root_plugins });
+    try disk.purgeLegacyLocalSlots(alloc, .{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "g", .plugins = &root_plugins });
     try std.testing.expectError(error.FileNotFound, tmp.dir.access(std.testing.io, rel, .{}));
 }
 

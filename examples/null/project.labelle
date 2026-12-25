@@ -16,7 +16,8 @@
     // Headless: no window, no GPU, no input. Built bin runs to a fixed
     // frame count and exits cleanly. Cross-platform — null has no
     // platform-specific deps.
-    .backend = .null,
+    .backend_package = .{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.5.0" },
+    .tests_backend_package = .{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.5.0" },
     .y_axis = .up,
     .ecs = .mock,
     .initial_prefab = "main",

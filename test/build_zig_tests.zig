@@ -30,7 +30,7 @@ test {
 }
 
 test "materials are one shared core module in desktop game and test imports" {
-    const out = try h.genBgfxV2BuildZig(std.testing.allocator, .{ .name = "materials-game", .ecs = .mock }, .{ .materials = &.{ "water", "fog", "lamp" } });
+    const out = try h.genBgfxV2BuildZig(std.testing.allocator, .{ .backend_package = generate.legacy_backends.lastDefault(.bgfx), .name = "materials-game", .ecs = .mock }, .{ .materials = &.{ "water", "fog", "lamp" } });
     defer std.testing.allocator.free(out);
     for ([_][]const u8{
         "material_build.zig",
@@ -69,7 +69,7 @@ pub const PR466_FINDING1_TARGET_ALIAS = struct {
     test "v2 android: promoted scripts + no plugins/ecs/gui still defines `target`" {
         const out = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "anchor-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .platform = .android,
             .ecs = .mock,
         }, .{ .promoted_scripts = &promoted });
@@ -92,7 +92,7 @@ pub const PR466_FINDING3_STAGE_HOOK = struct {
 
         var cfg: generate.ProjectConfig = .{
             .name = "anchor-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .platform = .android,
             .ecs = .mock,
         };
@@ -171,7 +171,7 @@ pub const MANIFEST_V2_NULL_GOLDEN = struct {
     fn genNullV2() ![]const u8 {
         return h.genNullV2BuildZig(std.testing.allocator, .{
             .name = "anchor-game",
-            .backend = .null,
+            .backend_package = generate.legacy_backends.lastDefault(.null),
             .ecs = .mock,
         }, .{});
     }
@@ -229,7 +229,7 @@ pub const MANIFEST_V2_WGPU_GOLDEN = struct {
     fn genWgpuV2() ![]const u8 {
         return h.genWgpuV2BuildZig(std.testing.allocator, .{
             .name = "anchor-game",
-            .backend = .wgpu,
+            .backend_package = generate.legacy_backends.lastDefault(.wgpu),
             .ecs = .mock,
         }, .{});
     }
@@ -292,7 +292,7 @@ pub const MANIFEST_V2_DESKTOP_SYSLIBS_GOLDEN = struct {
     fn gen() ![]const u8 {
         return h.genWgpuV2SyslibsBuildZig(std.testing.allocator, .{
             .name = "anchor-game",
-            .backend = .wgpu,
+            .backend_package = generate.legacy_backends.lastDefault(.wgpu),
             .ecs = .mock,
         }, .{});
     }
@@ -358,7 +358,7 @@ pub const MANIFEST_V2_THIRD_PARTY_OPEN_CONFIG = struct {
         // `backend_package`. If routing leaked to the enum path this would emit
         // the default backend's wiring; instead it must emit the acme_foo dep from the
         // manifest and the generic loop-form core-diamond walk.
-        const cfg = generate.ProjectConfig{ .name = "acme-game", .ecs = .mock };
+        const cfg = generate.ProjectConfig{ .backend_package = generate.legacy_backends.lastDefault(.bgfx), .name = "acme-game", .ecs = .mock };
         const out = try genAcmeFoo(cfg);
         defer std.testing.allocator.free(out);
 
@@ -376,7 +376,7 @@ pub const MANIFEST_V2_THIRD_PARTY_OPEN_CONFIG = struct {
     }
 
     test "open config: the name-only third-party build.zig is syntactically valid Zig" {
-        const cfg = generate.ProjectConfig{ .name = "acme-game", .ecs = .mock };
+        const cfg = generate.ProjectConfig{ .backend_package = generate.legacy_backends.lastDefault(.bgfx), .name = "acme-game", .ecs = .mock };
         const out = try genAcmeFoo(cfg);
         defer std.testing.allocator.free(out);
         const dup = try std.testing.allocator.dupeSentinel(u8, out, 0);
@@ -392,6 +392,7 @@ pub const MANIFEST_V2_THIRD_PARTY_OPEN_CONFIG = struct {
         // `error.UnsupportedCapability` (capabilities.validate on the v2 path),
         // BEFORE any build-graph text is emitted — not a deep compile error.
         const cfg = generate.ProjectConfig{
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .name = "acme-game",
             .ecs = .mock,
             .requires = &.{.screenshots},
@@ -404,6 +405,7 @@ pub const MANIFEST_V2_THIRD_PARTY_OPEN_CONFIG = struct {
         // must pass and produce a valid build.zig — proving the gate fires on the
         // MISSING capability, not on capability enforcement being on at all.
         const cfg = generate.ProjectConfig{
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .name = "acme-game",
             .ecs = .mock,
             .requires = &.{.headless},
@@ -420,7 +422,7 @@ pub const MANIFEST_V2_THIRD_PARTY_OPEN_CONFIG = struct {
         // `labelle_<name>` → `.labelle_acme_foo`. build.zig and build.zig.zon then
         // disagreed and Zig could not resolve the backend dependency. The zon MUST
         // key the backend entry by `dep_name` (`acme_foo`) so the two files agree.
-        const cfg = generate.ProjectConfig{ .name = "acme-game", .ecs = .mock };
+        const cfg = generate.ProjectConfig{ .backend_package = generate.legacy_backends.lastDefault(.bgfx), .name = "acme-game", .ecs = .mock };
         const zon = try h.genAcmeFooBuildZigZon(std.testing.allocator, cfg);
         defer std.testing.allocator.free(zon);
 
@@ -447,7 +449,7 @@ pub const MANIFEST_V2_GENERATE_CUTOVER = struct {
         // `ExternalBackendNeedsManifest`, never reaching v2 codegen. After the
         // cutover, `generate`'s probe finds the v2 manifest, threads its name through
         // every site, and emits the generic v2 desktop build.zig.
-        const cfg = generate.ProjectConfig{ .name = "cutover-game", .ecs = .mock };
+        const cfg = generate.ProjectConfig{ .backend_package = generate.legacy_backends.lastDefault(.bgfx), .name = "cutover-game", .ecs = .mock };
         const out = try h.generateAndReadBuildZig(std.testing.allocator, cfg, h.acme_foo_fixture_package);
         defer std.testing.allocator.free(out);
 
@@ -470,7 +472,7 @@ pub const MANIFEST_V2_GENERATE_CUTOVER = struct {
         // explicit-opt-in unit v2 helper for the SAME desktop build. This is the
         // production guarantee that the auto-detect path and the unit codegen path
         // agree byte-for-byte (both are v2 now that the enum/v1 path is deleted).
-        const cfg = generate.ProjectConfig{ .name = "noop-game", .backend = .bgfx, .ecs = .mock };
+        const cfg = generate.ProjectConfig{ .name = "noop-game", .backend_package = generate.legacy_backends.lastDefault(.bgfx), .ecs = .mock };
         const v2_auto = try h.generateAndReadBuildZig(std.testing.allocator, cfg, h.bgfx_v2_fixture_package);
         defer std.testing.allocator.free(v2_auto);
         // The unit v2 baseline for the SAME desktop build (tests-target shape, as
@@ -652,6 +654,7 @@ pub const MANIFEST_V2_CUTOVER_SEAMS = struct {
         // own capability requirement — the forced-null harness never builds the
         // real GUI. Mirrors the #474 gamepad example's tests-target generate.
         const cfg = generate.ProjectConfig{
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .name = "gui-tests-game",
             .ecs = .mock,
             .resolved_gui = testGuiRawBackendNoBridge("imgui"), // in-backend adapter → derives .raw_gui_adapter
@@ -667,6 +670,7 @@ pub const MANIFEST_V2_CUTOVER_SEAMS = struct {
         // `.raw_gui_adapter`. Proves the second skip did NOT weaken the gate for the
         // real backend selection.
         const cfg = generate.ProjectConfig{
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .name = "gui-tests-game",
             .ecs = .mock,
             .resolved_gui = testGuiRawBackendNoBridge("imgui"), // in-backend adapter → derives .raw_gui_adapter
@@ -702,7 +706,6 @@ pub const MANIFEST_V2_CUTOVER_SEAMS = struct {
         const desktop_cfg = generate.ProjectConfig{
             .name = "loop-game",
             .ecs = .mock,
-            .backend = .bgfx,
             .platform = .desktop,
             .backend_package = h.bgfx_v2_fixture_package,
         };
@@ -712,7 +715,6 @@ pub const MANIFEST_V2_CUTOVER_SEAMS = struct {
         const android_cfg = generate.ProjectConfig{
             .name = "loop-game",
             .ecs = .mock,
-            .backend = .bgfx,
             .platform = .android,
             .backend_package = h.bgfx_v2_fixture_package,
         };
@@ -727,7 +729,6 @@ pub const MANIFEST_V2_CUTOVER_SEAMS = struct {
         const desktop_cfg = generate.ProjectConfig{
             .name = "loop-game",
             .ecs = .mock,
-            .backend = .bgfx,
             .platform = .desktop,
             .backend_package = h.bgfx_v2_fixture_package,
         };
@@ -739,7 +740,6 @@ pub const MANIFEST_V2_CUTOVER_SEAMS = struct {
         const android_cfg = generate.ProjectConfig{
             .name = "loop-game",
             .ecs = .mock,
-            .backend = .bgfx,
             .platform = .android,
             .backend_package = h.bgfx_v2_fixture_package,
         };
@@ -768,7 +768,7 @@ pub const BUILD_ZIG = struct {
         // docs/gamepad-linux.md.
         const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
         }, .{});
         defer std.testing.allocator.free(build_zig);
@@ -791,6 +791,7 @@ pub const BUILD_ZIG = struct {
         // aliased to `backend_app`, the NDK system libs, the `.apk` recipe —
         // a no-op since labelle-cli#405).
         const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .name = "test-game",
             .platform = .android,
             .ecs = .mock,
@@ -863,7 +864,7 @@ pub const BUILD_ZIG = struct {
     test "deduplicates labelle-core across gfx and engine" {
         const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
         }, .{});
         defer std.testing.allocator.free(build_zig);
@@ -886,7 +887,7 @@ pub const BUILD_ZIG = struct {
         // example fails to compile ("expected 'YAxis', found 'YAxis'").
         const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
         }, .{});
         defer std.testing.allocator.free(build_zig);
@@ -910,7 +911,7 @@ pub const BUILD_ZIG = struct {
     test "resolved_gui wires gui_backend" {
         const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .resolved_gui = testGuiRenderInterface("clay"),
         }, .{});
@@ -922,7 +923,7 @@ pub const BUILD_ZIG = struct {
     test "resolved_gui raw_backend wires bridge artifact" {
         const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .resolved_gui = testGuiRawBackend("imgui"),
         }, .{});
@@ -934,7 +935,7 @@ pub const BUILD_ZIG = struct {
     test "no gui omits gui_mod" {
         const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
         }, .{});
         defer std.testing.allocator.free(build_zig);
@@ -944,7 +945,7 @@ pub const BUILD_ZIG = struct {
     test "emits test step rooted at __tests_root.zig wrapper" {
         const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
         }, .{});
         defer std.testing.allocator.free(build_zig);
@@ -961,7 +962,7 @@ pub const BUILD_ZIG = struct {
     test "test step reuses exe module imports" {
         const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .zig_ecs,
         }, .{});
         defer std.testing.allocator.free(build_zig);
@@ -980,7 +981,7 @@ pub const BUILD_ZIG = struct {
         // covers end-to-end.)
         const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
         }, .{ .is_tests_target = true });
         defer std.testing.allocator.free(build_zig);
@@ -1004,7 +1005,7 @@ pub const BUILD_ZIG = struct {
     test "names desktop exe after the sanitized project name (#362)" {
         const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "energy flow!",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
         }, .{});
         defer std.testing.allocator.free(build_zig);
@@ -1019,7 +1020,7 @@ pub const BUILD_ZIG = struct {
     test "falls back to game when the sanitized exe name is empty (#362)" {
         const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "!!!",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
         }, .{});
         defer std.testing.allocator.free(build_zig);
@@ -1033,7 +1034,7 @@ pub const BUILD_ZIG = struct {
     test "chains in-project @libs/ plugin test step into test step (issue #82)" {
         const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .plugins = &.{
                 .{ .name = "pathfinder", .repo = "@libs/pathfinder" },
@@ -1055,7 +1056,7 @@ pub const BUILD_ZIG = struct {
     test "chains every @libs/ plugin into test step (issue #82)" {
         const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .plugins = &.{
                 .{ .name = "pathfinder", .repo = "@libs/pathfinder" },
@@ -1073,7 +1074,7 @@ pub const BUILD_ZIG = struct {
     test "no @libs/ plugins emits no lib test chaining (issue #82)" {
         const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .plugins = &.{},
         }, .{});
@@ -1086,7 +1087,7 @@ pub const BUILD_ZIG = struct {
     test "out-of-project local: plugins are not chained as libs (issue #82)" {
         const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .plugins = &.{
                 // local: paths can escape the project root — not part of
@@ -1104,7 +1105,7 @@ pub const BUILD_ZIG = struct {
         // unit test needs no external resolution (null is external post-#386).
         const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .plugins = &.{
                 .{ .name = "pathfinder", .repo = "@libs/pathfinder" },
@@ -1123,7 +1124,7 @@ pub const PLUGINS = struct {
     test "no plugins excludes pathfinding/physics from build.zig.zon" {
         const zon = try generate.generateBuildZigZon(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .plugins = &.{},
         }, null, null, null, .{});
@@ -1140,7 +1141,7 @@ pub const PLUGINS = struct {
     test "no plugins excludes pathfinding/physics from build.zig" {
         const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .plugins = &.{},
         }, .{});
@@ -1156,7 +1157,7 @@ pub const PLUGINS = struct {
     test "plugins enabled includes pathfinding/physics in build.zig.zon" {
         const zon = try generate.generateBuildZigZon(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .plugins = &.{
                 .{ .name = "pathfinding", .repo = "github.com/labelle-toolkit/labelle-pathfinding", .version = "0.1.0" },
@@ -1172,7 +1173,7 @@ pub const PLUGINS = struct {
     test "plugins enabled includes pathfinding/physics in build.zig" {
         const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .plugins = &.{
                 .{ .name = "pathfinding", .repo = "github.com/labelle-toolkit/labelle-pathfinding", .version = "0.1.0" },
@@ -1190,7 +1191,7 @@ pub const PLUGINS = struct {
     test "plugins receive all engine subsystem imports" {
         const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .zig_ecs,
             .plugins = &.{
                 .{ .name = "physics", .repo = "github.com/labelle-toolkit/labelle-physics", .version = "0.1.0" },
@@ -1216,7 +1217,7 @@ pub const PLUGINS = struct {
     test "plugins with mock ecs omit ecs_backend import" {
         const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .plugins = &.{
                 .{ .name = "physics", .repo = "github.com/labelle-toolkit/labelle-physics", .version = "0.1.0" },
@@ -1234,7 +1235,7 @@ pub const PLUGINS = struct {
     test "plugins receive gui_backend when gui is active" {
         const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .resolved_gui = testGuiRenderInterface("clay"),
             .plugins = &.{
@@ -1249,7 +1250,7 @@ pub const PLUGINS = struct {
     test "plugins omit gui_backend when no gui" {
         const build_zig = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .plugins = &.{
                 .{ .name = "physics", .repo = "github.com/labelle-toolkit/labelle-physics", .version = "0.1.0" },
@@ -1263,7 +1264,7 @@ pub const PLUGINS = struct {
     test "single plugin only includes that plugin" {
         const zon = try generate.generateBuildZigZon(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .plugins = &.{
                 .{ .name = "pathfinding", .repo = "github.com/labelle-toolkit/labelle-pathfinding", .version = "0.1.0" },
@@ -1292,7 +1293,7 @@ pub const MANIFEST_V2_SDL_GOLDEN = struct {
     fn genSdlV2() ![]const u8 {
         return h.genSdlV2BuildZig(std.testing.allocator, .{
             .name = "anchor-game",
-            .backend = .sdl,
+            .backend_package = generate.legacy_backends.lastDefault(.sdl),
             .ecs = .mock,
         }, .{});
     }
@@ -1365,7 +1366,7 @@ pub const MANIFEST_V2_BGFX_DESKTOP_GOLDEN = struct {
     fn genBgfxV2Desktop() ![]const u8 {
         return h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "anchor-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
         }, .{});
     }
@@ -1433,7 +1434,7 @@ pub const MANIFEST_V2_BGFX_DESKTOP_DEP_OPTIONS = struct {
         // decls from the config alone, so the plugin need not resolve on disk.
         try expectMatchesGolden(.{
             .name = "anchor-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .zig_ecs,
             .plugins = &.{
                 .{ .name = "pathfinding", .repo = "github:labelle-toolkit/labelle-pathfinding", .version = "2.6.0" },
@@ -1442,7 +1443,7 @@ pub const MANIFEST_V2_BGFX_DESKTOP_DEP_OPTIONS = struct {
     }
 
     test "dep_options: no gamepad option reaches the backend dep literal (#954)" {
-        const out = try h.genBgfxV2BuildZig(std.testing.allocator, .{ .name = "g", .backend = .bgfx, .ecs = .mock }, .{});
+        const out = try h.genBgfxV2BuildZig(std.testing.allocator, .{ .name = "g", .backend_package = generate.legacy_backends.lastDefault(.bgfx), .ecs = .mock }, .{});
         defer std.testing.allocator.free(out);
         try std.testing.expect(std.mem.indexOf(u8, out, ".gui_enabled = false });") != null);
         try std.testing.expect(std.mem.indexOf(u8, out, "gamepad") == null);
@@ -1455,7 +1456,7 @@ pub const MANIFEST_V2_BGFX_ANDROID_GOLDEN = struct {
     fn genBgfxV2Android() ![]const u8 {
         return h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "anchor-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .platform = .android,
             .ecs = .mock,
         }, .{});
@@ -1540,7 +1541,7 @@ pub const MANIFEST_V2_BGFX_WASM_GOLDEN = struct {
     fn genBgfxV2Wasm() ![]const u8 {
         return h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "bgfxgame",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .platform = .wasm,
         }, .{});
     }
@@ -1587,7 +1588,6 @@ pub const MANIFEST_V2_BGFX_WASM_GOLDEN = struct {
     // `backends/bgfx_v2/backend.manifest.v2.zon`.
     const wasm_v2_cfg: generate.ProjectConfig = .{
         .name = "bgfxgame",
-        .backend = .bgfx,
         .platform = .wasm,
         .backend_package = h.bgfx_v2_fixture_package,
     };
@@ -1641,7 +1641,7 @@ pub const MANIFEST_V2_WGPU_WASM_GOLDEN = struct {
 
     const wasm_cfg: generate.ProjectConfig = .{
         .name = "anchor-game",
-        .backend = .wgpu,
+        .backend_package = generate.legacy_backends.lastDefault(.wgpu),
         .platform = .wasm,
         .ecs = .mock,
     };
@@ -1688,7 +1688,7 @@ pub const MANIFEST_V2_WGPU_WASM_GOLDEN = struct {
     test "v2 wgpu-wasm: declaring web leaves the desktop build.zig byte-identical" {
         // The web additions (capability, wasm entry, build_hook) must not touch
         // the desktop graph: desktop is hookless and never imports the hook.
-        const web = try h.genWgpuV2WebBuildZig(std.testing.allocator, .{ .name = "anchor-game", .backend = .wgpu, .ecs = .mock }, .{});
+        const web = try h.genWgpuV2WebBuildZig(std.testing.allocator, .{ .name = "anchor-game", .backend_package = generate.legacy_backends.lastDefault(.wgpu), .ecs = .mock }, .{});
         defer std.testing.allocator.free(web);
         try std.testing.expectEqualStrings(MANIFEST_V2_WGPU_GOLDEN.golden, web);
     }
@@ -1758,7 +1758,7 @@ pub const LIBS_CONSTANTS_WIRING = struct {
     test "resolver-classified lib module gets constants + i18n; external plugin does not" {
         const out = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "fp-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .plugins = libs_plugins,
         }, .{ .constants = true, .i18n = true, .lib_plugin_names = lib_names });
@@ -1795,7 +1795,7 @@ pub const LIBS_CONSTANTS_WIRING = struct {
         // the plugin-less cells byte-for-byte.
         const out = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "fp-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .plugins = libs_plugins,
         }, .{ .lib_plugin_names = lib_names });
@@ -1810,7 +1810,7 @@ pub const LIBS_CONSTANTS_WIRING = struct {
         // there as well — otherwise migrating a lib constant breaks `labelle test`.
         const out = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "fp-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .plugins = libs_plugins,
         }, .{ .is_tests_target = true, .constants = true, .lib_plugin_names = lib_names });
@@ -1825,7 +1825,7 @@ pub const LIBS_CONSTANTS_WIRING = struct {
         // same line of code — pin one cross target to keep it that way.
         const out = try h.genBgfxV2BuildZig(std.testing.allocator, .{
             .name = "fp-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .platform = .android,
             .ecs = .mock,
             .plugins = libs_plugins,
@@ -1847,7 +1847,7 @@ pub const WINDOWS_ICON_RESOURCE = struct {
     const rc_line = "exe.root_module.addWin32ResourceFile(.{ .file = b.path(\"app_icon.rc\") });";
 
     test "desktop exe: the resource block follows the exe declaration and precedes the backend link" {
-        const out = try h.genBgfxV2BuildZig(std.testing.allocator, .{ .name = "g", .backend = .bgfx, .ecs = .mock }, .{});
+        const out = try h.genBgfxV2BuildZig(std.testing.allocator, .{ .name = "g", .backend_package = generate.legacy_backends.lastDefault(.bgfx), .ecs = .mock }, .{});
         defer std.testing.allocator.free(out);
         const block_idx = std.mem.indexOf(u8, out, generate.windows_icon_resource_block) orelse return error.NotFound;
         const exe_idx = std.mem.indexOf(u8, out, "const exe = b.addExecutable(") orelse return error.NotFound;
@@ -1859,7 +1859,7 @@ pub const WINDOWS_ICON_RESOURCE = struct {
     }
 
     test "tests target has no exe and therefore no resource block" {
-        const out = try h.genBgfxV2BuildZig(std.testing.allocator, .{ .name = "g", .backend = .bgfx, .ecs = .mock }, .{ .is_tests_target = true });
+        const out = try h.genBgfxV2BuildZig(std.testing.allocator, .{ .name = "g", .backend_package = generate.legacy_backends.lastDefault(.bgfx), .ecs = .mock }, .{ .is_tests_target = true });
         defer std.testing.allocator.free(out);
         try std.testing.expect(std.mem.indexOf(u8, out, "addWin32ResourceFile") == null);
     }

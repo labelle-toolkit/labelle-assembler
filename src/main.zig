@@ -114,7 +114,6 @@ const usage =
     \\  --scene <name>          Override the initial prefab from project.labelle
     \\  --platform <name>       Override target platform (desktop, wasm, android)
     \\  --target <name>         Alias for --platform (the CLI's target name)
-    \\  --backend <name>        Override graphics backend (sdl, bgfx, wgpu)
     \\  --astc-block <atlas>=<block>
     \\                          The ASTC block size `labelle astc` encoded <atlas>
     \\                          at, when it differs from the backend's choice
@@ -223,7 +222,6 @@ fn cmdGenerate(allocator: std.mem.Allocator, io: std.Io, args: *std.process.Args
     var project_root: ?[]const u8 = null;
     var scene_override: ?[]const u8 = null;
     var platform_override: ?gen.Platform = null;
-    var backend_override: ?gen.Backend = null;
     // `--target` (RFC labelle-cli#471 §3) is a string: it is mapped onto the
     // internal Platform enum only after the project is read, so an unknown
     // name can be reported against the backend it resolved to.
@@ -273,14 +271,9 @@ fn cmdGenerate(allocator: std.mem.Allocator, io: std.Io, args: *std.process.Args
             };
         } else if (std.mem.startsWith(u8, arg, "--target=")) {
             target_override = arg["--target=".len..];
-        } else if (std.mem.eql(u8, arg, "--backend")) {
-            const val = args.next() orelse {
-                std.log.err("labelle-assembler: --backend requires a value", .{});
-                std.process.exit(2);
-            };
-            backend_override = parseBackend(val) orelse std.process.exit(2);
-        } else if (std.mem.startsWith(u8, arg, "--backend=")) {
-            backend_override = parseBackend(arg["--backend=".len..]) orelse std.process.exit(2);
+        } else if (std.mem.eql(u8, arg, "--backend") or std.mem.startsWith(u8, arg, "--backend=")) {
+            std.log.err("labelle-assembler generate: --backend was removed (labelle-assembler#1052): the project names its backend in `.backend_package`", .{});
+            std.process.exit(2);
         } else if (std.mem.eql(u8, arg, gen.removed_studio.flag)) {
             // labelle-studio's Play mode build, removed (labelle-assembler#916).
             std.log.err("labelle-assembler generate: {s}: {s}", .{ arg, gen.removed_studio.hint });
@@ -313,7 +306,6 @@ fn cmdGenerate(allocator: std.mem.Allocator, io: std.Io, args: *std.process.Args
     cfg.normalizeInitialPrefab();
     if (scene_override) |s| cfg.initial_prefab = s;
     if (platform_override) |p| cfg.platform = p;
-    if (backend_override) |b| cfg.backend = b;
     if (target_override) |t| {
         const p = targetToPlatform(cfg, t) orelse std.process.exit(2);
         if (platform_override) |explicit| {
@@ -346,14 +338,19 @@ fn cmdGenerate(allocator: std.mem.Allocator, io: std.Io, args: *std.process.Args
     defer allocator.free(target_name);
     std.log.info("labelle-assembler: generated .labelle/{s}/", .{target_name});
 
-    // Issue #83: also emit a backend-agnostic test target at .labelle/tests/.
-    // Uses the null backend so `zig build test` works on any host without
-    // pulling in the chosen backend's native libs (X11/GL/Cocoa/etc.).
-    gen.generateTestsTarget(allocator, cfg, output_dir, root) catch |err| {
-        std.log.err("labelle-assembler: tests target generate failed: {s}", .{@errorName(err)});
-        std.process.exit(1);
-    };
-    std.log.info("labelle-assembler: generated .labelle/tests/", .{});
+    // Issue #83: also emit a test target at .labelle/tests/, on the backend
+    // the project names for it, so `zig build test` works on any host without
+    // the game backend's native libs (X11/GL/Cocoa/etc.).
+    if (cfg.tests_backend_package == null) {
+        try gen.dropTestsTarget(allocator, output_dir);
+        std.log.info("labelle-assembler: no tests target: `labelle test` needs `{s}` in project.labelle", .{gen.tests_backend_example});
+    } else {
+        gen.generateTestsTarget(allocator, cfg, output_dir, root) catch |err| {
+            std.log.err("labelle-assembler: tests target generate failed: {s}", .{@errorName(err)});
+            std.process.exit(1);
+        };
+        std.log.info("labelle-assembler: generated .labelle/tests/", .{});
+    }
 
     // NOTE: build.zig.zon's `.fingerprint` field is left at the placeholder
     // value emitted by the generator template. The CLI patches it via a
@@ -430,19 +427,6 @@ fn logRemovedTarget(name: []const u8) bool {
     gen.removed_targets.writeReason(&w, r) catch {};
     std.log.err("labelle-assembler: {s}", .{w.buffered()});
     return true;
-}
-
-/// Parse a --backend value into the Backend enum, or log an error
-/// listing accepted values and return null. Caller is expected to exit
-/// with code 2 on null.
-fn parseBackend(val: []const u8) ?gen.Backend {
-    if (std.meta.stringToEnum(gen.Backend, val)) |b| return b;
-    if (gen.removed_backends.lookup(val)) |r| {
-        std.log.err("labelle-assembler: the {s} backend was removed from labelle ({s}); use another backend, e.g. --backend {s}", .{ r.name, r.issue, r.replacement });
-        return null;
-    }
-    std.log.err("labelle-assembler: unknown backend '{s}'\n  expected one of:{s}", .{ val, enumFieldList(gen.Backend) });
-    return null;
 }
 
 /// Inline copy of `cli/config.zig:readProjectConfig`. Lives here so the

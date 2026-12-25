@@ -59,7 +59,7 @@ fn baseCfg() ProjectConfig {
     return .{
         .y_axis = .up,
         .name = "test-game",
-        .backend = .bgfx,
+        .backend_package = generator.legacy_backends.lastDefault(.bgfx),
         .ecs = .mock,
         // A pack is consumed as a plugin, so the pack-hook cases need a
         // declared plugin for the pack to hang off.
@@ -436,7 +436,7 @@ pub const HOOK_TRACE_OPT_IN = struct {
 
         const source =
             \\.{
-            \\    .name = "traced-game",
+            \\    .name = "traced-game", .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.59.2" },
             \\    .hooks = .{ .trace = .{ .ring_capacity = 8, .payload_capacity = 4 } },
             \\}
         ;
@@ -451,7 +451,7 @@ pub const HOOK_TRACE_OPT_IN = struct {
         defer arena.deinit();
         const source =
             \\.{
-            \\    .name = "plain-game",
+            \\    .name = "plain-game", .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.59.2" },
             \\}
         ;
         const cfg = try generator.plugin_params.parseProjectConfig(arena.allocator(), source);

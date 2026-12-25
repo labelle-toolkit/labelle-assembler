@@ -233,7 +233,7 @@ const PluginCoercion = generator.main_zig.PluginCoercion;
 fn coercionsCtx(allocator: std.mem.Allocator, coercions: []const PluginCoercion) generator.main_zig.Codegen {
     return .{
         .allocator = allocator,
-        .cfg = .{ .name = "test-game", .ecs = .mock, .y_axis = .up },
+        .cfg = .{ .backend_package = generator.legacy_backends.lastDefault(.bgfx), .name = "test-game", .ecs = .mock, .y_axis = .up },
         .script_entries = &.{},
         .prefab_names = &.{},
         .jsonc_scene_names = &.{},
@@ -317,7 +317,7 @@ pub const PluginCoercionsDiscovery = struct {
         const cfg: generator.ProjectConfig = .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generator.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .plugins = &.{.{ .name = "fake_box2d", .repo = repo }},
         };

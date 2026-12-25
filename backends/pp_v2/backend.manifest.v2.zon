@@ -35,6 +35,7 @@
         .wasm = .{
             .entry = "templates/wasm.txt",
             .loop_style = .callback,
+            .lifecycle = .{ .preview = .callback_basic },
             .target = .{ .triple = "wasm32-emscripten" },
             .package = .binary,
         },

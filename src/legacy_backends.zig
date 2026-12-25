@@ -1,0 +1,50 @@
+//! The four backends labelle-assembler used to know by name, FROZEN as they
+//! were when the list was removed (labelle-assembler#1052, Epic #1050).
+//!
+//! A project names its backend package and version itself
+//! (`.backend_package`), and nothing here selects or defaults a backend. The
+//! table answers two questions about the past:
+//!
+//!   * what did `.backend = .<tag>` mean? `removed_backend_key.zig` prints
+//!     that package, and `upgrade backend` writes it (`lastDefault`).
+//!   * is this package a release from before backends declared their own
+//!     `.requires` / `.game_materials` / wasm `.lifecycle`? Those releases
+//!     are judged by the tables in `version_floors.zig` and
+//!     `material_pipeline.zig`, keyed by the official repo (`of`).
+//!
+//! Do not add a backend or raise a version here: a new backend, and a new
+//! release of these four, describe themselves in their manifest
+//! (`docs/backend-requirements.md`).
+
+const std = @import("std");
+const config = @import("config.zig");
+
+pub const Backend = enum { sdl, bgfx, wgpu, null };
+
+/// The package `.backend = .<tag>` resolved to in the last assembler that
+/// accepted it.
+pub fn lastDefault(backend: Backend) config.PluginDep {
+    return switch (backend) {
+        .bgfx => .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.59.2" },
+        .wgpu => .{ .name = "wgpu", .repo = "github.com/labelle-toolkit/labelle-wgpu", .version = "0.9.0" },
+        .null => .{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.5.0" },
+        .sdl => .{ .name = "sdl", .repo = "github.com/labelle-toolkit/labelle-sdl", .version = "0.8.1" },
+    };
+}
+
+/// Which of the four `bp` is a release of, by its repo; null for any other
+/// package. Every spelling of the official remote the fetch path accepts
+/// counts (`config.sameRemote`, #742); the package NAME never does, a project
+/// can call it anything.
+pub fn of(bp: config.PluginDep) ?Backend {
+    for (std.enums.values(Backend)) |b| {
+        if (config.sameRemote(bp.repo, lastDefault(b).repo)) return b;
+    }
+    return null;
+}
+
+test "of: identified by repo in any spelling, never by name" {
+    try std.testing.expectEqual(Backend.bgfx, of(.{ .name = "x", .repo = "https://github.com/labelle-toolkit/labelle-bgfx.git", .version = "1.0.0" }).?);
+    try std.testing.expect(of(.{ .name = "bgfx", .repo = "github.com/acme/bgfx", .version = "1.0.0" }) == null);
+    try std.testing.expect(of(.{ .name = "bgfx", .repo = "local:../labelle-bgfx", .version = "" }) == null);
+}

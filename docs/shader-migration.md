@@ -40,15 +40,11 @@ Runtime handles must not be authored in prefabs or serialized as durable state.
 2. Update the BGFX core dependency pin and release the generic backend and gfx.
 3. Release engine's generic entity material API.
 4. Release assembler's shader pipeline and CLI integration.
-5. Bump the bgfx entry of `ProjectConfig.builtinProvider` (`src/config.zig`) to
-   the released contract-v2 backend, in the SAME change that adopts the new
-   core (done: bgfx 0.21.0 with the core 2.0.0 / gfx 2.0.0 / engine 3.0.0
-   scaffold trio in `build.zig`). `.backend = .bgfx` with no
-   `.backend_package` resolves through that default, so bumping either side
-   alone ships a default that fails at the first `labelle build` — the
-   failure mode assembler#731 repaired in the other direction.
-   `src/init_cmd.zig`'s `bgfx_core_floors` carries the bgfx >= 0.21.0 →
-   core >= 2.0.0 hard floor, and `material_pipeline` rejects an explicit
+5. Adopt the released contract-v2 backend together with the new core (done:
+   bgfx 0.21.0 with the core 2.0.0 / gfx 2.0.0 / engine 3.0.0 scaffold trio in
+   `build.zig`). Since labelle-assembler#1052 a project names its backend
+   version itself, and a backend states the core it needs in its manifest
+   (`backend-requirements.md`). `material_pipeline` rejects an explicit
    pre-contract-v2 `.backend_package` / `.core_version` pin at generate time
    for a project that owns `materials/`.
 6. Replace the example's local dependency selections with those released

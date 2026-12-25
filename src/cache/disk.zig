@@ -6,6 +6,7 @@
 /// copies into it). The pure path-math is in `resolve.zig`; the network
 /// side (git clones) is in `fetch.zig`.
 const std = @import("std");
+const legacy_backends = @import("../legacy_backends.zig");
 const builtin = @import("builtin");
 const config = @import("../config.zig");
 const env = @import("env.zig");
@@ -644,7 +645,7 @@ pub fn purgeLegacyLocalSlots(allocator: std.mem.Allocator, cfg: config.ProjectCo
     for (cfg.plugins) |plugin| {
         try purgeLegacyPluginSlot(allocator, packages_dir, plugin);
     }
-    if (cfg.effectiveBackendPackage()) |bp| try purgeLegacyPluginSlot(allocator, packages_dir, bp);
+    try purgeLegacyPluginSlot(allocator, packages_dir, cfg.backend_package);
 
     // A GUI `.package` rides the same `plugins/<repo>/<version>` path a
     // declared plugin does, but is referenced through `cfg.gui`, not
@@ -661,19 +662,11 @@ pub fn purgeLegacyLocalSlots(allocator: std.mem.Allocator, cfg: config.ProjectCo
         _ = try purgePreTagBranchSlot(allocator, slot, ver);
     }
 
-    // The tests target (#83) ALWAYS forces `.backend = .null`, so `validateCache`
-    // requires the null provider whatever the project's own backend is — and
-    // `isPluginCached` would accept a legacy symlinked `labelle-null` slot as
-    // cached, leaving the tests target compiling an old local checkout forever
-    // (#688 review). Sweep it too, deduplicated against the project backend.
-    const tests_target_cfg = config.ProjectConfig{ .name = cfg.name, .backend = .null };
-    if (tests_target_cfg.effectiveBackendPackage()) |null_bp| {
-        const already = if (cfg.effectiveBackendPackage()) |bp|
-            std.mem.eql(u8, bp.name, null_bp.name)
-        else
-            false;
-        if (!already) try purgeLegacyPluginSlot(allocator, packages_dir, null_bp);
-    }
+    // `validateCache` also requires the tests target's backend, and
+    // `isPluginCached` would accept a legacy symlinked slot of it as cached,
+    // leaving the tests target compiling an old local checkout forever (#688
+    // review). Sweeping a slot twice is harmless.
+    if (cfg.tests_backend_package) |tests_bp| try purgeLegacyPluginSlot(allocator, packages_dir, tests_bp);
 }
 
 fn purgeLegacyPluginSlot(allocator: std.mem.Allocator, packages_dir: []const u8, plugin: config.PluginDep) !void {
@@ -1081,8 +1074,8 @@ test "purgeLegacyLocalSlots: sweeps the implicit null backend the tests target n
     env.setCacheRootForTesting(home);
     defer env.setCacheRootForTesting(null);
 
-    const cfg = config.ProjectConfig{ .name = "demo", .backend = .bgfx };
-    const null_bp = (config.ProjectConfig{ .name = "demo", .backend = .null }).effectiveBackendPackage().?;
+    const cfg = config.ProjectConfig{ .name = "demo", .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.59.2" }, .tests_backend_package = .{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.6.0" } };
+    const null_bp = cfg.tests_backend_package.?;
 
     const poisoned = try std.fs.path.join(alloc, &.{ home, "packages", "plugins", null_bp.repo, null_bp.version });
     defer alloc.free(poisoned);
@@ -1327,6 +1320,7 @@ test "purgeLegacyLocalSlots: sweeps a slot referenced only through the GUI packa
     try testing.expect(dirExists(poisoned));
 
     const cfg = config.ProjectConfig{
+        .backend_package = legacy_backends.lastDefault(.bgfx),
         .name = "demo",
         .gui = .{ .package = gui_pkg, .version = "0.3.0" },
     };
@@ -1429,7 +1423,7 @@ test "purgeLegacyLocalSlots: an escaping assembler pin cannot aim the sweep outs
     defer alloc.free(bait);
     try symlinkToCache(alloc, checkout, bait);
 
-    const cfg = config.ProjectConfig{ .name = "demo", .assembler_version = escaping };
+    const cfg = config.ProjectConfig{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "demo", .assembler_version = escaping };
     try purgeLegacyLocalSlots(alloc, cfg);
 
     try testing.expect(dirExists(victim));
@@ -1704,6 +1698,7 @@ test "purgeLegacyLocalSlots: drops marker-less slots of suffixed framework, plug
         .{ .name = "kept", .repo = "github.com/example/labelle-kept", .version = "0.4.0-beta.2" },
     };
     const cfg = config.ProjectConfig{
+        .backend_package = legacy_backends.lastDefault(.bgfx),
         .name = "demo",
         .core_version = "1.0.0-rc.1",
         .assembler_version = "0.200.0-rc.1",

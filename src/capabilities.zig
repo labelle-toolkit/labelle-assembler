@@ -24,6 +24,7 @@
 //! Required-capability enforcement becomes unconditional in a later release.
 
 const std = @import("std");
+const legacy_backends = @import("legacy_backends.zig");
 const config = @import("config.zig");
 
 const Capability = config.Capability;
@@ -381,14 +382,14 @@ fn formatKindList(buf: []u8, kinds: []const config.PostFxKind) []const u8 {
 const testing = std.testing;
 
 test "requiredCapabilities: a plain desktop project requires nothing" {
-    const cfg = ProjectConfig{ .name = "g", .platform = .desktop };
+    const cfg = ProjectConfig{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "g", .platform = .desktop };
     const req = try requiredCapabilities(testing.allocator, cfg);
     defer testing.allocator.free(req);
     try testing.expectEqual(@as(usize, 0), req.len);
 }
 
 test "requiredCapabilities: android derives .android + .surface_loss" {
-    const cfg = ProjectConfig{ .name = "g", .platform = .android };
+    const cfg = ProjectConfig{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "g", .platform = .android };
     const req = try requiredCapabilities(testing.allocator, cfg);
     defer testing.allocator.free(req);
     try testing.expect(hasCap(req, .android));
@@ -396,7 +397,7 @@ test "requiredCapabilities: android derives .android + .surface_loss" {
 }
 
 test "requiredCapabilities: wasm derives .wasm" {
-    const cfg = ProjectConfig{ .name = "g", .platform = .wasm };
+    const cfg = ProjectConfig{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "g", .platform = .wasm };
     const req = try requiredCapabilities(testing.allocator, cfg);
     defer testing.allocator.free(req);
     try testing.expect(hasCap(req, .wasm));
@@ -404,6 +405,7 @@ test "requiredCapabilities: wasm derives .wasm" {
 
 test "requiredCapabilities: ASTC selection derives .compressed_textures" {
     const cfg = ProjectConfig{
+        .backend_package = legacy_backends.lastDefault(.bgfx),
         .name = "g",
         .platform = .android,
         .asset_compression = .{ .android = .astc },
@@ -419,7 +421,7 @@ test "requiredCapabilities: a raw_backend GUI on the in-backend adapter (no brid
     // That path DOES require the backend to declare `.raw_gui_adapter`.
     const cfg = ProjectConfig{
         .name = "g",
-        .backend = .bgfx,
+        .backend_package = legacy_backends.lastDefault(.bgfx),
         .resolved_gui = .{
             .name = "imgui",
             .rendering = .raw_backend,
@@ -440,7 +442,7 @@ test "requiredCapabilities: a raw_backend GUI rendered by a bridge does NOT deri
     // fail the capability gate with UnsupportedCapability.
     const cfg = ProjectConfig{
         .name = "g",
-        .backend = .sdl,
+        .backend_package = legacy_backends.lastDefault(.sdl),
         .resolved_gui = .{
             .name = "imgui",
             .rendering = .raw_backend,
@@ -473,7 +475,7 @@ test "capability gate end-to-end: bridge-rendered imgui generates; bgfx+imgui (i
     {
         const cfg = ProjectConfig{
             .name = "example_bridged_imgui",
-            .backend = .sdl,
+            .backend_package = legacy_backends.lastDefault(.sdl),
             .resolved_gui = .{
                 .name = "imgui",
                 .rendering = .raw_backend,
@@ -494,7 +496,7 @@ test "capability gate end-to-end: bridge-rendered imgui generates; bgfx+imgui (i
     {
         const cfg = ProjectConfig{
             .name = "example_bgfx_imgui",
-            .backend = .bgfx,
+            .backend_package = legacy_backends.lastDefault(.bgfx),
             .resolved_gui = .{
                 .name = "imgui",
                 .rendering = .raw_backend,
@@ -517,6 +519,7 @@ test "capability gate end-to-end: bridge-rendered imgui generates; bgfx+imgui (i
 
 test "requiredCapabilities: explicit .requires are unioned in and de-duped" {
     const cfg = ProjectConfig{
+        .backend_package = legacy_backends.lastDefault(.bgfx),
         .name = "g",
         .platform = .android,
         // .android is already derived — declaring it again must not duplicate.

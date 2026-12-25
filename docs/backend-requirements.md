@@ -45,7 +45,8 @@ In `backend.manifest.v2.zon`:
 ```
 
 The backend builds games that own [shader materials](shader-materials.md).
-Without it, only a project with `.backend = .bgfx` can use them. It is a field
+Without it, only official labelle-bgfx and labelle-null releases from before the
+field can use them. It is a field
 and not a `.capabilities` tag because older assemblers reject a manifest with a
 capability they do not know.
 

@@ -75,6 +75,9 @@ test {
     // main.zig code a test build never analyzes, so its tests need this.
     _ = @import("gui_resolve.zig");
     _ = @import("provider_requires.zig");
+    _ = @import("legacy_backends.zig");
+    _ = @import("removed_backend_key.zig");
+    _ = @import("latest_release.zig");
     _ = @import("zon_escape.zig");
     _ = @import("write_if_changed.zig"); // #674
     _ = @import("rel_path.zig"); // #904
@@ -149,7 +152,8 @@ test {
 }
 
 // ── Re-exports (preserve public API for tests and consumers) ──────────
-pub const Backend = config.Backend;
+pub const legacy_backends = @import("legacy_backends.zig");
+pub const removed_backend_key = @import("removed_backend_key.zig");
 pub const Platform = config.Platform;
 pub const EcsChoice = config.EcsChoice;
 pub const GuiPlugin = config.GuiPlugin;
@@ -411,10 +415,8 @@ pub fn generate(
     // ── cross-package version floors (labelle-assembler#739) ─────────────
     // `init` refuses a backend/core or core/engine/gfx pairing that cannot
     // build — but a project.labelle is also hand-edited and `upgrade`d, and
-    // THIS is the only place the RESOLVED backend package (an explicit
-    // `.backend_package`, or the builtin provider the `.backend` tag is
-    // shorthand for — `init` has no `--backend-package` flag) and
-    // `.core_version` are both in hand. Without it a below-floor pairing
+    // THIS is where the installed backend package and `.core_version` are
+    // both in hand. Without it a below-floor pairing
     // generated clean and died at the first `zig build` with a missing-member
     // error deep inside the backend's source, far from the pin that caused
     // it. Same tables, same severity policy as `init`: a compile break
@@ -1245,10 +1247,10 @@ pub fn generate(
     // Generate build.zig.zon
     // `cfg_modules` (not `cfg`): a light pack has no `build.zig`/module, so it
     // must not become a `.labelle_<name> = .{ .path }` dep (#481).
-    // The tests target stages its own backend package (`testsTargetConfig`
-    // swaps in `.null`); the exe pass must not sweep it, or every generate
-    // would delete it and the tests pass re-stage it (#674).
-    const tests_backend_link = try allocator.print("labelle-{s}", .{testsTargetConfig(cfg).backendName()});
+    // The tests target stages its own backend package; the exe pass must not
+    // sweep it, or every generate would delete it and the tests pass re-stage
+    // it (#674).
+    const tests_backend_link = try allocator.print("labelle-{s}", .{(cfg.tests_backend_package orelse cfg.backend_package).name});
     defer allocator.free(tests_backend_link);
     const zon = try build_files.generateBuildZigZon(allocator, cfg_modules, target_dir, output_dir, game_dir, .{
         // The tests target runs second — additive merge so the exe
@@ -2194,9 +2196,9 @@ pub fn generate(
 
 /// Generate the backend-agnostic test target at `output_dir/tests/`. Issue #83.
 ///
-/// Reuses `generate` with `cfg.backend = .null` so test compile units link
-/// against the pure-Zig null backend (no native artifact, no system libs)
-/// regardless of which backend the user picked for their exe build. This
+/// Reuses `generate` with the project's `.tests_backend_package`, normally
+/// labelle-null: pure Zig, no native artifact, no system libs, whichever
+/// backend the exe uses. This
 /// lets `zig build test` run on any host without backend-specific apt-get
 /// installs or cross-compile toolchains, and means tests are reproducible
 /// across machines independent of the active exe target.
@@ -2209,21 +2211,38 @@ pub fn generateTestsTarget(
     output_dir: []const u8,
     game_dir: []const u8,
 ) !void {
-    try generate(allocator, testsTargetConfig(cfg_in), output_dir, game_dir, .{
+    const cfg = testsTargetConfig(cfg_in) orelse return error.TestsBackendPackageMissing;
+    try generate(allocator, cfg, output_dir, game_dir, .{
         .target_name_override = "tests",
         .is_tests_target = true,
-        // From cfg_in, before the `.null` backend swap: the tests target must
+        // From cfg_in, before the backend swap: the tests target must
         // compile materials exactly like the game does.
         .material_toolchain = material_pipeline.toolchain(cfg_in),
     });
 }
 
+/// What a project without a tests backend is told to add.
+pub const tests_backend_example = ".tests_backend_package = .{ .name = \"null\", .repo = \"github.com/labelle-toolkit/labelle-null\", .version = \"...\" },";
+
+/// Remove a `.labelle/tests/` an earlier generate left: once the project
+/// stops naming a tests backend, `labelle test` must not go on running it.
+pub fn dropTestsTarget(allocator: std.mem.Allocator, output_dir: []const u8) !void {
+    const dir = try std.fs.path.join(allocator, &.{ output_dir, "tests" });
+    defer allocator.free(dir);
+    std.Io.Dir.cwd().deleteTree(config.globalIo(), dir) catch |err| {
+        std.log.warn("labelle-assembler: could not remove the old tests target '{s}': {s}", .{ dir, @errorName(err) });
+    };
+}
+
 /// The project config as seen by the `.labelle/tests/` target — the exe
 /// config with the tests-target overrides applied. Extracted (and unit-tested
 /// below) so the override set is auditable in one place.
-fn testsTargetConfig(cfg_in: ProjectConfig) ProjectConfig {
+///
+/// Null when the project declares no `.tests_backend_package`: the assembler
+/// has none of its own to offer (labelle-assembler#1052).
+fn testsTargetConfig(cfg_in: ProjectConfig) ?ProjectConfig {
     var cfg = cfg_in;
-    cfg.backend = .null;
+    cfg.backend_package = cfg_in.tests_backend_package orelse return null;
     // Force the host platform too. For wasm/android projects, leaving
     // cfg.platform as-is would route the tests target through the
     // cross-compile build template (which omits the test step entirely),
@@ -2234,26 +2253,24 @@ fn testsTargetConfig(cfg_in: ProjectConfig) ProjectConfig {
     return cfg;
 }
 
-test "tests target must take the GAME's material toolchain, not its own (.null backend) one" {
-    // The tests-target cfg swaps the backend to `.null`. There is one material
-    // toolchain today, so both sides agree by construction; the explicit
-    // `toolchain(cfg_in)` in `generateTestsTarget` is what keeps game and
-    // tests on one dialect if a second toolchain is ever added again. What
-    // can still differ is the builtin bgfx default: it must read the
-    // toolchain's v14 containers, or every unpinned project with materials
-    // is rejected.
-    const game: ProjectConfig = .{ .name = "g", .backend = .bgfx };
-    const tests_tc = material_pipeline.toolchain(testsTargetConfig(game));
-    try std.testing.expectEqualStrings(material_pipeline.schema.toolchain_api178.url, tests_tc.url);
-    try std.testing.expectEqualStrings(material_pipeline.toolchain(game).url, tests_tc.url);
-    try std.testing.expect(try config.pinAtLeast(ProjectConfig.builtinProvider(.bgfx).?.version, material_pipeline.min_bgfx_for_material_toolchain));
-    try std.testing.expect((try material_pipeline.toolchainViolation(game)) == null);
-}
-
-test "testsTargetConfig: null backend on the host platform" {
-    const c = testsTargetConfig(.{ .name = "g", .backend = .bgfx, .platform = .android });
-    try std.testing.expectEqual(config.Backend.null, c.effectiveBackend().?);
+test "tests target takes the GAME's material toolchain, and the project's tests backend on the host platform" {
+    const null_pkg: config.PluginDep = .{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.6.0" };
+    const game: ProjectConfig = .{
+        .name = "g",
+        .backend_package = legacy_backends.lastDefault(.bgfx),
+        .tests_backend_package = null_pkg,
+        .platform = .android,
+    };
+    const c = testsTargetConfig(game).?;
+    try std.testing.expectEqualStrings("null", c.backendName());
+    try std.testing.expectEqualStrings("0.6.0", c.backend_package.version);
     try std.testing.expectEqual(config.Platform.desktop, c.platform);
+    try std.testing.expectEqualStrings(material_pipeline.toolchain(game).url, material_pipeline.toolchain(c).url);
+    try std.testing.expect((try material_pipeline.toolchainViolation(game)) == null);
+    // No declared tests backend: no tests target (#1052).
+    var none = game;
+    none.tests_backend_package = null;
+    try std.testing.expect(testsTargetConfig(none) == null);
 }
 
 /// Build the body of `__tests_root.zig`. One `_ = @import("tests/<stem>.zig");`

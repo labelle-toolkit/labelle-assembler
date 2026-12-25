@@ -42,7 +42,7 @@ in PR [#73](https://github.com/labelle-toolkit/labelle-assembler/pull/73)
 
 ```
 examples/plugin-controllers/
-├── project.labelle                # .backend = .null, declares the fixture plugin
+├── project.labelle                # labelle-null backend, declares the fixture plugin
 ├── scenes/main.jsonc              # empty scene, no entities
 ├── scripts/playing/01_game_tick.zig
 ├── README.md                      # this file

@@ -1,134 +1,56 @@
-//! backend_registry — the name→package-layout seam for the pluggable-backends
-//! epic (#386, Phase 5).
+//! backend_registry — a backend's package layout, location and identity.
 //!
-//! Every backend the assembler stages follows ONE uniform package-naming
-//! convention, derived purely from its canonical name:
-//!
-//!   package dir : `backends/{name}`
-//!   zon dep name: `labelle_{name}`
-//!   link name   : `labelle-{name}`
-//!
-//! Before this module, ~8 splice/codegen sites re-derived these facts inline
-//! from `@tagName(cfg.backend)` + `bufPrint`/`allocPrint`, each re-implementing
-//! the convention and — crucially — keyed off a CLOSED `config.Backend` enum.
-//! A third-party backend can't be an enum tag, so it could never resolve.
-//!
-//! This registry centralizes the convention in ONE place and keys it by a
-//! plain string (`lookup(allocator, name)`), so a name that is NOT a built-in
-//! enum tag still resolves to a valid `BackendInfo`. That string-keying is the
-//! pluggability point — the seam that a future resolver (which parses an
-//! arbitrary `.backend` name, the explicit follow-up) plugs into.
-//!
-//! NOTE: this is the NAME layer only. Selecting backend-specific *codegen*
-//! (the behavioral `switch (cfg.backend)` sites in build_files.zig /
-//! deps_linker.zig) is the manifest splice's job and is intentionally NOT
-//! handled here.
+//! A backend is a package the project names (`.backend_package`). Its zon dep
+//! and link names are derived from the name the project gives it
+//! (`labelle_{name}` / `labelle-{name}`), and it lives wherever a plugin can.
+//! Nothing here knows a particular backend.
 
 const std = @import("std");
 const config = @import("config.zig");
 const cache = @import("cache.zig");
+const legacy_backends = @import("legacy_backends.zig");
 
 /// Package-layout facts for a single backend, derived from its canonical name.
-/// The `subpath` / `zon_name` / `link_name` fields are allocator-owned (built
+/// The `zon_name` / `link_name` fields are allocator-owned (built
 /// by `lookup`); free them with `free`.
 pub const BackendInfo = struct {
     /// Canonical backend name, e.g. "bgfx". Borrowed — points at the caller's
     /// input string, NOT allocator-owned (so `free` leaves it alone).
     name: []const u8,
-    /// Package directory under the staged assembler cache: `backends/{name}`.
-    /// Allocator-owned.
-    subpath: []const u8,
     /// ZON dependency identifier: `labelle_{name}`. Allocator-owned.
     zon_name: []const u8,
     /// build.zig link/module name: `labelle-{name}`. Allocator-owned.
     link_name: []const u8,
 };
 
-/// Resolve the package-layout facts for ANY backend name string.
-///
-/// Works for names that are NOT `config.Backend` enum tags — that is the whole
-/// point: the convention is uniform string derivation, so the registry resolves
-/// a plugin backend name exactly the way it resolves a built-in one. The
-/// returned `BackendInfo`'s `subpath` / `zon_name` / `link_name` are
+/// The package-layout facts for a backend name. The
+/// returned `BackendInfo`'s `zon_name` / `link_name` are
 /// allocator-owned; free them with `free`. `name` borrows the caller's slice.
 pub fn lookup(allocator: std.mem.Allocator, name: []const u8) !BackendInfo {
     // Allocate incrementally with errdefer so a mid-sequence OOM doesn't leak the
     // fields already allocated (the struct never returns, so callers never `free`).
-    const subpath = try allocator.print("backends/{s}", .{name});
-    errdefer allocator.free(subpath);
     const zon_name = try allocator.print("labelle_{s}", .{name});
     errdefer allocator.free(zon_name);
     const link_name = try allocator.print("labelle-{s}", .{name});
-    return .{ .name = name, .subpath = subpath, .zon_name = zon_name, .link_name = link_name };
+    return .{ .name = name, .zon_name = zon_name, .link_name = link_name };
 }
 
 /// Free the allocator-owned fields of an `info` returned by `lookup`.
 /// (`name` is borrowed and is left untouched.)
 pub fn free(allocator: std.mem.Allocator, info: BackendInfo) void {
-    allocator.free(info.subpath);
     allocator.free(info.zon_name);
     allocator.free(info.link_name);
 }
 
-/// Resolve the on-disk directory of the backend package for `cfg`, branching on
-/// whether the backend is EXTERNAL (`cfg.isExternal()`) or built-in.
-///
-/// This is the single package-LOCATION seam every backend-package site routes
-/// through (`manifest_splice.backendPackageDir`, `deps_linker`, the two
-/// `loadBackendTemplate` dir resolutions). It decouples *where* the backend
-/// package lives from *what convention names it* (`lookup`):
-///
-///   - external: located via the plugin-resolution infra
-///     (`cache.resolvePlugin(cfg.backend_package.?, ..)`) — `local:`/`@libs`/
-///     fetched repos all work, exactly as a plugin does.
-///   - built-in: located in the assembler-bundled cache slot
-///     (`cache.resolveBundledPackage(.., (lookup name).subpath)` →
-///     `backends/{name}`), unchanged from before.
-///
-/// Caller owns the returned path (free with `allocator.free`).
+/// The backend package's directory on disk: `local:`/`@libs/` checkouts and
+/// fetched repos, exactly as a plugin resolves (`cache.resolvePlugin`). The
+/// one place every consumer gets it from. Caller owns the returned path.
 pub fn resolveBackendPackage(
     allocator: std.mem.Allocator,
     cfg: config.ProjectConfig,
     project_dir: ?[]const u8,
 ) ![]const u8 {
-    if (cfg.effectiveBackendPackage()) |bp| {
-        // External: reuse the plugin resolver — same `local:`/`@`/fetched-repo
-        // handling, no enum, no bundled cache slot. The package follows the
-        // `backends/{name}` convention internally but the dir itself is the
-        // plugin checkout root. `effectiveBackendPackage` also covers a built-in
-        // enum tag that has been extracted to a provider (the Phase-5
-        // enum-as-shorthand) — today that's only an explicit `.backend_package`.
-        return cache.resolvePlugin(allocator, bp, project_dir);
-    }
-    const info = try lookup(allocator, cfg.backendName());
-    defer free(allocator, info);
-    return cache.resolveBundledPackage(
-        allocator,
-        cfg.labelle_version,
-        cfg.assembler_version,
-        project_dir,
-        info.subpath,
-    );
-}
-
-/// The built-in backend names, seeded directly from `config.Backend`'s tags so
-/// the registry and the enum cannot silently drift: adding an enum variant
-/// adds a name here automatically, and the drift-guard test cross-checks the
-/// two sets in both directions.
-pub const builtin_names = blk: {
-    const field_names = @typeInfo(config.Backend).@"enum".field_names;
-    var names: [field_names.len][]const u8 = undefined;
-    for (field_names, 0..) |name, i| names[i] = name;
-    const frozen = names;
-    break :blk frozen;
-};
-
-/// True if `name` is one of the built-in backend names.
-pub fn isBuiltin(name: []const u8) bool {
-    for (builtin_names) |b| {
-        if (std.mem.eql(u8, b, name)) return true;
-    }
-    return false;
+    return cache.resolvePlugin(allocator, cfg.backend_package, project_dir);
 }
 
 // ── Provider identity & collision (RFC §1616, ecosystem-hardening #453) ──
@@ -146,9 +68,8 @@ pub fn isBuiltin(name: []const u8) bool {
 //                                       (namespace `labelle`, repo NOT under
 //                                       github.com/labelle-toolkit/ and not a
 //                                       trusted local dev checkout).
-//   error.ProviderIdDrift           — a BUILT-IN enum-shorthand tag whose
-//                                       manifest `.id` ≠ `labelle.<tag>`
-//                                       (mirrors the `builtin_names` drift guard).
+//   error.ProviderIdDrift           — an official labelle-<name> repo whose
+//                                       manifest `.id` ≠ `labelle.<name>`.
 //   error.MalformedProviderId       — an `.id` with no `.` (not `<ns>.<name>`).
 //   error.ProviderIdCollision       — two resolved providers share one ID.
 
@@ -183,22 +104,17 @@ pub fn repoIsOfficialOrLocal(repo: []const u8) bool {
 ///
 /// Rules (RFC §1629-1637):
 ///   - a third party claiming `labelle.*` → `error.ReservedProviderNamespace`.
-///   - a built-in enum-shorthand tag (`.backend = .<tag>`, no explicit
-///     `.backend_package`) whose `.id` ≠ `labelle.<tag>` → `error.ProviderIdDrift`.
+///   - an official labelle-<name> repo whose `.id` ≠ `labelle.<name>` →
+///     `error.ProviderIdDrift`.
 ///   - an `.id` that isn't `<namespace>.<name>` → `error.MalformedProviderId`.
 ///
-/// Back-compat: `manifest_id == null` is NOT an error. A built-in derives
-/// `labelle.<name>` silently; an external provider is WARNED (required-`.id`
-/// enforcement lands in a later release). No-op for a bundled backend (no
-/// provider package — none exist today).
+/// Back-compat: `manifest_id == null` is NOT an error. An official repo
+/// derives `labelle.<name>` silently; any other backend is WARNED.
 pub fn validateProviderIdentity(cfg: config.ProjectConfig, manifest_id: ?[]const u8) !void {
-    if (cfg.effectiveBackendPackage() == null) return; // bundled: no identity
     const name = cfg.backendName();
 
     const id = manifest_id orelse {
-        // `.backend = .<tag>` with no explicit `.backend_package` is the enum
-        // shorthand: a built-in with no id derives `labelle.<name>` silently.
-        if (cfg.backend_package != null) {
+        if (legacy_backends.of(cfg.backend_package) == null) {
             std.log.warn(
                 "labelle-assembler: external backend '{s}' (backend_package) ships no `.id` in its backend.manifest.zon; deriving '{s}' for now (a future release will require an explicit canonical `<namespace>.<name>` id).",
                 .{ name, name },
@@ -222,12 +138,7 @@ pub const IdentityError = error{ MalformedProviderId, ReservedProviderNamespace,
 /// the error; writes nothing otherwise. Shared with `describe` (labelle-cli
 /// #471 D1), which reports the diagnostic as its `reason` instead of printing.
 pub fn checkProviderIdentity(cfg: config.ProjectConfig, id: []const u8, w: *std.Io.Writer) IdentityError!void {
-    const bp = cfg.effectiveBackendPackage() orelse return; // bundled: no identity
-    const name = cfg.backendName();
-    // `.backend = .<tag>` with no explicit `.backend_package` is the enum
-    // shorthand — the ONLY case the drift guard applies to (the tag pins the
-    // expected `labelle.<tag>` ID).
-    const is_enum_shorthand = cfg.backend_package == null;
+    const bp = cfg.backend_package;
 
     const dot = std.mem.indexOfScalar(u8, id, '.') orelse {
         w.print(
@@ -256,16 +167,14 @@ pub fn checkProviderIdentity(cfg: config.ProjectConfig, id: []const u8, w: *std.
         return error.ReservedProviderNamespace;
     }
 
-    if (is_enum_shorthand) {
-        // The enum tag is a shorthand for `labelle.<tag>` ONLY; a built-in
-        // manifest whose id disagrees has drifted from its tag.
+    if (legacy_backends.of(bp)) |official| {
         const prefix = "labelle.";
         const matches = std.mem.startsWith(u8, id, prefix) and
-            std.mem.eql(u8, id[prefix.len..], name);
+            std.mem.eql(u8, id[prefix.len..], @tagName(official));
         if (!matches) {
             w.print(
-                "labelle-assembler: built-in backend '{s}' (selected by enum tag) declares id '{s}',\n  but the tag is a shorthand for 'labelle.{s}'. Fix the provider's backend.manifest.zon `.id`.",
-                .{ name, id, name },
+                "labelle-assembler: the official package '{s}' declares id '{s}',\n  but it is 'labelle.{s}'. Fix the `.id` in its backend.manifest.v2.zon.",
+                .{ bp.repo, id, @tagName(official) },
             ) catch {};
             return error.ProviderIdDrift;
         }
@@ -312,9 +221,7 @@ pub fn checkLifecyclePrivilege(
     w: *std.Io.Writer,
 ) error{PrivilegedLifecycleRequiresReservedNamespace}!void {
     if (!declares_privileged) return;
-    // Bundled built-in (no provider package): in-tree/trusted. None exist today,
-    // but keep the shape parallel to validateProviderIdentity's early return.
-    _ = cfg.effectiveBackendPackage() orelse return;
+    _ = cfg;
     const id = manifest_id orelse {
         w.writeAll(
             "labelle-assembler: a backend provider declares a PRIVILEGED lifecycle block " ++
@@ -369,115 +276,23 @@ test "lookup derives the package convention for a built-in name" {
     defer free(alloc, info);
 
     try std.testing.expectEqualStrings("bgfx", info.name);
-    try std.testing.expectEqualStrings("backends/bgfx", info.subpath);
     try std.testing.expectEqualStrings("labelle_bgfx", info.zon_name);
     try std.testing.expectEqualStrings("labelle-bgfx", info.link_name);
 }
 
-test "pluggability: lookup resolves a name with NO enum tag" {
+test "lookup works for any name" {
     const alloc = std.testing.allocator;
-    // "fictional" is not a config.Backend tag — this is the seam working.
-    try std.testing.expect(!isBuiltin("fictional"));
-
     const info = try lookup(alloc, "fictional");
     defer free(alloc, info);
 
     try std.testing.expectEqualStrings("fictional", info.name);
-    try std.testing.expectEqualStrings("backends/fictional", info.subpath);
     try std.testing.expectEqualStrings("labelle_fictional", info.zon_name);
     try std.testing.expectEqualStrings("labelle-fictional", info.link_name);
-}
-
-test "drift guard: builtin_names and config.Backend tags agree both ways" {
-    // Every enum tag must be a builtin name…
-    inline for (@typeInfo(config.Backend).@"enum".field_names) |f_name| {
-        try std.testing.expect(isBuiltin(f_name));
-    }
-    // …and every builtin name must be an enum tag.
-    for (builtin_names) |name| {
-        var found = false;
-        inline for (@typeInfo(config.Backend).@"enum".field_names) |f_name| {
-            if (std.mem.eql(u8, f_name, name)) found = true;
-        }
-        try std.testing.expect(found);
-    }
-    // And the counts match (catches a stray addition on either side).
-    try std.testing.expectEqual(
-        @typeInfo(config.Backend).@"enum".field_names.len,
-        builtin_names.len,
-    );
-}
-
-test "lookup matches the inline convention for all 6 built-ins" {
-    const alloc = std.testing.allocator;
-    for (builtin_names) |name| {
-        const info = try lookup(alloc, name);
-        defer free(alloc, info);
-
-        const subpath = try alloc.print("backends/{s}", .{name});
-        defer alloc.free(subpath);
-        const zon_name = try alloc.print("labelle_{s}", .{name});
-        defer alloc.free(zon_name);
-        const link_name = try alloc.print("labelle-{s}", .{name});
-        defer alloc.free(link_name);
-
-        try std.testing.expectEqualStrings(subpath, info.subpath);
-        try std.testing.expectEqualStrings(zon_name, info.zon_name);
-        try std.testing.expectEqualStrings(link_name, info.link_name);
-    }
 }
 
 // ── External-backend (open-config) tests ─────────────────────────────
 // The open-config seam (epic #386 Phase 5): a backend named by string +
 // package (PluginDep) instead of the closed `config.Backend` enum.
-
-test "open-config: an external backend config reports isExternal / backendName by string" {
-    // A backend declared only by NAME + repo — no enum tag involved.
-    const cfg = config.ProjectConfig{
-        .name = "stubgame",
-        .backend_package = .{ .name = "stubbackend", .repo = "local:../stub" },
-    };
-    try std.testing.expect(cfg.isExternal());
-    // backendName comes from the package name, NOT @tagName(cfg.backend).
-    try std.testing.expectEqualStrings("stubbackend", cfg.backendName());
-    // And the registry resolves that string with no enum tag (name-keyed).
-    try std.testing.expect(!isBuiltin("stubbackend"));
-    const alloc = std.testing.allocator;
-    const info = try lookup(alloc, cfg.backendName());
-    defer free(alloc, info);
-    try std.testing.expectEqualStrings("stubbackend", info.name);
-    try std.testing.expectEqualStrings("labelle_stubbackend", info.zon_name);
-    try std.testing.expectEqualStrings("labelle-stubbackend", info.link_name);
-}
-
-test "enum-as-shorthand: every built-in backend resolves to its provider package" {
-    // The enum-as-shorthand seam (#386 Phase 5) routes `isExternal`/`backendName`
-    // through `effectiveBackendPackage`. As of #386 Phase 6c ALL built-ins
-    // (bgfx/wgpu/null/sdl) are EXTRACTED: `.backend = .<tag>`
-    // resolves to the provider package (external, named by the preserved tag).
-    // There are no longer any bundled backends, so `builtinProvider` has no
-    // `null` arms and production codegen is fully backend-agnostic.
-    inline for (@typeInfo(config.Backend).@"enum".field_names) |f_name| {
-        const cfg = config.ProjectConfig{ .name = "g", .backend = @field(config.Backend, f_name) };
-        try std.testing.expect(cfg.isExternal());
-        try std.testing.expect(cfg.effectiveBackendPackage() != null);
-        try std.testing.expectEqualStrings(f_name, cfg.backendName());
-    }
-}
-
-test "enum-as-shorthand: an explicit backend_package still wins (external) over the enum" {
-    // `effectiveBackendPackage` prefers an explicit package; the enum tag is only
-    // a fallback. (Proves the resolution order at the seam.)
-    const cfg = config.ProjectConfig{
-        .name = "g",
-        .backend = .sdl, // an enum tag, deliberately left set
-        .backend_package = .{ .name = "stubbackend", .repo = "local:../stub" },
-    };
-    try std.testing.expect(cfg.isExternal());
-    try std.testing.expectEqualStrings("stubbackend", cfg.backendName());
-    const eff = cfg.effectiveBackendPackage().?;
-    try std.testing.expectEqualStrings("stubbackend", eff.name);
-}
 
 test "open-config: resolveBackendPackage routes an external backend to its local checkout" {
     const alloc = std.testing.allocator;
@@ -504,8 +319,6 @@ test "open-config: resolveBackendPackage routes an external backend to its local
     const resolved = try resolveBackendPackage(alloc, cfg, project_abs);
     defer alloc.free(resolved);
 
-    // Routes through the PLUGIN resolver (local path), NOT the bundled
-    // `backends/` cache slot — so it lands on the sibling checkout.
     try std.testing.expectEqualStrings(stub_abs, resolved);
     try std.testing.expect(std.mem.indexOf(u8, resolved, "/backends/") == null);
 }
@@ -531,7 +344,6 @@ test "identity: a local dev checkout may legitimately be labelle.*" {
     // reserved-namespace rule.
     const cfg = config.ProjectConfig{
         .name = "g",
-        .backend = .bgfx,
         .backend_package = .{ .name = "bgfx_v2", .repo = "local:backends/bgfx_v2" },
     };
     try validateProviderIdentity(cfg, "labelle.bgfx");
@@ -545,29 +357,26 @@ test "identity: a third-party vendor namespace is accepted" {
     try validateProviderIdentity(cfg, "someone.vulkan");
 }
 
-test "identity: an enum-shorthand built-in whose id drifts from its tag errors" {
-    // `.backend = .sdl` is a shorthand for `labelle.sdl`; a manifest id of
-    // `labelle.bgfx` has drifted from the tag.
-    const cfg = config.ProjectConfig{ .name = "g", .backend = .sdl };
+test "identity: an official package whose id drifts from its tag errors" {
+    const cfg = config.ProjectConfig{ .name = "g", .backend_package = legacy_backends.lastDefault(.sdl) };
     try std.testing.expectError(
         error.ProviderIdDrift,
         validateProviderIdentity(cfg, "labelle.bgfx"),
     );
 }
 
-test "identity: an enum-shorthand built-in with the matching id is accepted" {
-    const cfg = config.ProjectConfig{ .name = "g", .backend = .sdl };
+test "identity: an official package with the matching id is accepted" {
+    const cfg = config.ProjectConfig{ .name = "g", .backend_package = legacy_backends.lastDefault(.sdl) };
     try validateProviderIdentity(cfg, "labelle.sdl");
-    // And every built-in tag agrees with its `labelle.<tag>` shorthand.
-    inline for (@typeInfo(config.Backend).@"enum".field_names) |f_name| {
-        const c = config.ProjectConfig{ .name = "g", .backend = @field(config.Backend, f_name) };
+    inline for (@typeInfo(legacy_backends.Backend).@"enum".field_names) |f_name| {
+        const c = config.ProjectConfig{ .name = "g", .backend_package = legacy_backends.lastDefault(@field(legacy_backends.Backend, f_name)) };
         const expected = "labelle." ++ f_name;
         try validateProviderIdentity(c, expected);
     }
 }
 
 test "identity: a malformed id (no namespace) errors" {
-    const cfg = config.ProjectConfig{ .name = "g", .backend = .sdl };
+    const cfg = config.ProjectConfig{ .name = "g", .backend_package = legacy_backends.lastDefault(.sdl) };
     try std.testing.expectError(
         error.MalformedProviderId,
         validateProviderIdentity(cfg, "sdlonly"),
@@ -600,7 +409,6 @@ test "privilege: a labelle.* provider may declare the privileged blocks (#461)" 
     // local by `validateProviderIdentity`) is entitled to the privileged blocks.
     const cfg = config.ProjectConfig{
         .name = "g",
-        .backend = .bgfx,
         .backend_package = .{ .name = "bgfx_v2", .repo = "local:backends/bgfx_v2" },
     };
     try assertLifecyclePrivilege(cfg, true, "labelle.bgfx");
@@ -646,7 +454,7 @@ test "identity: the real labelle-toolkit owner forms may claim labelle.* (#453 s
 }
 
 test "identity: an id with an empty namespace or name is malformed (#453)" {
-    const cfg = config.ProjectConfig{ .name = "g", .backend = .sdl };
+    const cfg = config.ProjectConfig{ .name = "g", .backend_package = legacy_backends.lastDefault(.sdl) };
     // Empty namespace (`.sdl`, dot == 0) and empty name (`labelle.`, dot is
     // the last byte) are both rejected — a lone dot is not `<ns>.<name>`.
     try std.testing.expectError(
@@ -659,8 +467,8 @@ test "identity: an id with an empty namespace or name is malformed (#453)" {
     );
 }
 
-test "identity: back-compat — a built-in with no id derives silently (no error)" {
-    const cfg = config.ProjectConfig{ .name = "g", .backend = .sdl };
+test "identity: back-compat — an official package with no id derives silently (no error)" {
+    const cfg = config.ProjectConfig{ .name = "g", .backend_package = legacy_backends.lastDefault(.sdl) };
     try validateProviderIdentity(cfg, null);
 }
 

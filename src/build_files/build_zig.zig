@@ -6,6 +6,7 @@
 const std = @import("std");
 const zon_owned = @import("../zon_owned.zig");
 const materials = @import("../material_pipeline.zig");
+const legacy_backends = @import("../legacy_backends.zig");
 const tpl = @import("../template.zig");
 const config = @import("../config.zig");
 const plugin_params = @import("../plugin_params.zig");
@@ -1194,7 +1195,7 @@ pub fn generateBuildZig(allocator: std.mem.Allocator, cfg: ProjectConfig, opts: 
     // compiles under its own module, whose import table does not inherit
     // game_mod's -- without these entries, valid `@import("constants")` in
     // exactly the sources the usage scanner covers failed to resolve.
-    try materials.emit(w, opts.materials, if (opts.is_tests_target or std.mem.eql(u8, cfg.backendName(), "null")) "tests" else @tagName(cfg.platform), opts.material_toolchain orelse materials.toolchain(cfg));
+    try materials.emit(w, opts.materials, if (opts.is_tests_target or legacy_backends.of(cfg.backend_package) == .null) "tests" else @tagName(cfg.platform), opts.material_toolchain orelse materials.toolchain(cfg));
     try emitConstantsModule(w, opts.constants);
     try emitI18nModule(w, opts.i18n);
     // In-project lib plugin modules pick the data modules up here — after
@@ -1875,7 +1876,6 @@ test "generateBuildZig: a materials-only Android game defines `target` before ma
         // not run the materials backend gate (that is `material_pipeline.stage`).
         const cfg = ProjectConfig{
             .name = "materials-only",
-            .backend = .bgfx,
             .backend_package = c.pkg,
             .platform = c.platform,
             .ecs = .mock,

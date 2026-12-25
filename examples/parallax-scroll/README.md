@@ -39,7 +39,7 @@ and script are all renderer-agnostic, so to actually *see* the layers
 scroll just flip one line in `project.labelle`:
 
 ```zig
-.backend = .bgfx,   // or .wgpu
+.backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.62.0" },   // or labelle-wgpu
 ```
 
 ## Build & run (headless)

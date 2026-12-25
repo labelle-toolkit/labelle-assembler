@@ -40,7 +40,6 @@ test "parsePin: table — suffixed semver judged as MAJOR.MINOR.PATCH (#783)" {
 fn bgfxCfg(bgfx: []const u8, core: []const u8) config.ProjectConfig {
     return .{
         .name = "g",
-        .backend = .bgfx,
         .core_version = core,
         .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = bgfx },
     };
@@ -91,7 +90,7 @@ test "upgrade backend and the fetch path agree on a pre-release pin (#783)" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const on_core = ".{ .name = \"g\", .backend = .bgfx, .core_version = \"2.0.0\", .engine_version = \"3.0.0\", .gfx_version = \"2.0.0\" }";
+    const on_core = ".{ .name = \"g\", .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.59.2\" }, .core_version = \"2.0.0\", .engine_version = \"3.0.0\", .gfx_version = \"2.0.0\" }";
 
     // Refused by the SAME floor `generate` would apply to the written pin.
     const r = try upgrade_backend.plan(a, on_core, "0.31.0-rc.1");
@@ -100,7 +99,7 @@ test "upgrade backend and the fetch path agree on a pre-release pin (#783)" {
 
     // On a core that satisfies it: written, and fetched as its own tag.
     // (A release above the #986 minimum, 0.52.0, on the current trio.)
-    const ok_src = ".{ .name = \"g\", .backend = .bgfx, .core_version = \"4.0.0\", .engine_version = \"7.0.0\", .gfx_version = \"3.0.0\" }";
+    const ok_src = ".{ .name = \"g\", .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.59.2\" }, .core_version = \"4.0.0\", .engine_version = \"7.0.0\", .gfx_version = \"3.0.0\" }";
     const w = try upgrade_backend.plan(a, ok_src, "0.59.0-rc.1");
     try testing.expectEqual(upgrade_backend.Outcome.Kind.rewrite, w.kind);
     try testing.expect(std.mem.indexOf(u8, w.content, ".version = \"0.59.0-rc.1\"") != null);
@@ -119,7 +118,4 @@ test "upgrade backend: isStrictSemver / isRelease, and every builtinProvider def
     try testing.expect(!config.isTagVersion("1_0.2.3-rc.1"));
     try testing.expect(upgrade_backend.isRelease("1.2.3"));
     for ([_][]const u8{ "1.2.3-rc.1", "1.2.3+b.5", "1.2", "1.2.3.4" }) |v| try testing.expect(!upgrade_backend.isRelease(v));
-    inline for (@typeInfo(config.Backend).@"enum".field_values) |f_value| {
-        try testing.expect(upgrade_backend.isRelease(config.ProjectConfig.builtinProvider(@fromBackingInt(f_value)).?.version));
-    }
 }

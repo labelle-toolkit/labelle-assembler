@@ -32,7 +32,7 @@ pub const BUILD_ZIG_ZON = struct {
     test "contains zig_ecs dep when selected" {
         const zon = try generate.generateBuildZigZon(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .zig_ecs,
         }, null, null, null, .{});
         defer std.testing.allocator.free(zon);
@@ -44,7 +44,7 @@ pub const BUILD_ZIG_ZON = struct {
     test "contains sdl dep for sdl backend" {
         const zon = try generate.generateBuildZigZon(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .sdl,
+            .backend_package = generate.legacy_backends.lastDefault(.sdl),
             .ecs = .mock,
         }, null, null, null, .{});
         defer std.testing.allocator.free(zon);
@@ -56,7 +56,7 @@ pub const BUILD_ZIG_ZON = struct {
     test "contains bgfx dep for bgfx backend" {
         const zon = try generate.generateBuildZigZon(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
         }, null, null, null, .{});
         defer std.testing.allocator.free(zon);
@@ -67,7 +67,7 @@ pub const BUILD_ZIG_ZON = struct {
     test "contains wgpu dep for wgpu backend" {
         const zon = try generate.generateBuildZigZon(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .wgpu,
+            .backend_package = generate.legacy_backends.lastDefault(.wgpu),
             .ecs = .mock,
         }, null, null, null, .{});
         defer std.testing.allocator.free(zon);
@@ -78,7 +78,7 @@ pub const BUILD_ZIG_ZON = struct {
     test "uses config.version instead of hardcoded version" {
         const zon = try generate.generateBuildZigZon(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .version = "1.2.3",
         }, null, null, null, .{});
@@ -91,7 +91,7 @@ pub const BUILD_ZIG_ZON = struct {
     test "defaults to version 0.1.0" {
         const zon = try generate.generateBuildZigZon(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
         }, null, null, null, .{});
         defer std.testing.allocator.free(zon);
@@ -102,7 +102,7 @@ pub const BUILD_ZIG_ZON = struct {
     test "uses path deps by default" {
         const zon = try generate.generateBuildZigZon(std.testing.allocator, .{
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
         }, null, null, null, .{});
         defer std.testing.allocator.free(zon);

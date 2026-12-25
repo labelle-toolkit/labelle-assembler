@@ -1,6 +1,7 @@
 /// Type definitions for the labelle-cli generator.
 /// Pure types — no template or I/O dependencies.
 const std = @import("std");
+const legacy_backends = @import("legacy_backends.zig");
 const zon_owned = @import("zon_owned.zig");
 const builtin = @import("builtin");
 
@@ -63,17 +64,6 @@ test "wasmThreadsEnvEnabled: '1'/'true' enable; '0'/'false'/empty/garbage don't"
     try std.testing.expect(!wasmThreadsEnvEnabled("TRUE"));
 }
 
-/// Graphics / windowing backend selection. `null` is a headless backend
-/// (no graphics context, no input, no audio, no window) that drives the
-/// generated `main()` through a fixed-frame tick loop — used for
-/// lifecycle / determinism / integration tests that don't exercise
-/// rendering. Extracted out-of-tree — see the labelle-null package for the
-/// no-op implementations (resolved via builtinProvider, #386 Phase 6c).
-///
-/// `sokol` (labelle-assembler#914) and `raylib` (labelle-assembler#941) were
-/// removed: a project that still names one fails with a "removed" hint
-/// (`removed_backends.zig`), not an enum error.
-pub const Backend = enum { sdl, bgfx, wgpu, null };
 /// The targets this assembler generates for. `ios` was removed
 /// (labelle-assembler#951): a project or command line that still names it
 /// fails with a "removed" hint (`removed_targets.zig`), not an enum error.
@@ -223,7 +213,7 @@ pub fn assemblerPackageVersion(pin: ?[]const u8) []const u8 {
 }
 
 test "assembler package selection is independent of the CLI version" {
-    const cfg = ProjectConfig{ .name = "clean-home", .labelle_version = "1.61.2" };
+    const cfg = ProjectConfig{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "clean-home", .labelle_version = "1.61.2" };
     try std.testing.expectEqualStrings(ASSEMBLER_VERSION, assemblerPackageVersion(cfg.assembler_version));
     try std.testing.expectEqualStrings("0.116.0", assemblerPackageVersion("0.116.0"));
     try std.testing.expectEqualStrings("local:../assembler", assemblerPackageVersion("local:../assembler"));
@@ -1127,26 +1117,20 @@ pub const ProjectConfig = struct {
     width: u32 = 800,
     height: u32 = 600,
     target_fps: u32 = 60,
-    /// The built-in backend tag. OPTIONAL so an ABSENT `.backend` is
-    /// distinguishable from an explicit one: read it through
-    /// `effectiveBackend()`, never directly. An absent `.backend` (and no
-    /// `.backend_package`) resolves to `default_backend` — bgfx since
-    /// 2026-09-27. See `effectiveBackend`.
-    backend: ?Backend = null,
-    /// External graphics backend declared by NAME + package (epic #386 Phase 5,
-    /// the open-config seam). When set, the backend is *external*: it is named
-    /// and located through the plugin-resolution infra (the registry +
-    /// `resolvePlugin`) exactly like a plugin, and the closed `.backend` enum is
-    /// IGNORED. When null (the default), the built-in `.backend` enum is the
-    /// selection — that fast-path is unchanged and byte-identical.
+    /// The graphics backend: a package named by repo and version, located by
+    /// the same infra as a plugin (`cache.resolvePlugin`), so it can be a
+    /// fetched repo, a `local:../path` checkout or an `@libs/...` dir. The
+    /// package must ship a `backend.manifest.v2.zon`, its only codegen route.
     ///
-    /// Reuses `PluginDep` so an external backend can live anywhere a plugin can:
-    /// a `local:../path` checkout, an `@libs/...` in-project dir, or a fetched
-    /// `github` repo. The package follows the SAME `backends/{name}` convention
-    /// the registry derives (`labelle_{name}` zon dep, `labelle-{name}` link),
-    /// and MUST ship a `backend.manifest.zon` — the manifest splice is its only
-    /// codegen route (see `isExternal` / `backend_registry.resolveBackendPackage`).
-    backend_package: ?PluginDep = null,
+    /// REQUIRED: the assembler knows no backend and has no default
+    /// (labelle-assembler#1052). A source without it, or with the removed
+    /// `.backend` key, fails in `removed_backend_key.zig` with the line to add.
+    backend_package: PluginDep,
+    /// The backend the `.labelle/tests/` target builds on (`labelle test`).
+    /// Normally labelle-null, a pure-Zig stub, so tests run on any host with
+    /// no native libraries. The project names it, as it names its backend
+    /// (labelle-assembler#1052). Null: no tests target is generated.
+    tests_backend_package: ?PluginDep = null,
     /// Capabilities the project EXPLICITLY requires of its resolved backend
     /// provider (RFC "Capability negotiation", §1668). This is the explicit
     /// half of the required set; the other half is DERIVED by the assembler
@@ -1319,204 +1303,10 @@ pub const ProjectConfig = struct {
         return self.resolved_gui != null;
     }
 
-    /// Provider package a BUILT-IN `.backend` enum tag resolves to. As of #386
-    /// Phase 6c ALL six backends are extracted out-of-tree, so every arm returns
-    /// a provider package and production codegen is fully backend-agnostic. The
-    /// return type stays optional for callers, but there are no `null` arms.
-    ///
-    /// This is the enum-as-shorthand seam (epic #386, Phase 5): the closed
-    /// `Backend` enum stays as the backward-compatible spelling, but a tag is
-    /// just a *shorthand* for a provider. `.backend = .<tag>` transparently
-    /// resolves to the fetched package (`isExternal()` ⇒ true) with no
-    /// project-config change.
-    pub fn builtinProvider(backend: Backend) ?PluginDep {
-        return switch (backend) {
-            // Extracted out-of-tree (#386 Phase 6c) — `.backend = .<tag>` resolves
-            // to the provider package, not a bundled slot.
-            // 0.6.x ships the editor-preview wasm template holes + hook field
-            // (labelle-bgfx#25, comment fix in 0.6.2) for labelle-studio's
-            // Play mode, since removed (labelle-assembler#916); the assembler
-            // still fills the holes empty. 0.6.3 grew the emcc export list
-            // with `_editor_set_state` (editor contract v1.1). 0.6.4
-            // declares the bgfx-Android callback lifecycle SHAPE in its v2
-            // manifest (#461), so the assembler selects it from data instead of
-            // the `is_bgfx_android` enum branch. The hole-bearing wasm template
-            // requires assembler ≥ 0.74.0. 0.6.5 honors an external EMSDK for a
-            // host-managed emsdk (assembler#535 / labelle-studio#25) — paired
-            // with this assembler's EMSDK-aware preflight (#536). 0.6.6 =
-            // labelle-bgfx#30 fix: don't auto-select Direct3D on Windows (was
-            // crashing at first sprite draw — engine#683) + #31 desktop-video
-            // Windows fix.
-            //
-            // 0.20.0 was the LOWEST bgfx release that survived labelle-core
-            // v1.32.0's `MaterialEffect.pixel_water` (exhaustive switches in
-            // every earlier bgfx lacked the arm; #731 follow-up). Its HARD
-            // floor was core >= v1.28.0 (`core.BackendTextureId` as a struct
-            // field type, bgfx >= 0.15.0) and its CURATED pairing core 1.32.0.
-            //
-            // 0.21.0 is the first CONTRACT-v2 backend (game-owned shader
-            // materials, PR #733): the specialized PixelWater contract is gone
-            // and the backend names core's `shader_material` contract UNGATED
-            // (no `@hasDecl` probe) and asserts `MATERIAL_CONTRACT_VERSION ==
-            // 2`, so its HARD floor is core >= v2.0.0 — an older core fails to
-            // compile inside the backend. This default moves TOGETHER with
-            // `build.zig`'s scaffold trio (core 2.0.0 / gfx 2.0.0 / engine
-            // 3.0.0): a project that adds `materials/` takes this default and
-            // the generated materials module `@compileError`s on any core
-            // below 2.0.0, so bumping either side alone recreates the #731
-            // failure in one direction or the other. `src/init_cmd.zig`'s
-            // `bgfx_core_floors` carries the 0.21.0 → 2.0.0 floor (and the
-            // older ones) and its tests pin this default against the trio. A
-            // project pinned to an older core that must stay there should pin
-            // `.backend_package` explicitly (<= 0.20.0) rather than ride the
-            // default — and cannot own materials (`material_pipeline`
-            // rejects that pairing at generate time).
-            //
-            // 0.30.0 (the default `init` backend since 2026-09-27): bgfx
-            // >= 0.26.0 switches exhaustively over core's material `Blend`
-            // with a `.modulate2x` arm (`materialBlendState`), a tag only
-            // core >= v2.1.0 declares, and pins core 2.1.0 in its
-            // build.zig.zon — so the scaffold trio moved to core 2.1.0 /
-            // engine 3.4.1 / gfx 2.2.0 in the same change, and
-            // `version_floors.bgfx_core_floors` carries the 0.26.0 → 2.1.0
-            // floor.
-            //
-            // 0.43.0 is the first labelle-bgfx that builds on Zig 0.17.1 (it
-            // pins core 3.0.0, gfx 3.0.0 and zbgfx v0.13.0). This assembler
-            // emits Zig 0.17 build trees only, so every default here that
-            // HAS a Zig 0.17 release moved to it together with the scaffold
-            // trio (core 3.0.0 / engine 5.0.0 / gfx 3.0.0): null 0.4.0, sdl
-            // 0.5.0, raylib 0.4.0.
-            //
-            // 0.52.0 is the post-removal release (sokol, labelle-studio and
-            // labelle-scripting removed, Epic #913; #935): its templates drop
-            // the editor-preview holes and `script_contract` blocks this
-            // assembler no longer fills. It still pins core 3.0.0 and gfx
-            // 3.0.0, the same as the scaffold trio, which moved to engine
-            // 6.0.0 (engine 6.0.0 pins gfx 3.0.0 and floors core >= 3.0.0) in
-            // the same change. The other defaults moved to their
-            // post-removal releases with it: wgpu 0.8.0, null 0.5.0, sdl
-            // 0.6.0, and raylib to its latest release, 0.4.2. Each pins core
-            // 3.0.0. (raylib was removed after that, labelle-assembler#941.)
-            //
-            // 0.53.0 adds the bgfx desktop editor-preview readback
-            // (labelle-bgfx#290; `.preview_readback = .window_preview_pbo`,
-            // labelle-assembler#946). Same core/gfx pins as 0.52.0.
-            //
-            // 0.54.0 offers Android input events to `core.android` listeners
-            // first (labelle-bgfx#295, for the labelle-gamepad plugin), adds
-            // native cursor images (labelle-bgfx#223) and reserves view 200
-            // for imgui (labelle-bgfx#255). It pins core 3.1.0 (the scaffold
-            // default) and gfx 3.0.0, with the same capabilities as 0.53.0.
-            // No core 3.1.0 floor: the `core.android` call is guarded with
-            // `@hasDecl(core, "android")`, so it still builds on core 3.0.0.
-            //
-            // 0.56.0 is the first release without in-tree gamepad code
-            // (labelle-bgfx#294, labelle-assembler#954; gamepads come from the
-            // labelle-gamepad plugin). It (like 0.55.0) imports core's
-            // `video_frames`, so it floors core >= 3.2.0.
-            //
-            // 0.58.0 drops `backendContext()` (labelle-bgfx#311), which built
-            // the `AndroidBackendContext` core 4.0.0 deletes; core 4.0.0, the
-            // scaffold default, floors bgfx >= 0.58.0 on Android.
-            //
-            // 0.59.2 is the default paired with engine 8.0.0 / gfx 4.0.0
-            // (typed TextureId, labelle-gfx#328); it also gates the Android
-            // audio thread on pause (labelle-bgfx#321).
-            .bgfx => .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.59.2" },
-            // 0.4.0 was the first labelle-wgpu on Zig 0.17.1 (core 3.0.0, the
-            // labelle-toolkit/wgpu_native_zig fork). 0.6.0 adds screenshots,
-            // miniaudio output with OGG/MP3, TTF fonts and the SDL gamepad
-            // source (an unset `.gamepad` resolves to `.none` for wgpu). 0.7.0
-            // adds the browser build (`.wasm`, emdawnwebgpu; needs emcc >=
-            // 4.0.10, i.e. the 4.0.23 emsdk pin). 0.8.0 drops the
-            // editor-preview holes and `script_contract` blocks (#913).
-            .wgpu => .{ .name = "wgpu", .repo = "github.com/labelle-toolkit/labelle-wgpu", .version = "0.9.0" },
-            .null => .{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.5.0" },
-            // 0.8.1 commits the Windows SDL2.dll staging marker atomically and
-            // never deletes a backup it did not make (labelle-sdl#14).
-            .sdl => .{ .name = "sdl", .repo = "github.com/labelle-toolkit/labelle-sdl", .version = "0.8.1" },
-        };
-    }
-
-    /// The provider package this config effectively resolves its backend from,
-    /// or `null` when the backend is bundled. An explicit `.backend_package`
-    /// always wins; otherwise a built-in enum tag may resolve to a provider via
-    /// `builtinProvider` (the enum-as-shorthand). This is the ONE place that
-    /// composes the two, so `backendName()` / `isExternal()` /
-    /// `backend_registry.resolveBackendPackage` all agree on whether a backend
-    /// is external and which package it is.
-    pub fn effectiveBackendPackage(self: ProjectConfig) ?PluginDep {
-        if (self.backend_package) |bp| return bp;
-        return builtinProvider(self.effectiveBackend() orelse return null);
-    }
-
-    /// The backend a project with NO `.backend` key (and no
-    /// `.backend_package`) gets: desktop + bgfx, the same default
-    /// `labelle-assembler init` scaffolds.
-    pub const default_backend: Backend = .bgfx;
-
-    /// The enum tag this config selects, or null for none. THE accessor for
-    /// `.backend` — every reader goes through it:
-    ///
-    ///   * an explicit `.backend = .<tag>` wins;
-    ///   * absent, with an explicit `.backend_package`: null. The package
-    ///     names the backend (#386 Phase 5), so no built-in tag applies. (It
-    ///     used to read as a `.raylib` sentinel; raylib was removed in
-    ///     labelle-assembler#941.) `isEnumTagBacked` is false and
-    ///     `material_pipeline.requireBackend` rejects it, as before;
-    ///   * absent, with no package: `default_backend` (bgfx).
-    pub fn effectiveBackend(self: ProjectConfig) ?Backend {
-        if (self.backend) |b| return b;
-        if (self.backend_package != null) return null;
-        return default_backend;
-    }
-
-    /// The canonical backend NAME as a string (e.g. "bgfx").
-    ///
-    /// This is the pluggable-backends seam (epic #386, Phase 5): name-layer
-    /// code reads `backendName()` instead of `@tagName(self.backend)` directly,
-    /// so the package-layout conventions (see `backend_registry`) are derived
-    /// from a string rather than a closed enum tag. For a bundled built-in this
-    /// is just the enum tag; for an external backend (explicit package OR an
-    /// enum tag that resolves to a provider) it's the provider name.
+    /// The backend's name, as the project declares it. It names the target
+    /// dir and the dep (`backend_registry`); it selects no behaviour.
     pub fn backendName(self: ProjectConfig) []const u8 {
-        if (self.effectiveBackendPackage()) |bp| return bp.name;
-        // Without a package the tag is never null (see `effectiveBackend`).
-        return @tagName(self.effectiveBackend().?);
-    }
-
-    /// True when the backend resolves from a PACKAGE (external) rather than the
-    /// bundled slot — either an explicit `.backend_package` or a built-in enum
-    /// tag mapped to a provider via `builtinProvider` (the enum-as-shorthand).
-    /// The external path is purely additive: when this is false the assembler
-    /// stays on the unchanged built-in codepath (byte-identical output). The
-    /// behavioral `switch (cfg.backend)` sites (built-in-specific sub-package
-    /// staging / per-backend build fragments) are gated OFF when this is true —
-    /// an external backend is self-contained (its own staged `build.zig.zon`
-    /// declares its deps) and generates exclusively through its manifest.
-    pub fn isExternal(self: ProjectConfig) bool {
-        return self.effectiveBackendPackage() != null;
-    }
-
-    /// True when this backend is a built-in identified by the closed `Backend`
-    /// enum tag — i.e. the resolved backend NAME equals the current enum tag's
-    /// spelling. This is the enum-as-shorthand identity check (epic #386 Phase 5,
-    /// #453 PR 11): it covers both a plain `.backend = .<tag>` shorthand and an
-    /// explicit `.backend_package` that is a local dev-override of a built-in
-    /// (e.g. `.backend = .bgfx` + `.backend_package = .{ .name = "bgfx", .. }`),
-    /// because both resolve `backendName()` back to the tag spelling.
-    ///
-    /// It returns FALSE for a genuine THIRD-PARTY backend named only by string
-    /// (`.backend_package = .{ .name = "acme_foo", .. }`), whose `cfg.backend`
-    /// has no tag at all (`effectiveBackend()` is null). Such a backend must
-    /// therefore route ENTIRELY through `backend_registry` + its (v2) manifest
-    /// and MUST NOT reach the enum `switch (cfg.backend)` codegen. This is the
-    /// ONE remaining place the enum tag is read as an *identity*; a non-enum
-    /// name never consults it.
-    pub fn isEnumTagBacked(self: ProjectConfig) bool {
-        const tag = self.effectiveBackend() orelse return false;
-        return std.mem.eql(u8, self.backendName(), @tagName(tag));
+        return self.backend_package.name;
     }
 
     /// The unset-`.y_axis` build guard (RFC-Y-AXIS-CONVENTION Migration §,
@@ -1617,13 +1407,6 @@ test "PluginDep: a key inside `.params` on the plain typed parse is a hard parse
     const rendered = try alloc.print("{f}", .{&diag});
     defer alloc.free(rendered);
     try std.testing.expect(std.mem.indexOf(u8, rendered, "unexpected field 'language'") != null);
-}
-
-test "a backend named only by .backend_package carries no tag (#941)" {
-    const acme = ProjectConfig{ .name = "g", .backend_package = .{ .name = "acme_vulkan", .repo = "local:../v" } };
-    try std.testing.expectEqual(@as(?Backend, null), acme.effectiveBackend());
-    try std.testing.expect(!acme.isEnumTagBacked());
-    try std.testing.expectEqualStrings("acme_vulkan", acme.backendName());
 }
 
 test "AndroidConfig: exactly the three codegen keys parse, with their defaults (labelle-cli#405)" {

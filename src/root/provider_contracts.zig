@@ -13,6 +13,7 @@ const manifest_v2 = @import("../codegen/manifest_v2.zig");
 const capabilities = @import("../capabilities.zig");
 const version_floors = @import("../version_floors.zig");
 const provider_requires = @import("../provider_requires.zig");
+const legacy_backends = @import("../legacy_backends.zig");
 const manifest_v2_splice = @import("../codegen/manifest_v2_splice.zig");
 
 const ProjectConfig = config.ProjectConfig;
@@ -103,7 +104,7 @@ pub fn checkProvider(
     const v2_path = try std.fs.path.join(arena, &.{ pkg_dir, manifest_v2.V2_MANIFEST_NAME });
     const legacy_path = try std.fs.path.join(arena, &.{ pkg_dir, manifest_splice.LEGACY_MANIFEST_NAME });
     const has_v2 = exists(v2_path);
-    if (cfg.isExternal() and !has_v2 and !exists(legacy_path)) {
+    if (!has_v2 and !exists(legacy_path)) {
         v.problem = .{ .err = error.ExternalBackendNeedsManifest, .message = try arena.print("labelle-assembler: external backend '{s}' (backend_package) ships no {s} — " ++
             "an external backend must declare its codegen via a manifest (the enum-path fallback no longer exists).", .{ name, manifest_v2.V2_MANIFEST_NAME }) };
         return v;
@@ -229,15 +230,15 @@ pub fn checkProvider(
 
 /// The callback rule of `codegen/lifecycle/render.zig`: a callback-style
 /// external backend is only renderable when it declares its lifecycle
-/// blocks, or is a first-party (enum-tag-backed) backend on wasm, where the
-/// generic emscripten path applies.
+/// blocks, or is an official labelle-toolkit release on wasm: those from
+/// before they declared it use the generic emscripten path.
 pub fn callbackBackendUnsupported(
     cfg: ProjectConfig,
     loop_style: manifest_v2.BackendManifestV2.PlatformEntry.LoopStyle,
     declares_lifecycle: bool,
 ) bool {
-    const handled = declares_lifecycle or (cfg.platform == .wasm and cfg.isEnumTagBacked());
-    return loop_style == .callback and cfg.isExternal() and !handled;
+    const handled = declares_lifecycle or (cfg.platform == .wasm and legacy_backends.of(cfg.backend_package) != null);
+    return loop_style == .callback and !handled;
 }
 
 /// Version floors as a `Problem` (compile breaks) plus, when
@@ -291,14 +292,13 @@ pub fn floorProblem(arena: std.mem.Allocator, cfg: ProjectConfig, emit_warnings:
 }
 
 /// The provider's canonical id when it passes the identity check: the
-/// manifest's `.id`, or `labelle.<name>` derived for an enum-shorthand
-/// built-in whose manifest omits it. Null when the check fails or no id is
+/// manifest's `.id`, or `labelle.<name>` derived for an official release
+/// whose manifest omits it. Null when the check fails or no id is
 /// knowable (a third-party package without `.id`).
 fn validatedId(arena: std.mem.Allocator, cfg: ProjectConfig, manifest_id: ?[]const u8) !?[]const u8 {
-    if (cfg.effectiveBackendPackage() == null) return null;
     const id = manifest_id orelse {
-        if (cfg.backend_package == null) return try arena.print("labelle.{s}", .{cfg.backendName()});
-        return null;
+        const official = legacy_backends.of(cfg.backend_package) orelse return null;
+        return try arena.print("labelle.{s}", .{@tagName(official)});
     };
     var discard: std.Io.Writer.Discarding = .init(&.{});
     backend_registry.checkProviderIdentity(cfg, id, &discard.writer) catch return null;
@@ -362,7 +362,7 @@ fn contractProblem(arena: std.mem.Allocator, cfg: ProjectConfig, in: ContractInp
 /// ships no manifest yields a null slice: identity is derived, capabilities are
 /// un-enforced (the back-compat path).
 /// `is_tests_target` scopes the CAPABILITY gate OUT for the tests target
-/// (issue #83): that target force-substitutes `cfg.backend = .null` as a
+/// (issue #83): that target swaps in `.tests_backend_package` as a
 /// headless test HARNESS while keeping the rest of the project config (e.g.
 /// `resolved_gui = imgui`), so `requiredCapabilities(cfg)` still derives the
 /// REAL backend's needs (`.raw_gui_adapter`, …). The forced-null harness never
@@ -436,7 +436,6 @@ test "floorProblem renders a platform-only violation (labelle-bgfx#303, Codex re
     defer arena_state.deinit();
     const cfg: ProjectConfig = .{
         .name = "g",
-        .backend = .bgfx,
         .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.57.0" },
         .core_version = "3.2.0",
         .engine_version = config.ENGINE_VERSION,
@@ -459,7 +458,6 @@ test "floorProblem refuses core 4.0.0 + bgfx 0.56.0 generated for android with n
     // android` (or `--target android`) put it in `cfg.platform`.
     var cfg: ProjectConfig = .{
         .name = "g",
-        .backend = .bgfx,
         .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.56.0" },
         .core_version = "4.0.0",
         .engine_version = config.ENGINE_VERSION,

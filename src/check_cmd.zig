@@ -654,6 +654,7 @@ fn scaffoldFixture(io: std.Io, dir: std.Io.Dir) !void {
     try writeFile(io, dir, "project.labelle",
         \\.{
         \\    .name = "fixture",
+        \\    .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.59.2" },
         \\    .plugins = .{
         \\        .{ .name = "contracts", .repo = "@packs/contracts" },
         \\        .{ .name = "citizens", .repo = "@packs/citizens" },

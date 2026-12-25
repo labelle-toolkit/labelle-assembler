@@ -102,7 +102,7 @@ pub const PREVIEW_MODE = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
         }, preview_loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
@@ -201,7 +201,7 @@ pub const PREVIEW_MODE = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .sdl,
+            .backend_package = generate.legacy_backends.lastDefault(.sdl),
             .ecs = .mock,
         }, preview_readback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
@@ -252,11 +252,11 @@ pub const PREVIEW_MODE = struct {
         // Regression-lock: the macOS gating rides the declared readback.
         // Pure loop-style sdl declares none, so neither the SHM nor the
         // IOSurface preview API should leak in.
-        for ([_]generate.Backend{.sdl}) |backend| {
+        for ([_]generate.legacy_backends.Backend{.sdl}) |backend| {
             const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
                 .y_axis = .up,
                 .name = "test-game",
-                .backend = backend,
+                .backend_package = generate.legacy_backends.lastDefault(backend),
                 .ecs = .mock,
             }, preview_readback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
             defer std.testing.allocator.free(main_zig);
@@ -285,7 +285,7 @@ pub const PREVIEW_MODE = struct {
         return generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .platform = .desktop,
             .ecs = .mock,
         }, preview_readback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
@@ -381,6 +381,7 @@ pub const PREVIEW_MODE = struct {
         setCallbackPreviewLifecycle();
         defer h.clearLifecycleOverrides();
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .y_axis = .up,
             .name = "test-game",
             .ecs = .mock,
@@ -437,7 +438,7 @@ pub const PREVIEW_MODE = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .sdl,
+            .backend_package = generate.legacy_backends.lastDefault(.sdl),
             .ecs = .mock,
         }, preview_readback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);

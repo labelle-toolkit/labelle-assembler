@@ -51,16 +51,22 @@ The binary is written to `zig-out/bin/labelle-assembler`.
 | `--scene <name>` | Override the initial prefab |
 | `--platform <name>` | Override target platform (`desktop`, `wasm`, `android`) |
 | `--target <name>` | Alias for `--platform`, spelled the way the CLI names targets. An unknown name exits 2 with a message naming the resolved backend and the target |
-| `--backend <name>` | Override graphics backend (`sdl`, `bgfx`, `wgpu`, `null`) |
 
-A `project.labelle` with no `.backend` (and no `.backend_package`) builds
-with **bgfx** on desktop, the same default `labelle-assembler init`
-scaffolds. The raylib backend (the implicit default before v0.117.0) was
-removed (labelle-assembler#941): `.backend = .raylib`, or a
-`.backend_package` pointing at labelle-raylib, fails with a "removed" error
-naming bgfx as the replacement. The bgfx default
-needs `.core_version` >= 2.1.0, and `generate` refuses an older core with a
-diagnostic that names the floor.
+A project names its graphics backend, and the one its tests build on:
+
+```zig
+.backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.62.0" },
+.tests_backend_package = .{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.6.0" },
+```
+
+The assembler knows no backend and has no default (labelle-assembler#1052).
+`init` writes both lines at their latest releases. Without
+`.tests_backend_package` no `.labelle/tests/` is generated, so `labelle test`
+has nothing to run. The former `.backend = .bgfx` key fails with the line that
+replaces it; `upgrade backend` makes the edit. A `.backend_package` pointing at
+labelle-raylib or labelle-sokol fails with a "removed" error (#941, #914). A
+backend states the versions it needs in its manifest, and `generate` refuses a
+project below them (`docs/backend-requirements.md`).
 
 The `ios` target was removed (labelle-assembler#951; labelle-ios is
 archived). `--platform ios`, `--target ios`, `.platform = .ios` and an
@@ -102,11 +108,10 @@ The `null` backend is a headless test/CI backend with no graphics, audio,
 input, or window subsystem — every backend module is a no-op stub. The
 generated `main()` runs the engine's tick loop for `LABELLE_NULL_FRAMES`
 frames (default 5) and exits cleanly so `defer`-bound teardown actually
-runs. Use `.backend = .null` in `project.labelle` for lifecycle /
+runs. Name labelle-null in `.backend_package` for lifecycle /
 integration / determinism tests that don't exercise rendering — see
-`examples/plugin-controllers/` for a worked example. The null backend is
-extracted out-of-tree (the labelle-null package); `.backend = .null`
-resolves to it automatically.
+`examples/plugin-controllers/` for a worked example. It is also what
+`.tests_backend_package` normally names.
 
 ### Inspect hook event routes
 
@@ -167,8 +172,7 @@ prints as the `reason`.
 It is **offline and config-only**: it reads `project.labelle` and, when the
 backend package is already installed, that package's manifest. It fetches
 nothing, writes nothing to the cache, and generates nothing. When the package
-is not installed, a first-party backend at its default version is answered
-from a snapshot of its manifest's capabilities; any other package reads as
+is not installed, only version floors can be judged, and the answer is
 supported but unverified (`capabilities_source: "unknown"`), the same
 back-compat rule `generate` applies to a provider that declares no
 capabilities. Requirements that come from a resolved GUI plugin are not part
@@ -192,7 +196,7 @@ when `supported` is false:
   },
   "asset_format": "png",
   "supported": true,
-  "capabilities_source": "builtin"
+  "capabilities_source": "unknown"
 }
 ```
 
@@ -200,13 +204,13 @@ when `supported` is false:
 |-----|---------|
 | `target_dir` | `.labelle/<backend name>_<target>`, relative to the project root — the dir `generate` creates |
 | `backend.name` | `backendName()`: the package name (`bgfx`, `acme`) |
-| `backend.id` | Canonical provider id: from the installed manifest once it passes `generate`'s identity check (a reserved, drifted or malformed id is `supported: false` with that check's reason instead), derived as `labelle.<name>` for a first-party backend, else `null` |
+| `backend.id` | Canonical provider id: from the installed manifest once it passes `generate`'s identity check (a reserved, drifted or malformed id is `supported: false` with that check's reason instead), derived as `labelle.<name>` for an official labelle-toolkit package, else `null` |
 | `backend.repo`, `backend.version` | The resolved package's pin |
 | `backend.local_path` | The resolved directory of a `local:` / `@` package, else `null` |
 | `package_dir` | The package's directory, only when it is on disk |
 | `asset_format` | `png` or `astc`, from `.asset_compression` for this target |
 | `supported`, `reason` | Whether this backend can generate for this target, and why not |
-| `capabilities_source` | `manifest` (parsed from the installed v2 manifest), `builtin` (first-party snapshot), or `unknown` (nothing read: not installed, or installed without a readable v2 manifest) |
+| `capabilities_source` | `manifest` (parsed from the installed v2 manifest) or `unknown` (nothing read: not installed, or installed without a readable v2 manifest) |
 
 Exit codes: 0 whenever an answer was produced, `supported: false` included
 (`describe` is a query, not a gate); 1 when `project.labelle` cannot be read
@@ -216,14 +220,13 @@ a reason naming the backend and the target.
 ### Upgrade the backend
 
 ```bash
-./zig-out/bin/labelle-assembler upgrade --project-root /path/to/game backend          # to this assembler's default
-./zig-out/bin/labelle-assembler upgrade --project-root /path/to/game backend 0.31.0   # to a given release
+./zig-out/bin/labelle-assembler upgrade --project-root /path/to/game backend          # to its latest release
+./zig-out/bin/labelle-assembler upgrade --project-root /path/to/game backend 0.62.0   # to a given release
 ```
 
-`upgrade backend [version]` bumps the backend provider pin in
-`project.labelle` (labelle-cli RFC #471, D2). The `labelle` CLI's
-`upgrade all` delegates the backend half of its work to it. The command is
-offline: it reads and rewrites `project.labelle` and fetches nothing.
+`upgrade backend [version]` bumps the backend pin in `project.labelle`
+(labelle-cli RFC #471, D2). Without a version it looks the latest published
+release up online; offline, pass one.
 
 The edit is minimal. Only the version string changes, or the one field that
 is added; comments, ordering and spacing are kept. Each rewrite is parsed
@@ -232,9 +235,8 @@ backend at the requested version is refused, not written.
 
 | Project has | No version given | A version given |
 |---|---|---|
-| `.backend = .<tag>` only (or no `.backend`, i.e. the default `bgfx`) | No-op: the shorthand already resolves to this assembler's default (`builtinProvider`) and follows it on every assembler upgrade | The default version is a no-op. Any other version adds an explicit `.backend_package = .{ .name, .repo, .version }` for the same first-party package, next to `.backend`. With no `.backend`, it also adds `.backend = .bgfx`, so the resolved backend tag doesn't change. Delete `.backend_package` to go back to following the default |
-| An explicit first-party `.backend_package` | `.version` set to this assembler's default for that backend (inserted when the package has no `.version`). A pin already newer than the default is left alone (never downgraded) | `.version` set to it (inserted when the package omits it) |
-| A third-party `.backend_package` | No-op with a note: there is no builtin default for it | `.version` set to it |
+| The removed `.backend` key, or no backend at all | Rewritten to name the package it stood for, at the version it already used, plus a `.tests_backend_package`. The build does not change. Every other `upgrade` does this too | Rewritten, and `.version` set to it |
+| A `.backend_package` from a repo | `.version` set to the latest release. A pin already newer is left alone (never downgraded) | `.version` set to it |
 | A `local:` / `@` `.backend_package` | No-op: it builds from its checkout | Refused (exit 2) |
 
 The prospective pins go through the same `version_floors` gate as

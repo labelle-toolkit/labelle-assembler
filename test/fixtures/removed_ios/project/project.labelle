@@ -3,5 +3,6 @@
 .{
     .name = "g",
     .y_axis = .up,
-    .backend = .bgfx,
+    .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.59.2" },
+    .tests_backend_package = .{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.5.0" },
 }

@@ -1,26 +1,20 @@
-//! `labelle-assembler upgrade backend [version]` — bump the backend
-//! provider pin in `project.labelle` (labelle-cli RFC #471, item D2).
+//! `labelle-assembler upgrade backend [version]` — bump the backend pin in
+//! `project.labelle` (labelle-cli RFC #471, item D2), and rewrite a project
+//! from before `.backend_package` was required (labelle-assembler#1052).
 //!
 //! ## What it writes
 //!
-//! * An explicit `.backend_package` — its `.version` string is rewritten in
-//!   place (or inserted, when the package omits it). Nothing else in the
-//!   file changes: comments, ordering, spacing and every other field keep
-//!   their bytes.
-//! * The `.backend = .<tag>` shorthand (or no `.backend` at all, which is
-//!   the `default_backend`) — the shorthand CANNOT carry a version: it
-//!   resolves through `builtinProvider`, i.e. it always tracks THIS
-//!   assembler's default. So:
-//!     - no version, or the default version → nothing is written; the
-//!       shorthand already resolves to it, and writing an explicit package
-//!       would freeze a pin the shorthand would otherwise keep current;
-//!     - any other version → an explicit `.backend_package = .{ .name,
-//!       .repo, .version }` naming the SAME first-party package is inserted
-//!       next to `.backend` (and `.backend = .<default>` is inserted too when
-//!       the project had none: an explicit package with no `.backend` would
-//!       otherwise leave `effectiveBackend()` with no tag and change every
-//!       tag-keyed default). To go back to the
-//!       tracking shorthand, delete `.backend_package`.
+//! * `.backend_package`'s `.version`, in place (or inserted, when the package
+//!   omits it). Nothing else in the file changes: comments, ordering, spacing
+//!   and every other field keep their bytes. Without a version argument it is
+//!   the latest published release of that package, looked up online; offline,
+//!   the version has to be given.
+//! * A project with the removed `.backend` key, or with no backend at all, is
+//!   migrated first (`migrate`): the key becomes the `.backend_package` it
+//!   stood for, at the version it resolved to, and a `.tests_backend_package`
+//!   is added at the version `labelle test` used. That alone changes nothing
+//!   about the build, so it is all a bare run does; a version argument then
+//!   also moves the pin. Every other `upgrade` migrates such a project too.
 //!
 //! ## What it refuses or leaves alone
 //!
@@ -32,30 +26,28 @@
 //!   `MAJOR.MINOR.PATCH` (`config.parsePin`).
 //! * A `local:` / `@` package — it builds from its checkout, so there is no
 //!   pin to bump: a no-op without a version, refused with one.
-//! * A third-party package with no version given — it has no builtin
-//!   default, so it is a no-op with a note (a given version is written:
-//!   the first-party floors do not apply to it).
-//! * An explicit pin NEWER than the builtin default with no version given
-//!   — never silently downgraded (the CLI's `upgrade all` rule).
+//! * A pin NEWER than the latest release with no version given — never
+//!   silently downgraded.
 //! * A pairing `version_floors` refuses (a compile break between the
 //!   backend and `.core_version`) — refused with the floor's own message,
 //!   BEFORE anything is written. A curated floor warns and proceeds, as it
 //!   does in `generate`. The judgement runs on the PROSPECTIVE config, the
-//!   same way `upgrade core|engine|gfx` does (#739).
-//!
-//! ## Offline
-//!
-//! Reads and writes `project.labelle` only. No fetch, no cache access.
+//!   same way `upgrade core|engine|gfx` does (#739). A backend that states its
+//!   own floors is judged by them only when that version is installed;
+//!   otherwise `generate` does it after the fetch.
 //!
 //! Every rewrite is verified before it is written: the new text is parsed
-//! again and must resolve to the same backend name, tag and repo, the
-//! requested version, and the same core/engine/gfx pins. A rewrite that
-//! does not round-trip is refused instead of written.
+//! again and must resolve to the same backend name and repo, the requested
+//! version, and the same core/engine/gfx pins. A rewrite that does not
+//! round-trip is refused instead of written.
 
 const std = @import("std");
 const config = @import("config.zig");
 const version_floors = @import("version_floors.zig");
 const provider_requires = @import("provider_requires.zig");
+const latest_release = @import("latest_release.zig");
+const legacy_backends = @import("legacy_backends.zig");
+const removed_backend_key = @import("removed_backend_key.zig");
 const plugin_params = @import("plugin_params.zig");
 
 const ProjectConfig = config.ProjectConfig;
@@ -74,33 +66,103 @@ pub const Outcome = struct {
     pub const Kind = enum { rewrite, noop, refuse };
 };
 
+/// What `plan` may ask of the outside world.
+pub const Env = struct {
+    /// Where a backend's own version floors are read from.
+    requires: provider_requires.Source = .tables,
+    latest: *const fn (arena: std.mem.Allocator, repo: []const u8) latest_release.Error![]const u8 = noLookup,
+
+    fn noLookup(_: std.mem.Allocator, _: []const u8) latest_release.Error![]const u8 {
+        return error.LookupFailed;
+    }
+};
+
 /// Decide what `upgrade backend [requested]` does to `content` (the raw
-/// `project.labelle`). Pure: no I/O. Every returned slice is owned by `a`
-/// (use an arena).
-pub fn plan(a: std.mem.Allocator, content: []const u8, requested: ?[]const u8) !Outcome {
-    return planWith(a, content, requested, .tables);
-}
-
-/// `plan`, reading a backend's own version floors from `src`. The target
-/// version is often not cached yet; the tables judge it then, and `generate`
-/// judges its manifest once it is fetched.
-pub fn planWith(a: std.mem.Allocator, content: []const u8, requested: ?[]const u8, src: provider_requires.Source) !Outcome {
-    const cfg = try parse(a, content);
-
+/// `project.labelle`). No I/O of its own beyond `env`. Every returned slice
+/// is owned by `a` (use an arena).
+pub fn planWith(a: std.mem.Allocator, content: []const u8, requested: ?[]const u8, env: Env) !Outcome {
     if (requested) |v| {
-        const example = ProjectConfig.builtinProvider(cfg.effectiveBackend() orelse ProjectConfig.default_backend).?.version;
-        if (!isStrictSemver(v)) return refuse(a, 2, "'{s}' is not a semantic version — pass MAJOR.MINOR.PATCH (e.g. {s})", .{ v, example });
+        if (!isStrictSemver(v)) return refuse(a, 2, "'{s}' is not a semantic version — pass MAJOR.MINOR.PATCH (e.g. 1.2.3)", .{v});
+    }
+    const migrated = migrate(a, content) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.CannotMigrate => return refuse(a, 1, "could not rewrite the `.backend` key in project.labelle — name the backend by hand in `.backend_package`", .{}),
+    };
+    if (migrated) |new_content| {
+        const cfg = parse(a, new_content) catch
+            return refuse(a, 1, "the rewrite of the `.backend` key did not parse back — name the backend by hand in `.backend_package`", .{});
+        const bp = cfg.backend_package;
+        if (requested) |v| if (!std.mem.eql(u8, bp.version, v)) {
+            var out = try planPackage(a, new_content, cfg, v, env);
+            if (out.kind == .rewrite) out.message = try a.print("{s} (and replaced the removed `.backend` key with `.backend_package`)", .{out.message});
+            return out;
+        };
+        return .{
+            .kind = .rewrite,
+            .content = new_content,
+            .warnings = try currentFloorWarnings(a, cfg, env.requires),
+            .message = try a.print("named the backend in `.backend_package`: '{s}' {s}, the version this project already used (run it again to move to the latest release)", .{ bp.name, bp.version }),
+        };
     }
 
-    var out = if (cfg.backend_package) |bp|
-        try planExplicit(a, content, cfg, bp, requested, src)
-    else
-        try planShorthand(a, content, cfg, requested, src);
+    const cfg = try parse(a, content);
+    var out = try planPackage(a, content, cfg, requested, env);
     // A no-op writes nothing, but a pairing that is ALREADY below a floor
-    // (e.g. the shorthand's default bgfx on a hand-edited older core) is
-    // still worth saying: this is the command the user would reach for.
-    if (out.kind == .noop) out.warnings = try currentFloorWarnings(a, cfg, src);
+    // is still worth saying: this is the command the user would reach for.
+    if (out.kind == .noop) out.warnings = try currentFloorWarnings(a, cfg, env.requires);
     return out;
+}
+
+pub fn plan(a: std.mem.Allocator, content: []const u8, requested: ?[]const u8) !Outcome {
+    return planWith(a, content, requested, .{});
+}
+
+/// The text of a project that still has the removed `.backend` key, or names
+/// no backend, with the packages it resolved to written out; null when it
+/// needs no such change. Builds exactly what the project built before.
+pub fn migrate(a: std.mem.Allocator, content: []const u8) error{ OutOfMemory, CannotMigrate }!?[]const u8 {
+    const shape = try removed_backend_key.find(a, try a.dupeSentinel(u8, content, 0)) orelse return null;
+    // A removed backend (sokol, raylib) has no package to write; the parse
+    // that follows says so.
+    if (shape == .unknown_key) return null;
+    const tests_pkg = try packageField(a, "tests_backend_package", legacy_backends.lastDefault(.null));
+    const top = topLevel(content) orelse return error.CannotMigrate;
+    const has_tests = findField(content, top, "tests_backend_package") != null;
+
+    var out = content;
+    if (removed_backend_key.packageFor(shape)) |bp| {
+        const pkg = try packageField(a, "backend_package", bp);
+        if (findField(content, top, "backend")) |loc| {
+            out = try splice(a, content, loc.name, loc.end - loc.name, pkg);
+        } else {
+            out = try insertFieldsAfter(a, content, top, lastSignificant(content, top.open + 1, top.close), &.{pkg});
+        }
+    } else {
+        const loc = findField(content, top, "backend") orelse return error.CannotMigrate;
+        out = try dropField(a, content, top, loc);
+    }
+    if (has_tests) return out;
+    const new_top = topLevel(out) orelse return error.CannotMigrate;
+    const pkg_loc = findField(out, new_top, "backend_package") orelse return error.CannotMigrate;
+    const anchor = if (pkg_loc.end < new_top.close) pkg_loc.end else lastSignificant(out, new_top.open + 1, new_top.close);
+    return try insertFieldsAfter(a, out, new_top, anchor, &.{tests_pkg});
+}
+
+fn packageField(a: std.mem.Allocator, name: []const u8, bp: config.PluginDep) ![]const u8 {
+    return a.print(".{s} = .{{ .name = \"{s}\", .repo = \"{s}\", .version = \"{s}\" }}", .{ name, bp.name, bp.repo, bp.version });
+}
+
+/// Remove a field and its comma: the whole line when nothing else is on it.
+/// A trailing comment on that line describes the field, so it goes too.
+fn dropField(a: std.mem.Allocator, s: []const u8, top: Span, loc: FieldLoc) ![]const u8 {
+    const after = if (loc.end < top.close) loc.end + 1 else loc.end;
+    const line_start = if (std.mem.lastIndexOfScalar(u8, s[0..loc.name], '\n')) |n| n + 1 else 0;
+    const eol = std.mem.indexOfScalarPos(u8, s, after, '\n') orelse s.len;
+    const alone = std.mem.trim(u8, s[line_start..loc.name], " \t").len == 0 and lastSignificant(s, after, @min(eol, top.close)) == null and eol < top.close;
+    if (alone) return splice(a, s, line_start, eol + 1 - line_start, "");
+    var end = after;
+    while (end < s.len and s[end] == ' ') end += 1;
+    return splice(a, s, loc.name, end - loc.name, "");
 }
 
 fn currentFloorWarnings(a: std.mem.Allocator, cfg: ProjectConfig, src: provider_requires.Source) ![]const []const u8 {
@@ -140,35 +202,31 @@ fn currentFloorWarnings(a: std.mem.Allocator, cfg: ProjectConfig, src: provider_
     return warnings.items;
 }
 
-fn planExplicit(a: std.mem.Allocator, content: []const u8, cfg: ProjectConfig, bp: config.PluginDep, requested: ?[]const u8, src: provider_requires.Source) !Outcome {
+fn planPackage(a: std.mem.Allocator, content: []const u8, cfg: ProjectConfig, requested: ?[]const u8, env: Env) !Outcome {
+    const bp = cfg.backend_package;
     if (bp.isLocal()) {
         if (requested != null) return refuse(a, 2, "backend package '{s}' is a local checkout ('{s}'): it builds from that directory, so there is no version to pin. Point `.repo` at a remote first", .{ bp.name, bp.repo });
         return noop(a, "backend package '{s}' is a local checkout ('{s}') — left unchanged", .{ bp.name, bp.repo });
     }
-    const official = version_floors.officialBackendOf(bp);
     const target = requested orelse blk: {
-        const b = official orelse return noop(
-            a,
-            "backend package '{s}' ({s}) is not a first-party backend, so this assembler has no default version for it — pin left at '{s}'. Pass one: upgrade backend <version>",
-            .{ bp.name, bp.repo, bp.version },
-        );
-        const def = ProjectConfig.builtinProvider(b).?.version;
-        // No `.version` at all (parsed as ""): nothing to downgrade, so the
-        // default is inserted.
-        if (bp.version.len == 0) break :blk def;
-        if (std.mem.eql(u8, bp.version, def)) return noop(a, "backend package '{s}' is already at {s}, this assembler's default", .{ bp.name, def });
-        const cur = std.SemanticVersion.parse(bp.version) catch return noop(a, "backend package '{s}' is pinned to '{s}', not a semantic version — left unchanged. Pass a version to replace it: upgrade backend {s}", .{ bp.name, bp.version, def });
-        const def_v = std.SemanticVersion.parse(def) catch unreachable; // builtinProvider defaults are strict semver (tested)
-        if (cur.order(def_v) != .lt) return noop(a, "backend package '{s}' {s} is newer than this assembler's default {s} — left unchanged (never downgraded; pass a version to set one explicitly)", .{ bp.name, bp.version, def });
-        break :blk def;
+        // A branch or a commit is a deliberate choice; it is not looked up.
+        const cur = if (bp.version.len == 0) null else std.SemanticVersion.parse(bp.version) catch
+            return noop(a, "backend package '{s}' is pinned to '{s}', not a semantic version — left unchanged. Pass a version to replace it: upgrade backend <version>", .{ bp.name, bp.version });
+        const latest = env.latest(a, bp.repo) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.LookupFailed => return refuse(a, 1, "could not look up the latest release of {s} — pass the version yourself: upgrade backend <version>", .{bp.repo}),
+        };
+        if (std.mem.eql(u8, bp.version, latest)) return noop(a, "backend package '{s}' is already at {s}, the latest release", .{ bp.name, latest });
+        if (cur) |c| if (c.order(std.SemanticVersion.parse(latest) catch return refuse(a, 1, "refusing to write '{s}': not a semantic version", .{latest})) != .lt)
+            return noop(a, "backend package '{s}' {s} is newer than the latest release {s} — left unchanged (never downgraded; pass a version to set one explicitly)", .{ bp.name, bp.version, latest });
+        break :blk latest;
     };
     if (std.mem.eql(u8, bp.version, target)) return noop(a, "backend package '{s}' is already at {s}", .{ bp.name, target });
 
-    if (!isStrictSemver(target)) return refuse(a, 1, "refusing to write '{s}': not a semantic version", .{target});
     var prospective = cfg;
-    prospective.backend_package.?.version = target;
+    prospective.backend_package.version = target;
     var warnings: std.ArrayList([]const u8) = .empty;
-    if (try floorGate(a, prospective, &warnings, src)) |r| return r;
+    if (try floorGate(a, prospective, &warnings, env.requires)) |r| return r;
 
     const new_content = (try rewritePackageVersion(a, content, target)) orelse
         return refuse(a, 1, "could not locate `.backend_package` in project.labelle to rewrite — set its `.version` to \"{s}\" by hand", .{target});
@@ -177,41 +235,7 @@ fn planExplicit(a: std.mem.Allocator, content: []const u8, cfg: ProjectConfig, b
         .kind = .rewrite,
         .content = new_content,
         .warnings = warnings.items,
-        .message = try a.print("backend package '{s}' {s} -> {s}", .{ bp.name, bp.version, target }),
-    };
-}
-
-fn planShorthand(a: std.mem.Allocator, content: []const u8, cfg: ProjectConfig, requested: ?[]const u8, src: provider_requires.Source) !Outcome {
-    // No `.backend_package` here, so the tag is never null.
-    const tag = cfg.effectiveBackend().?;
-    const official = ProjectConfig.builtinProvider(tag).?;
-    const target = requested orelse official.version;
-    const how: []const u8 = if (cfg.backend == null) "no `.backend` (the default backend)" else "the `.backend` shorthand";
-    if (std.mem.eql(u8, target, official.version)) return noop(
-        a,
-        "{s} resolves '{s}' to this assembler's default {s} — nothing to write (the shorthand tracks the assembler; pass another version to pin one)",
-        .{ how, official.name, official.version },
-    );
-
-    if (!isStrictSemver(target)) return refuse(a, 1, "refusing to write '{s}': not a semantic version", .{target});
-    var prospective = cfg;
-    prospective.backend_package = .{ .name = official.name, .repo = official.repo, .version = target };
-    var warnings: std.ArrayList([]const u8) = .empty;
-    if (try floorGate(a, prospective, &warnings, src)) |r| return r;
-
-    const package_field = try a.print(".backend_package = .{{ .name = \"{s}\", .repo = \"{s}\", .version = \"{s}\" }}", .{ official.name, official.repo, target });
-    const new_content = if (cfg.backend == null) blk: {
-        const backend_field = try a.print(".backend = .{s}", .{@tagName(tag)});
-        break :blk try insertTopLevelFields(a, content, &.{ backend_field, package_field });
-    } else try insertTopLevelFields(a, content, &.{package_field});
-    const nc = new_content orelse
-        return refuse(a, 1, "could not locate the top-level struct in project.labelle — add `{s}` by hand", .{package_field});
-    if (!try roundTrips(a, cfg, nc, target)) return refuse(a, 1, "inserting `.backend_package` did not parse back to {s} — add `{s}` by hand", .{ target, package_field });
-    return .{
-        .kind = .rewrite,
-        .content = nc,
-        .warnings = warnings.items,
-        .message = try a.print("backend '{s}' {s} -> {s} (wrote an explicit `.backend_package`: the shorthand cannot carry a version; delete it to track the assembler's default again)", .{ official.name, official.version, target }),
+        .message = try a.print("backend package '{s}' {s} -> {s}", .{ bp.name, if (bp.version.len == 0) "(no version)" else bp.version, target }),
     };
 }
 
@@ -222,7 +246,7 @@ fn planShorthand(a: std.mem.Allocator, content: []const u8, cfg: ProjectConfig, 
 fn floorGate(a: std.mem.Allocator, prospective: ProjectConfig, warnings: *std.ArrayList([]const u8), src: provider_requires.Source) !?Outcome {
     const requires = src.requires(a, prospective) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
-        error.BackendManifestParseError => return try refuse(a, 2, "backend package '{s}' {s} is in the cache, but its backend.manifest.v2.zon cannot be read or does not parse. Choose another version", .{ prospective.backendName(), prospective.backend_package.?.version }),
+        error.BackendManifestParseError => return try refuse(a, 2, "backend package '{s}' {s} is in the cache, but its backend.manifest.v2.zon cannot be read or does not parse. Choose another version", .{ prospective.backendName(), prospective.backend_package.version }),
     };
     const v = version_floors.verdictWith(prospective, requires) catch |err| return try refuse(a, 2, "version pins: {s}", .{@errorName(err)});
     if (v.backend) |b| {
@@ -232,8 +256,10 @@ fn floorGate(a: std.mem.Allocator, prospective: ProjectConfig, warnings: *std.Ar
             .compile_break => return try refuse(
                 a,
                 2,
-                "{s} Upgrade core first (labelle-assembler upgrade core {s}, or upgrade all), or choose a backend version this core supports",
-                .{ msg, b.recommended_core },
+                "{s} Upgrade core first (labelle-assembler upgrade core {s}{s}), or choose a backend version this core supports",
+                // `upgrade all` writes this assembler's core, which a
+                // backend's own floor can be above (#1054 review).
+                .{ msg, b.recommended_core, if (config.pinAtLeast(config.CORE_VERSION, b.recommended_core) catch false) ", or upgrade all" else "" },
             ),
             .curated => try warnings.append(a, msg),
         }
@@ -290,13 +316,11 @@ pub fn isRelease(v: []const u8) bool {
 
 fn roundTrips(a: std.mem.Allocator, before: ProjectConfig, new_content: []const u8, target: []const u8) !bool {
     const after = parse(a, new_content) catch return false;
-    const bp = after.backend_package orelse return false;
-    const want = before.effectiveBackendPackage().?;
+    const bp = after.backend_package;
+    const want = before.backend_package;
     return std.mem.eql(u8, bp.version, target) and
         std.mem.eql(u8, bp.name, want.name) and
         std.mem.eql(u8, bp.repo, want.repo) and
-        std.mem.eql(u8, after.backendName(), before.backendName()) and
-        after.effectiveBackend() == before.effectiveBackend() and
         std.mem.eql(u8, after.core_version, before.core_version) and
         std.mem.eql(u8, after.engine_version, before.engine_version) and
         std.mem.eql(u8, after.gfx_version, before.gfx_version) and
@@ -318,7 +342,7 @@ fn refuse(a: std.mem.Allocator, code: u8, comptime fmt: []const u8, args: anytyp
 /// Run it: print, and write `project.labelle` on a rewrite. Returns the
 /// exit code.
 pub fn run(a: std.mem.Allocator, io: std.Io, labelle_path: []const u8, content: []const u8, requested: ?[]const u8) u8 {
-    const out = planWith(a, content, requested, .{ .installed = std.fs.path.dirname(labelle_path) orelse "." }) catch |err| {
+    const out = planWith(a, content, requested, .{ .requires = .{ .installed = std.fs.path.dirname(labelle_path) orelse "." }, .latest = latest_release.lookup }) catch |err| {
         std.log.err("labelle-assembler upgrade backend: {s}", .{@errorName(err)});
         return 1;
     };
@@ -444,7 +468,7 @@ fn skipSpaceAndComments(s: []const u8, from: usize, to: usize) usize {
 /// Where the value of field `.name` (directly inside `span`) starts, and
 /// where its field ends (the index of the `,` that terminates it, or
 /// `span.close` when it is the last field without a trailing comma).
-const FieldLoc = struct { value: usize, end: usize };
+const FieldLoc = struct { name: usize, value: usize, end: usize };
 
 fn findField(s: []const u8, span: Span, name: []const u8) ?FieldLoc {
     var depth: usize = 0;
@@ -473,7 +497,7 @@ fn findField(s: []const u8, span: Span, name: []const u8) ?FieldLoc {
                 const eq = skipSpaceAndComments(s, id_end, span.close);
                 if (eq < span.close and s[eq] == '=') {
                     const value = skipSpaceAndComments(s, eq + 1, span.close);
-                    return .{ .value = value, .end = fieldEnd(s, value, span.close) };
+                    return .{ .name = i, .value = value, .end = fieldEnd(s, value, span.close) };
                 }
             }
         }
@@ -584,17 +608,6 @@ fn insertFieldsAfter(a: std.mem.Allocator, s: []const u8, span: Span, anchor: ?u
     return splice(a, with_fields, last + 1, 0, ",");
 }
 
-/// Insert top-level fields right after `.backend` when the project has it,
-/// else at the end of the top-level struct. Null when the file has no
-/// top-level struct.
-fn insertTopLevelFields(a: std.mem.Allocator, s: []const u8, fields: []const []const u8) !?[]const u8 {
-    const top = topLevel(s) orelse return null;
-    if (findField(s, top, "backend")) |loc| {
-        if (loc.end < top.close) return try insertFieldsAfter(a, s, top, loc.end, fields);
-    }
-    return try insertFieldsAfter(a, s, top, lastSignificant(s, top.open + 1, top.close), fields);
-}
-
 /// Rewrite (or insert) `.version` inside the top-level `.backend_package`.
 /// Null when there is no `.backend_package = .{ … }` to edit.
 fn rewritePackageVersion(a: std.mem.Allocator, s: []const u8, version: []const u8) !?[]const u8 {
@@ -634,12 +647,22 @@ const Arena = struct {
     }
 };
 
-const null_default = ProjectConfig.builtinProvider(.null).?.version;
-const bgfx_default = ProjectConfig.builtinProvider(.bgfx).?.version;
+const null_default = legacy_backends.lastDefault(.null).version;
+const bgfx_default = legacy_backends.lastDefault(.bgfx).version;
+
+/// The latest releases these tests see: the versions `lastDefault` names.
+fn fakeLatest(arena: std.mem.Allocator, repo: []const u8) latest_release.Error![]const u8 {
+    const b = legacy_backends.of(.{ .name = "x", .repo = repo }) orelse return error.LookupFailed;
+    return arena.dupe(u8, legacy_backends.lastDefault(b).version);
+}
+
+fn planLatest(a: std.mem.Allocator, content: []const u8, requested: ?[]const u8) !Outcome {
+    return planWith(a, content, requested, .{ .latest = fakeLatest });
+}
 
 /// Apply the plan and return the resulting file (the input on a no-op).
 fn applied(a: std.mem.Allocator, content: []const u8, requested: ?[]const u8) ![]const u8 {
-    const out = try plan(a, content, requested);
+    const out = try planLatest(a, content, requested);
     return switch (out.kind) {
         .rewrite => out.content,
         .noop => content,
@@ -647,83 +670,122 @@ fn applied(a: std.mem.Allocator, content: []const u8, requested: ?[]const u8) ![
     };
 }
 
-test "upgrade backend: shorthand-only, no version — no-op, the shorthand already tracks the default" {
-    var ar = Arena.init();
-    defer ar.deinit();
-    const src =
-        \\.{
-        \\    .name = "g",
-        \\    .backend = .null,
-        \\}
-        \\
-    ;
-    const out = try plan(ar.a(), src, null);
-    try testing.expectEqual(Outcome.Kind.noop, out.kind);
-    try testing.expect(std.mem.indexOf(u8, out.message, "tracks the assembler") != null);
-    // And the default version given explicitly is the same no-op.
-    try testing.expectEqual(Outcome.Kind.noop, (try plan(ar.a(), src, null_default)).kind);
-}
-
-test "upgrade backend: shorthand-only with a version writes an explicit .backend_package next to .backend, formatting kept" {
+test "migrate: .backend = .<tag> becomes the package it stood for, in place, comments kept (#1052)" {
     var ar = Arena.init();
     defer ar.deinit();
     const src =
         \\// my game
         \\.{
         \\    .name = "g",
-        \\    .backend = .null, // the renderer
-        \\    .core_version = "1.32.0",
-        \\    .engine_version = "2.12.2",
-        \\    .gfx_version = "1.30.1",
+        \\    .backend = .bgfx, // the renderer
+        \\    .title = "T",
         \\}
         \\
     ;
-    const out = try plan(ar.a(), src, "0.99.0");
-    try testing.expectEqual(Outcome.Kind.rewrite, out.kind);
-    const want =
-        \\// my game
-        \\.{
-        \\    .name = "g",
-        \\    .backend = .null, // the renderer
-        \\    .backend_package = .{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.99.0" },
-        \\    .core_version = "1.32.0",
-        \\    .engine_version = "2.12.2",
-        \\    .gfx_version = "1.30.1",
-        \\}
-        \\
-    ;
-    try testing.expectEqualStrings(want, out.content);
-    const cfg = try parse(ar.a(), out.content);
-    try testing.expectEqual(config.Backend.null, cfg.effectiveBackend().?);
-    try testing.expectEqualStrings("0.99.0", cfg.effectiveBackendPackage().?.version);
-    try testing.expectEqualStrings("null", cfg.backendName());
-    try testing.expect(cfg.isEnumTagBacked());
-}
-
-test "upgrade backend: no .backend at all inserts .backend = .bgfx with the package, so effectiveBackend does not move" {
-    var ar = Arena.init();
-    defer ar.deinit();
-    const src = ".{ .name = \"g\", .core_version = \"4.0.0\", .engine_version = \"7.0.0\", .gfx_version = \"3.0.0\" }";
-    const before = try parse(ar.a(), src);
-    const out = try plan(ar.a(), src, "0.59.0");
+    const out = try planLatest(ar.a(), src, null);
     try testing.expectEqual(Outcome.Kind.rewrite, out.kind);
     try testing.expectEqualStrings(
-        ".{ .name = \"g\", .core_version = \"4.0.0\", .engine_version = \"7.0.0\", .gfx_version = \"3.0.0\", .backend = .bgfx, .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.59.0\" } }",
-        out.content,
-    );
-    const after = try parse(ar.a(), out.content);
-    try testing.expectEqual(config.Backend.bgfx, after.effectiveBackend().?);
-    try testing.expectEqual(before.effectiveBackend(), after.effectiveBackend());
-    try testing.expectEqualStrings("0.59.0", after.backend_package.?.version);
+        \\// my game
+        \\.{
+        \\    .name = "g",
+        \\    .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.59.2" }, // the renderer
+        \\    .tests_backend_package = .{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.5.0" },
+        \\    .title = "T",
+        \\}
+        \\
+    , out.content);
+    // Migrated once, it is an ordinary project: nothing left to do.
+    try testing.expectEqual(Outcome.Kind.noop, (try planLatest(ar.a(), out.content, null)).kind);
+    try testing.expect((try migrate(ar.a(), out.content)) == null);
 }
 
-test "upgrade backend: an explicit first-party package is bumped in place to the builtin default; only the version bytes change" {
+test "migrate: a .backend beside a .backend_package is only dropped, with its line (#1052)" {
     var ar = Arena.init();
     defer ar.deinit();
     const src =
         \\.{
         \\    .name = "g",
-        \\    .backend = .null,
+        \\    .backend = .bgfx,
+        \\    // Pinned for the video decoder.
+        \\    .backend_package = .{
+        \\        .name = "bgfx",
+        \\        .repo = "github.com/labelle-toolkit/labelle-bgfx",
+        \\        .version = "0.61.0",
+        \\    },
+        \\    .title = "T",
+        \\}
+        \\
+    ;
+    try testing.expectEqualStrings(
+        \\.{
+        \\    .name = "g",
+        \\    // Pinned for the video decoder.
+        \\    .backend_package = .{
+        \\        .name = "bgfx",
+        \\        .repo = "github.com/labelle-toolkit/labelle-bgfx",
+        \\        .version = "0.61.0",
+        \\    },
+        \\    .tests_backend_package = .{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.5.0" },
+        \\    .title = "T",
+        \\}
+        \\
+    , (try migrate(ar.a(), src)).?);
+}
+
+test "migrate: no backend at all meant bgfx; one-line files and a last field stay valid (#1052)" {
+    var ar = Arena.init();
+    defer ar.deinit();
+    for ([_][]const u8{
+        ".{ .name = \"g\" }",
+        ".{ .name = \"g\", .backend = .bgfx }",
+        ".{ .backend = .bgfx, .name = \"g\" }",
+        ".{ .name = \"g\", .backend = .bgfx, }",
+        ".{\n    .backend = .bgfx, .name = \"g\",\n}\n",
+        ".{\n    .name = \"g\",\n    .backend = .bgfx\n}\n",
+        ".{\n    .name = \"g\", // no backend\n}\n",
+        ".{ .name = \"g\", .backend = .bgfx, .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.59.2\" } }",
+        ".{ .name = \"g\", .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.59.2\" }, .backend = .bgfx }",
+        ".{\n    .name = \"g\",\n    .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.59.2\" },\n    .backend = .bgfx,\n}\n",
+        ".{\n    .name = \"g\",\n    .backend = .bgfx, .title = \"T\" // t\n}\n",
+        ".{\n    .name = \"g\",\n    .backend = .bgfx // renderer\n}\n",
+        ".{\n    .backend = .bgfx, .layers = .{\n        .{ .name = \"hud\", .order = 0, .space = .screen },\n    },\n    .name = \"g\",\n}\n",
+    }) |src| {
+        const new = (try migrate(ar.a(), src)).?;
+        const cfg = parse(ar.a(), new) catch |err| {
+            std.debug.print("does not parse back:\n{s}\nfrom:\n{s}\n", .{ new, src });
+            return err;
+        };
+        try testing.expectEqualStrings("0.59.2", cfg.backend_package.version);
+        try testing.expectEqualStrings("null", cfg.tests_backend_package.?.name);
+        try testing.expectEqualStrings("g", cfg.name);
+    }
+}
+
+test "upgrade backend <version> on an old project migrates and moves the pin in one go (#1052)" {
+    var ar = Arena.init();
+    defer ar.deinit();
+    const out = try planLatest(ar.a(), ".{ .name = \"g\", .backend = .null }", "0.99.0");
+    try testing.expectEqual(Outcome.Kind.rewrite, out.kind);
+    const cfg = try parse(ar.a(), out.content);
+    try testing.expectEqualStrings("0.99.0", cfg.backend_package.version);
+    // The tests backend is not what was asked to move.
+    try testing.expectEqualStrings("0.5.0", cfg.tests_backend_package.?.version);
+}
+
+test "upgrade backend: offline with no version is refused and says to pass one (#1052)" {
+    var ar = Arena.init();
+    defer ar.deinit();
+    const out = try plan(ar.a(), ".{ .name = \"g\", .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.58.0\" } }", null);
+    try testing.expectEqual(Outcome.Kind.refuse, out.kind);
+    try testing.expect(std.mem.indexOf(u8, out.message, "pass the version yourself") != null);
+}
+
+test "upgrade backend: an explicit first-party package is bumped in place to the latest release; only the version bytes change" {
+    var ar = Arena.init();
+    defer ar.deinit();
+    const src =
+        \\.{
+        \\    .name = "g",
         \\    // pinned for the android fix
         \\    .backend_package = .{
         \\        .name = "null",
@@ -733,22 +795,22 @@ test "upgrade backend: an explicit first-party package is bumped in place to the
         \\}
         \\
     ;
-    const out = try plan(ar.a(), src, null);
+    const out = try planLatest(ar.a(), src, null);
     try testing.expectEqual(Outcome.Kind.rewrite, out.kind);
     const want = try std.mem.replaceOwned(u8, ar.a(), src, "\"0.2.0\"", "\"" ++ null_default ++ "\"");
     try testing.expectEqualStrings(want, out.content);
     // An explicit version works the same way.
-    const pinned = try plan(ar.a(), src, "0.7.0");
+    const pinned = try planLatest(ar.a(), src, "0.7.0");
     try testing.expectEqualStrings(try std.mem.replaceOwned(u8, ar.a(), src, "\"0.2.0\"", "\"0.7.0\""), pinned.content);
 }
 
 test "upgrade backend: an explicit package without .version gets one inserted" {
     var ar = Arena.init();
     defer ar.deinit();
-    const single = ".{ .name = \"g\", .backend = .null, .backend_package = .{ .name = \"null\", .repo = \"github.com/labelle-toolkit/labelle-null\" } }";
-    const out = try plan(ar.a(), single, "0.8.0");
+    const single = ".{ .name = \"g\", .backend_package = .{ .name = \"null\", .repo = \"github.com/labelle-toolkit/labelle-null\" } }";
+    const out = try planLatest(ar.a(), single, "0.8.0");
     try testing.expectEqualStrings(
-        ".{ .name = \"g\", .backend = .null, .backend_package = .{ .name = \"null\", .repo = \"github.com/labelle-toolkit/labelle-null\", .version = \"0.8.0\" } }",
+        ".{ .name = \"g\", .backend_package = .{ .name = \"null\", .repo = \"github.com/labelle-toolkit/labelle-null\", .version = \"0.8.0\" } }",
         out.content,
     );
     const multi =
@@ -760,7 +822,7 @@ test "upgrade backend: an explicit package without .version gets one inserted" {
         \\    },
         \\}
     ;
-    const m = try plan(ar.a(), multi, "0.8.0");
+    const m = try planLatest(ar.a(), multi, "0.8.0");
     try testing.expectEqualStrings(
         \\.{
         \\    .name = "g",
@@ -773,25 +835,25 @@ test "upgrade backend: an explicit package without .version gets one inserted" {
     , m.content);
 }
 
-test "upgrade backend: an explicit pin newer than the default is never downgraded without a version" {
+test "upgrade backend: an explicit pin newer than the latest release is never downgraded without a version" {
     var ar = Arena.init();
     defer ar.deinit();
-    const src = ".{ .name = \"g\", .backend = .null, .backend_package = .{ .name = \"null\", .repo = \"github.com/labelle-toolkit/labelle-null\", .version = \"9.0.0\" } }";
-    const out = try plan(ar.a(), src, null);
+    const src = ".{ .name = \"g\", .backend_package = .{ .name = \"null\", .repo = \"github.com/labelle-toolkit/labelle-null\", .version = \"9.0.0\" } }";
+    const out = try planLatest(ar.a(), src, null);
     try testing.expectEqual(Outcome.Kind.noop, out.kind);
     try testing.expect(std.mem.indexOf(u8, out.message, "never downgraded") != null);
 }
 
-test "upgrade backend: a third-party package has no builtin default — no-op with a note; an explicit version is written" {
+test "upgrade backend: a third-party package is looked up like any other; an explicit version is written" {
     var ar = Arena.init();
     defer ar.deinit();
     const src = ".{ .name = \"g\", .backend_package = .{ .name = \"acme\", .repo = \"github.com/acme/labelle-acme\", .version = \"1.0.0\" } }";
-    const out = try plan(ar.a(), src, null);
-    try testing.expectEqual(Outcome.Kind.noop, out.kind);
-    try testing.expect(std.mem.indexOf(u8, out.message, "not a first-party backend") != null);
-    try testing.expect(std.mem.indexOf(u8, out.message, "no default version") != null);
+    // A repo with no published release: say so, write nothing.
+    const out = try planLatest(ar.a(), src, null);
+    try testing.expectEqual(Outcome.Kind.refuse, out.kind);
+    try testing.expect(std.mem.indexOf(u8, out.message, "github.com/acme/labelle-acme") != null);
 
-    const pinned = try plan(ar.a(), src, "1.1.0");
+    const pinned = try planLatest(ar.a(), src, "1.1.0");
     try testing.expectEqual(Outcome.Kind.rewrite, pinned.kind);
     try testing.expectEqualStrings(try std.mem.replaceOwned(u8, ar.a(), src, "\"1.0.0\"", "\"1.1.0\""), pinned.content);
     // The package still names the backend (no `.backend` was invented).
@@ -801,9 +863,9 @@ test "upgrade backend: a third-party package has no builtin default — no-op wi
 test "upgrade backend: a local package is left alone, and refused with a version" {
     var ar = Arena.init();
     defer ar.deinit();
-    const src = ".{ .name = \"g\", .backend = .bgfx, .backend_package = .{ .name = \"bgfx\", .repo = \"local:../labelle-bgfx\", .version = \"0.30.0\" } }";
-    try testing.expectEqual(Outcome.Kind.noop, (try plan(ar.a(), src, null)).kind);
-    const r = try plan(ar.a(), src, "0.31.0");
+    const src = ".{ .name = \"g\", .backend_package = .{ .name = \"bgfx\", .repo = \"local:../labelle-bgfx\", .version = \"0.30.0\" } }";
+    try testing.expectEqual(Outcome.Kind.noop, (try planLatest(ar.a(), src, null)).kind);
+    const r = try planLatest(ar.a(), src, "0.31.0");
     try testing.expectEqual(Outcome.Kind.refuse, r.kind);
     try testing.expectEqual(@as(u8, 2), r.code);
     try testing.expect(std.mem.indexOf(u8, r.message, "local checkout") != null);
@@ -814,15 +876,15 @@ test "upgrade backend: a pairing below the backend's core floor is refused with 
     defer ar.deinit();
     // bgfx 0.21.0 on the core 2.0.0 line is coherent; the default bgfx
     // (>= 0.55.0) needs core >= 3.2.0 — a compile break.
-    const explicit = ".{ .name = \"g\", .backend = .bgfx, .core_version = \"2.0.0\", .engine_version = \"3.0.0\", .gfx_version = \"2.0.0\", .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.21.0\" } }";
-    const r = try plan(ar.a(), explicit, null);
+    const explicit = ".{ .name = \"g\", .core_version = \"2.0.0\", .engine_version = \"3.0.0\", .gfx_version = \"2.0.0\", .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.21.0\" } }";
+    const r = try planLatest(ar.a(), explicit, null);
     try testing.expectEqual(Outcome.Kind.refuse, r.kind);
     try testing.expectEqual(@as(u8, 2), r.code);
     try testing.expectEqualStrings("", r.content);
     // The floor's own diagnostic, verbatim, is the message's head.
     const v = (try version_floors.configBackendCoreFloorViolation(blk: {
         var c = try parse(ar.a(), explicit);
-        c.backend_package.?.version = bgfx_default;
+        c.backend_package.version = bgfx_default;
         break :blk c;
     })).?;
     var buf: [512]u8 = undefined;
@@ -830,14 +892,14 @@ test "upgrade backend: a pairing below the backend's core floor is refused with 
     try testing.expect(std.mem.indexOf(u8, r.message, "requires labelle-core >= 3.2.0") != null);
     try testing.expect(std.mem.indexOf(u8, r.message, "upgrade core 3.2.0") != null);
 
-    // The shorthand path runs the same gate on the package it would write.
+    // An old project runs the same gate on the package it migrates to.
     const shorthand = ".{ .name = \"g\", .backend = .bgfx, .core_version = \"2.0.0\", .engine_version = \"3.0.0\", .gfx_version = \"2.0.0\" }";
-    const s = try plan(ar.a(), shorthand, "0.26.0");
+    const s = try planLatest(ar.a(), shorthand, "0.26.0");
     try testing.expectEqual(Outcome.Kind.refuse, s.kind);
     try testing.expect(std.mem.indexOf(u8, s.message, "requires labelle-core >= 2.1.0") != null);
     // A version on the right side of that core floor is still refused: it
     // is below bgfx's minimum supported release (#986).
-    const below_min = try plan(ar.a(), shorthand, "0.25.0");
+    const below_min = try planLatest(ar.a(), shorthand, "0.25.0");
     try testing.expectEqual(Outcome.Kind.refuse, below_min.kind);
     try testing.expect(std.mem.indexOf(u8, below_min.message, "labelle-bgfx 0.25.0 is below the minimum supported release 0.52.0") != null);
 }
@@ -845,27 +907,26 @@ test "upgrade backend: a pairing below the backend's core floor is refused with 
 test "upgrade backend: bgfx 0.57.0 with labelle-android 0.10.0 is refused, nothing written (labelle-bgfx#303)" {
     var ar = Arena.init();
     defer ar.deinit();
-    const old_android = ".{ .name = \"g\", .backend = .bgfx, .core_version = \"3.2.0\", .engine_version = \"6.2.2\", .gfx_version = \"3.0.0\", .assembler_version = \"0.144.0\", .plugins = .{ .{ .name = \"android\", .repo = \"github.com/labelle-toolkit/labelle-android\", .version = \"0.10.0\" } }, .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.56.0\" } }";
-    const r = try plan(ar.a(), old_android, "0.57.0");
+    const old_android = ".{ .name = \"g\", .core_version = \"3.2.0\", .engine_version = \"6.2.2\", .gfx_version = \"3.0.0\", .assembler_version = \"0.144.0\", .plugins = .{ .{ .name = \"android\", .repo = \"github.com/labelle-toolkit/labelle-android\", .version = \"0.10.0\" } }, .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.56.0\" } }";
+    const r = try planLatest(ar.a(), old_android, "0.57.0");
     try testing.expectEqual(Outcome.Kind.refuse, r.kind);
     try testing.expectEqual(@as(u8, 2), r.code);
     try testing.expectEqualStrings("", r.content);
     try testing.expect(std.mem.indexOf(u8, r.message, "requires labelle-android >= 0.11.0; got 0.10.0") != null);
     // A later bgfx names the rule's threshold, not the requested pin: any
     // version below 0.58.0 down to 0.57.0 trips the same floor.
-    const later = try plan(ar.a(), old_android, "0.58.0");
+    const later = try planLatest(ar.a(), old_android, "0.58.0");
     try testing.expectEqual(Outcome.Kind.refuse, later.kind);
     try testing.expect(std.mem.indexOf(u8, later.message, "choose a backend version below 0.57.0") != null);
     // The same project may stay on 0.56.0.
-    try testing.expectEqual(Outcome.Kind.noop, (try plan(ar.a(), old_android, "0.56.0")).kind);
+    try testing.expectEqual(Outcome.Kind.noop, (try planLatest(ar.a(), old_android, "0.56.0")).kind);
 }
 
 test "upgrade backend: a no-op still reports a pairing that is already below a floor" {
     var ar = Arena.init();
     defer ar.deinit();
-    // The shorthand's default bgfx (>= 0.26.0) on core 2.0.0: nothing to
-    // write, but the project cannot build as it stands.
-    const out = try plan(ar.a(), ".{ .name = \"g\", .backend = .bgfx, .core_version = \"2.0.0\", .engine_version = \"3.0.0\", .gfx_version = \"2.0.0\" }", null);
+    // bgfx 0.59.2 on core 2.0.0: nothing to write, but the project cannot build as it stands.
+    const out = try planLatest(ar.a(), ".{ .name = \"g\", .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.59.2\" }, .core_version = \"2.0.0\", .engine_version = \"3.0.0\", .gfx_version = \"2.0.0\" }", null);
     try testing.expectEqual(Outcome.Kind.noop, out.kind);
     try testing.expectEqual(@as(usize, 2), out.warnings.len);
     try testing.expect(std.mem.indexOf(u8, out.warnings[0], "already trips a floor") != null);
@@ -873,7 +934,7 @@ test "upgrade backend: a no-op still reports a pairing that is already below a f
     // engine 3.0.0 is below its minimum supported release (#986).
     try testing.expect(std.mem.indexOf(u8, out.warnings[1], "labelle-engine 3.0.0 is below the minimum supported release 6.0.0") != null);
     // A coherent project's no-op is silent.
-    const ok = try plan(ar.a(), ".{ .name = \"g\", .backend = .null }", null);
+    const ok = try planLatest(ar.a(), ".{ .name = \"g\", .backend_package = .{ .name = \"null\", .repo = \"github.com/labelle-toolkit/labelle-null\", .version = \"0.5.0\" } }", null);
     try testing.expectEqual(@as(usize, 0), ok.warnings.len);
 }
 
@@ -882,8 +943,8 @@ test "upgrade backend: the curated-floor pairing is below the minimum supported 
     defer ar.deinit();
     // bgfx 0.20.0 on core 1.28.0 trips only the curated backend/core floor,
     // but bgfx 0.20.0 is below the minimum supported release 0.52.0.
-    const src = ".{ .name = \"g\", .backend = .bgfx, .core_version = \"1.28.0\", .engine_version = \"2.11.0\", .gfx_version = \"1.28.1\", .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.15.0\" } }";
-    const out = try plan(ar.a(), src, "0.20.0");
+    const src = ".{ .name = \"g\", .core_version = \"1.28.0\", .engine_version = \"2.11.0\", .gfx_version = \"1.28.1\", .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.15.0\" } }";
+    const out = try planLatest(ar.a(), src, "0.20.0");
     try testing.expectEqual(Outcome.Kind.refuse, out.kind);
     try testing.expectEqual(@as(u8, 2), out.code);
     try testing.expectEqualStrings("", out.content);
@@ -894,8 +955,8 @@ test "upgrade backend: the curated-floor pairing is below the minimum supported 
 test "upgrade backend: a release above the minimum is written; an engine below its minimum only warns (#986)" {
     var ar = Arena.init();
     defer ar.deinit();
-    const src = ".{ .name = \"g\", .backend = .bgfx, .core_version = \"4.0.0\", .engine_version = \"5.0.0\", .gfx_version = \"3.0.0\" }";
-    const out = try plan(ar.a(), src, "0.59.0");
+    const src = ".{ .name = \"g\", .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.59.2\" }, .core_version = \"4.0.0\", .engine_version = \"5.0.0\", .gfx_version = \"3.0.0\" }";
+    const out = try planLatest(ar.a(), src, "0.59.0");
     try testing.expectEqual(Outcome.Kind.rewrite, out.kind);
     var found = false;
     for (out.warnings) |w| {
@@ -903,7 +964,7 @@ test "upgrade backend: a release above the minimum is written; an engine below i
     }
     try testing.expect(found);
     // Below the minimum: refused, nothing written.
-    const old = try plan(ar.a(), src, "0.51.0");
+    const old = try planLatest(ar.a(), src, "0.51.0");
     try testing.expectEqual(Outcome.Kind.refuse, old.kind);
     try testing.expectEqualStrings("", old.content);
 }
@@ -912,42 +973,27 @@ test "upgrade backend: idempotent — a second run is a no-op and leaves the byt
     var ar = Arena.init();
     defer ar.deinit();
     const inputs = [_][]const u8{
-        ".{\n    .name = \"g\",\n    .backend = .null,\n}\n",
-        ".{ .name = \"g\", .backend = .null, .backend_package = .{ .name = \"null\", .repo = \"github.com/labelle-toolkit/labelle-null\", .version = \"0.6.0\" } }",
+        ".{\n    .name = \"g\",\n    .backend_package = .{ .name = \"null\", .repo = \"github.com/labelle-toolkit/labelle-null\", .version = \"0.5.0\" },\n}\n",
+        ".{ .name = \"g\", .backend_package = .{ .name = \"null\", .repo = \"github.com/labelle-toolkit/labelle-null\", .version = \"0.6.0\" } }",
         ".{ .name = \"g\", .core_version = \"3.2.0\", .engine_version = \"6.2.2\", .gfx_version = \"3.0.0\" }",
     };
     for (inputs) |src| {
         for ([_]?[]const u8{ null, "0.99.0" }) |req| {
             const once = try applied(ar.a(), src, req);
-            const second = try plan(ar.a(), once, req);
+            const second = try planLatest(ar.a(), once, req);
             try testing.expectEqual(Outcome.Kind.noop, second.kind);
         }
     }
-    // After pinning past the default through the shorthand, a bare
-    // `upgrade backend` does not undo it either.
+    // After pinning past the latest release, a bare `upgrade backend` does
+    // not undo it either.
     const pinned = try applied(ar.a(), inputs[0], "0.99.0");
-    try testing.expectEqual(Outcome.Kind.noop, (try plan(ar.a(), pinned, null)).kind);
-}
-
-test "upgrade backend: single-line shorthand inserts the package after .backend with the commas right" {
-    var ar = Arena.init();
-    defer ar.deinit();
-    const out = try plan(ar.a(), ".{ .name = \"g\", .backend = .null, .title = \"T\" }", "0.99.0");
-    try testing.expectEqualStrings(
-        ".{ .name = \"g\", .backend = .null, .backend_package = .{ .name = \"null\", .repo = \"github.com/labelle-toolkit/labelle-null\", .version = \"0.99.0\" }, .title = \"T\" }",
-        out.content,
-    );
-    const last = try plan(ar.a(), ".{ .name = \"g\", .backend = .null }", "0.99.0");
-    try testing.expectEqualStrings(
-        ".{ .name = \"g\", .backend = .null, .backend_package = .{ .name = \"null\", .repo = \"github.com/labelle-toolkit/labelle-null\", .version = \"0.99.0\" } }",
-        last.content,
-    );
+    try testing.expectEqual(Outcome.Kind.noop, (try planLatest(ar.a(), pinned, null)).kind);
 }
 
 test "upgrade backend: a non-semver version is refused" {
     var ar = Arena.init();
     defer ar.deinit();
-    const r = try plan(ar.a(), ".{ .name = \"g\", .backend = .null }", "main");
+    const r = try planLatest(ar.a(), ".{ .name = \"g\", .backend_package = .{ .name = \"null\", .repo = \"github.com/labelle-toolkit/labelle-null\", .version = \"0.5.0\" } }", "main");
     try testing.expectEqual(Outcome.Kind.refuse, r.kind);
     try testing.expect(std.mem.indexOf(u8, r.message, "not a semantic version") != null);
 }
@@ -955,11 +1001,11 @@ test "upgrade backend: a non-semver version is refused" {
 test "upgrade backend: versions are strict semver — 1.2.3.4, 1.2, v1.2.3 invalid; 1.2.3-rc.1 and +build written (#783)" {
     var ar = Arena.init();
     defer ar.deinit();
-    const shorthand = ".{ .name = \"g\", .backend = .null }";
+    const shorthand = ".{ .name = \"g\", .backend_package = .{ .name = \"null\", .repo = \"github.com/labelle-toolkit/labelle-null\", .version = \"0.5.0\" } }";
     const explicit = ".{ .name = \"g\", .backend_package = .{ .name = \"acme\", .repo = \"github.com/acme/labelle-acme\", .version = \"1.0.0\" } }";
     for ([_][]const u8{ shorthand, explicit }) |src| {
         for ([_][]const u8{ "1.2.3.4", "1.2", "v1.2.3", "1.2.3-", "01.2.3", "1_0.2.3", "1_0.2.3-rc.1" }) |bad| {
-            const r = try plan(ar.a(), src, bad);
+            const r = try planLatest(ar.a(), src, bad);
             errdefer std.debug.print("version '{s}' was not refused\n", .{bad});
             try testing.expectEqual(Outcome.Kind.refuse, r.kind);
             try testing.expectEqual(@as(u8, 2), r.code);
@@ -968,15 +1014,15 @@ test "upgrade backend: versions are strict semver — 1.2.3.4, 1.2, v1.2.3 inval
         // Valid semver with a suffix: written verbatim — the fetch path
         // fetches it as the `v`-prefixed tag of the same name.
         for ([_][]const u8{ "1.2.3-rc.1", "1.2.3+build.5", "1.2.3-rc.1+b" }) |pre| {
-            const r = try plan(ar.a(), src, pre);
+            const r = try planLatest(ar.a(), src, pre);
             errdefer std.debug.print("version '{s}' was not written\n", .{pre});
             try testing.expectEqual(Outcome.Kind.rewrite, r.kind);
-            try testing.expectEqualStrings(pre, (try parse(ar.a(), r.content)).backend_package.?.version);
+            try testing.expectEqualStrings(pre, (try parse(ar.a(), r.content)).backend_package.version);
             const ref = try config.versionToGitRef(ar.a(), pre);
             try testing.expectEqualStrings(try ar.a().print("v{s}", .{pre}), ref);
         }
         // A plain release is still written.
-        try testing.expectEqual(Outcome.Kind.rewrite, (try plan(ar.a(), src, "1.2.4")).kind);
+        try testing.expectEqual(Outcome.Kind.rewrite, (try planLatest(ar.a(), src, "1.2.4")).kind);
     }
 }
 
@@ -986,8 +1032,8 @@ test "upgrade backend: a no-op judges a pre-release pin already in the file by i
     // A hand-edited bgfx 0.60.0-rc.1 (newer than the default, so a bare run
     // is a no-op) on core 2.0.0. As 0.60.0 it trips bgfx >= 0.55.0's
     // core >= 3.2.0 floor; unnormalised, the floor table would skip it.
-    const src = ".{ .name = \"g\", .backend = .bgfx, .core_version = \"2.0.0\", .engine_version = \"3.0.0\", .gfx_version = \"2.0.0\", .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.60.0-rc.1\" } }";
-    const out = try plan(ar.a(), src, null);
+    const src = ".{ .name = \"g\", .core_version = \"2.0.0\", .engine_version = \"3.0.0\", .gfx_version = \"2.0.0\", .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.60.0-rc.1\" } }";
+    const out = try planLatest(ar.a(), src, null);
     try testing.expectEqual(Outcome.Kind.noop, out.kind);
     // Plus engine 3.0.0 below its minimum supported release (#986).
     try testing.expectEqual(@as(usize, 2), out.warnings.len);
@@ -999,58 +1045,12 @@ test "upgrade backend: a no-op judges a pre-release pin already in the file by i
     try testing.expectEqualStrings("0.60.0-rc.1", fv.backend_version);
 }
 
-test "upgrade backend: .backend sharing a line with a later last field keeps valid separators" {
-    var ar = Arena.init();
-    defer ar.deinit();
-    const pkg = ".backend_package = .{ .name = \"null\", .repo = \"github.com/labelle-toolkit/labelle-null\", .version = \"0.99.0\" }";
-    const Case = struct { src: []const u8, want: []const u8 };
-    const cases = [_]Case{
-        // The reported layout: `.backend` and a final no-comma field on one line.
-        .{
-            .src = ".{\n    .name = \"g\",\n    .backend = .null, .title = \"T\"\n}\n",
-            .want = ".{\n    .name = \"g\",\n    .backend = .null, " ++ pkg ++ ", .title = \"T\"\n}\n",
-        },
-        // ...with a trailing comment on that line.
-        .{
-            .src = ".{\n    .name = \"g\",\n    .backend = .null, .title = \"T\" // t\n}\n",
-            .want = ".{\n    .name = \"g\",\n    .backend = .null, " ++ pkg ++ ", .title = \"T\" // t\n}\n",
-        },
-        // `.backend` last, no trailing comma, trailing comment.
-        .{
-            .src = ".{\n    .name = \"g\",\n    .backend = .null // renderer\n}\n",
-            .want = ".{\n    .name = \"g\",\n    .backend = .null, // renderer\n    " ++ pkg ++ ",\n}\n",
-        },
-        // `.backend` alone on its line with a comment after the comma.
-        .{
-            .src = ".{\n    .name = \"g\",\n    .backend = .null, // renderer\n    .title = \"T\",\n}\n",
-            .want = ".{\n    .name = \"g\",\n    .backend = .null, // renderer\n    " ++ pkg ++ ",\n    .title = \"T\",\n}\n",
-        },
-        // Single-line struct, `.backend` last / in the middle.
-        .{ .src = ".{ .name = \"g\", .backend = .null }", .want = ".{ .name = \"g\", .backend = .null, " ++ pkg ++ " }" },
-        .{ .src = ".{ .name = \"g\", .backend = .null, .title = \"T\" }", .want = ".{ .name = \"g\", .backend = .null, " ++ pkg ++ ", .title = \"T\" }" },
-        // `.backend` then a multi-line nested field on the same line.
-        .{
-            .src = ".{\n    .backend = .null, .layers = .{\n        .{ .name = \"hud\", .order = 0, .space = .screen },\n    },\n    .name = \"g\",\n}\n",
-            .want = ".{\n    .backend = .null, " ++ pkg ++ ", .layers = .{\n        .{ .name = \"hud\", .order = 0, .space = .screen },\n    },\n    .name = \"g\",\n}\n",
-        },
-    };
-    for (cases) |c| {
-        errdefer std.debug.print("input:\n{s}\n", .{c.src});
-        const out = try plan(ar.a(), c.src, "0.99.0");
-        try testing.expectEqual(Outcome.Kind.rewrite, out.kind);
-        try testing.expectEqualStrings(c.want, out.content);
-        // And it parses back to the pinned package (roundTrips ran too).
-        try testing.expectEqualStrings("0.99.0", (try parse(ar.a(), out.content)).backend_package.?.version);
-    }
-}
-
-test "upgrade backend: a first-party .backend_package with no .version gets the default inserted by a bare run" {
+test "upgrade backend: a first-party .backend_package with no .version gets the latest release by a bare run" {
     var ar = Arena.init();
     defer ar.deinit();
     const src =
         \\.{
         \\    .name = "g",
-        \\    .backend = .null,
         \\    .backend_package = .{
         \\        .name = "null",
         \\        .repo = "github.com/labelle-toolkit/labelle-null",
@@ -1058,13 +1058,12 @@ test "upgrade backend: a first-party .backend_package with no .version gets the 
         \\}
     ;
     // Mechanism: the parser really does hand us "" for the omitted field.
-    try testing.expectEqualStrings("", (try parse(ar.a(), src)).backend_package.?.version);
-    const out = try plan(ar.a(), src, null);
+    try testing.expectEqualStrings("", (try parse(ar.a(), src)).backend_package.version);
+    const out = try planLatest(ar.a(), src, null);
     try testing.expectEqual(Outcome.Kind.rewrite, out.kind);
     try testing.expectEqualStrings(
         \\.{
         \\    .name = "g",
-        \\    .backend = .null,
         \\    .backend_package = .{
         \\        .name = "null",
         \\        .repo = "github.com/labelle-toolkit/labelle-null",
@@ -1075,7 +1074,7 @@ test "upgrade backend: a first-party .backend_package with no .version gets the 
         \\}
     , out.content);
     // ...and a second bare run is a no-op.
-    try testing.expectEqual(Outcome.Kind.noop, (try plan(ar.a(), out.content, null)).kind);
+    try testing.expectEqual(Outcome.Kind.noop, (try planLatest(ar.a(), out.content, null)).kind);
 }
 
 test "upgrade backend: comments, strings and enum literals spelling the field are not matched" {
@@ -1085,11 +1084,10 @@ test "upgrade backend: comments, strings and enum literals spelling the field ar
         \\.{
         \\    // .backend_package = .{ .name = "x", .version = "0.0.1" },
         \\    .name = ".backend_package = .{",
-        \\    .backend = .null,
         \\    .backend_package = .{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.6.0" },
         \\}
     ;
-    const out = try plan(ar.a(), src, "0.7.0");
+    const out = try planLatest(ar.a(), src, "0.7.0");
     try testing.expectEqualStrings(try std.mem.replaceOwned(u8, ar.a(), src, "\"0.6.0\"", "\"0.7.0\""), out.content);
 }
 
@@ -1102,7 +1100,7 @@ test "a no-op upgrade says when the installed backend's manifest does not parse 
     try tmp.dir.createDirPath(testing.io, "be");
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "be/backend.manifest.v2.zon", .data = ".{ .manifest_version = 2, .oops" });
     const dir = try tmp.dir.realPathFileAlloc(testing.io, ".", a);
-    const out = try planWith(a, ".{ .name = \"g\", .backend_package = .{ .name = \"acme\", .repo = \"local:be\", .version = \"\" } }", null, .{ .installed = dir });
+    const out = try planWith(a, ".{ .name = \"g\", .backend_package = .{ .name = \"acme\", .repo = \"local:be\", .version = \"\" } }", null, .{ .requires = .{ .installed = dir } });
     try testing.expectEqual(Outcome.Kind.noop, out.kind);
     try testing.expectEqual(@as(usize, 1), out.warnings.len);
     try testing.expect(std.mem.indexOf(u8, out.warnings[0], "were not checked") != null);

@@ -10,7 +10,8 @@
     // No window / GPU / display server needed to build OR run it. ecs
     // stays zig_ecs because the tick flow does a real GetComponent /
     // SetField round-trip on the entity's Position.
-    .backend = .null,
+    .backend_package = .{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.5.0" },
+    .tests_backend_package = .{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.5.0" },
     .y_axis = .up,
     .ecs = .zig_ecs,
     .initial_prefab = "main",

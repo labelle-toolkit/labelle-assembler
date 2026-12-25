@@ -139,8 +139,8 @@ class Run:
         (d / 'project.labelle').write_text(f'''.{{
     .name = "{name.replace('-', '_')}",
     .title = "assembler#997 {name}",
-    .backend = .bgfx,
     .backend_package = .{{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "{bgfx}" }},
+    .tests_backend_package = .{{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.5.0" }},
     .y_axis = .up,
     .ecs = .mock,
     .states = .{{"playing"}},

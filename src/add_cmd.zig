@@ -858,7 +858,7 @@ test "scaffoldPack auto-registers the pack in an existing project.labelle" {
         .sub_path = "project.labelle",
         .data =
         \\.{
-        \\    .name = "demo",
+        \\    .name = "demo", .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.59.2" },
         \\    .plugins = .{},
         \\}
         \\
@@ -901,7 +901,7 @@ test "scaffoldPack registers into a populated .plugins tuple" {
         .sub_path = "project.labelle",
         .data =
         \\.{
-        \\    .name = "demo",
+        \\    .name = "demo", .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.59.2" },
         \\    .plugins = .{
         \\        .{ .name = "existing", .repo = "@libs/existing" },
         \\    },

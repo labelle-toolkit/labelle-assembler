@@ -38,6 +38,7 @@
 //! render a report whose `schema` it does not recognise.
 
 const std = @import("std");
+const legacy_backends = @import("legacy_backends.zig");
 const gen = @import("root.zig");
 const generation = @import("generation.zig");
 
@@ -285,7 +286,7 @@ test "freshness: a sidecar from an EARLIER generate is refused, not served" {
     const io = std.testing.io;
     const dir = try tmp.dir.realPathFileAlloc(io, ".", arena);
 
-    const cfg: gen.ProjectConfig = .{ .y_axis = .up, .name = "fresh", .backend = .sdl, .ecs = .mock };
+    const cfg: gen.ProjectConfig = .{ .y_axis = .up, .name = "fresh", .backend_package = legacy_backends.lastDefault(.sdl), .ecs = .mock };
     const first = try generation.advance(arena, dir);
     try hook_routes.emitSidecar(std.testing.allocator, dir, .{
         .cfg = cfg,
@@ -314,7 +315,7 @@ test "freshness: a sidecar with no stamp is refused as unverifiable" {
     const io = std.testing.io;
     const dir = try tmp.dir.realPathFileAlloc(io, ".", arena);
 
-    const cfg: gen.ProjectConfig = .{ .y_axis = .up, .name = "legacy", .backend = .sdl, .ecs = .mock };
+    const cfg: gen.ProjectConfig = .{ .y_axis = .up, .name = "legacy", .backend_package = legacy_backends.lastDefault(.sdl), .ecs = .mock };
     _ = try generation.advance(arena, dir);
     // A LEGACY sidecar: written before the stamp existed, so `null` token.
     try hook_routes.emitSidecar(std.testing.allocator, dir, .{
@@ -437,7 +438,7 @@ test "renderRoutes: renders both forms, and a filter narrows without renumbering
     });
     const dir = try tmp.dir.realPathFileAlloc(io, ".", arena);
 
-    const cfg: gen.ProjectConfig = .{ .y_axis = .up, .name = "routes-cmd", .backend = .sdl, .ecs = .mock };
+    const cfg: gen.ProjectConfig = .{ .y_axis = .up, .name = "routes-cmd", .backend_package = legacy_backends.lastDefault(.sdl), .ecs = .mock };
     // The sidecar is only readable when its stamp matches the marker, so
     // the fixture has to advance one exactly as `generate` does.
     const token = try generation.advance(arena, dir);

@@ -26,6 +26,7 @@
 //! byte-identical build.zig.
 
 const std = @import("std");
+const legacy_backends = @import("legacy_backends.zig");
 const config = @import("config.zig");
 const cache = @import("cache.zig");
 const zon_owned = @import("zon_owned.zig");
@@ -284,17 +285,17 @@ test "select: finds the provider on disk; a declared provider without its hook f
     };
 
     // Declared, but platform.hook.zig is missing.
-    try testing.expectError(error.PlatformHookMissing, select(testing.allocator, .{ .name = "t", .platform = .android, .plugins = &plugins }, project_dir));
+    try testing.expectError(error.PlatformHookMissing, select(testing.allocator, .{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "t", .platform = .android, .plugins = &plugins }, project_dir));
 
     try writeFile(tmp.dir, "prov/platform.hook.zig", "// hook\n");
-    const s = (try select(testing.allocator, .{ .name = "t", .platform = .android, .plugins = &plugins }, project_dir)).?;
+    const s = (try select(testing.allocator, .{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "t", .platform = .android, .plugins = &plugins }, project_dir)).?;
     defer s.deinit(testing.allocator);
     try testing.expectEqualStrings("prov", s.plugin_name);
     try testing.expectEqualStrings("prov_rt", s.module.?);
     try testing.expect(std.mem.endsWith(u8, s.hook_path, HOOK_FILENAME));
 
     // The same project generating for desktop has no provider.
-    try testing.expect((try select(testing.allocator, .{ .name = "t", .platform = .desktop, .plugins = &plugins }, project_dir)) == null);
+    try testing.expect((try select(testing.allocator, .{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "t", .platform = .desktop, .plugins = &plugins }, project_dir)) == null);
 
     // Staging copies the hook under the fixed sibling name.
     try tmp.dir.createDirPath(io, "out");

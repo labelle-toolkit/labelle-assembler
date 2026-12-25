@@ -2,7 +2,7 @@
 //! `android_moved_keys.zig` pattern).
 //!
 //! sokol (labelle-assembler#914) and raylib (labelle-assembler#941) were
-//! removed from labelle (Epic #913): neither is a `config.Backend` tag any
+//! removed from labelle (Epic #913): neither is a `legacy_backends.Backend` tag any
 //! more, so `.backend = .sokol` would otherwise fail the strict typed parse
 //! with a bare "enum 'Backend' has no member named 'sokol'" that reads like a
 //! typo. This pre-pass names the backend, says it was removed, and points at
@@ -11,6 +11,7 @@
 
 const std = @import("std");
 const config = @import("config.zig");
+const legacy_backends = @import("legacy_backends.zig");
 
 pub const Removed = struct {
     /// The former `.backend` enum tag / `--backend` value.
@@ -119,7 +120,7 @@ fn lookupRepo(repo: []const u8) ?Removed {
 pub fn writeHint(w: *std.Io.Writer, r: Removed) std.Io.Writer.Error!void {
     try w.print(
         "the {s} backend was removed from labelle ({s}); " ++
-            "switch to another backend, e.g. `.backend = .{s}`",
+            "switch to another backend, e.g. labelle-{s}, in `.backend_package`",
         .{ r.name, r.issue, r.replacement },
     );
 }
@@ -152,11 +153,11 @@ fn hintAlloc(gpa: std.mem.Allocator, r: Removed) error{OutOfMemory}![]u8 {
 
 const testing = std.testing;
 
-test "removed backends: none of them is still a config.Backend tag" {
+test "removed backends: none of them is still a legacy_backends.Backend tag" {
     for (removed) |r| {
-        try testing.expect(std.meta.stringToEnum(config.Backend, r.name) == null);
+        try testing.expect(std.meta.stringToEnum(legacy_backends.Backend, r.name) == null);
         // The replacement must be a real backend.
-        try testing.expect(std.meta.stringToEnum(config.Backend, r.replacement) != null);
+        try testing.expect(std.meta.stringToEnum(legacy_backends.Backend, r.replacement) != null);
     }
 }
 
@@ -175,7 +176,7 @@ test "removed backends: .backend = .raylib is named, with the replacement and it
     var w: std.Io.Writer = .fixed(&buf);
     try writeHint(&w, lookup("raylib").?);
     try testing.expectEqualStrings(
-        "the raylib backend was removed from labelle (labelle-assembler#941); switch to another backend, e.g. `.backend = .bgfx`",
+        "the raylib backend was removed from labelle (labelle-assembler#941); switch to another backend, e.g. labelle-bgfx, in `.backend_package`",
         w.buffered(),
     );
 }
@@ -218,7 +219,7 @@ test "removed backends: .backend = .sokol is named, with the replacement" {
     var w: std.Io.Writer = .fixed(&buf);
     try writeHint(&w, lookup("sokol").?);
     try testing.expect(std.mem.indexOf(u8, w.buffered(), "the sokol backend was removed from labelle (labelle-assembler#914)") != null);
-    try testing.expect(std.mem.indexOf(u8, w.buffered(), "`.backend = .bgfx`") != null);
+    try testing.expect(std.mem.indexOf(u8, w.buffered(), "labelle-bgfx, in `.backend_package`") != null);
 }
 
 test "removed backends: a .backend_package pointing at the official labelle-sokol is named too" {
@@ -336,8 +337,8 @@ test "removed backends: a fork or local: checkout of labelle-raylib/-sokol parse
     };
     for (srcs) |src| {
         const cfg = try plugin_params.parseProjectConfig(arena.allocator(), src);
-        // External: `requireManifestIfExternal` still demands its manifest.
-        try testing.expect(cfg.isExternal());
+        // `requireManifestIfExternal` still demands its manifest.
+        try testing.expect(cfg.backend_package.repo.len != 0);
     }
     // The official repository is still refused.
     try testing.expectError(error.BackendRemoved, plugin_params.parseProjectConfig(
@@ -357,5 +358,5 @@ test "removed backends: a hint longer than any fixed buffer is written in full (
     defer testing.allocator.free(hint);
     try testing.expect(hint.len > 400);
     try testing.expect(std.mem.indexOf(u8, hint, long_issue) != null);
-    try testing.expect(std.mem.endsWith(u8, hint, "`.backend = .bgfx`"));
+    try testing.expect(std.mem.endsWith(u8, hint, "labelle-bgfx, in `.backend_package`"));
 }

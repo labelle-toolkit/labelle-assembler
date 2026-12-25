@@ -25,7 +25,8 @@
     .width = 320,
     .height = 240,
     .target_fps = 60,
-    .backend = .null,
+    .backend_package = .{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.5.0" },
+    .tests_backend_package = .{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.5.0" },
     .y_axis = .up,
     // No ECS gameplay — the demo is purely the event bus, so the mock
     // backend keeps it minimal.

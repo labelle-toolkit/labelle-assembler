@@ -9,6 +9,7 @@
 //! literals). Re-exported (indirectly) via the `manifest.zig` barrel.
 
 const std = @import("std");
+const legacy_backends = @import("../legacy_backends.zig");
 const config = @import("../config.zig");
 const script_scanner = @import("../script_scanner.zig");
 const scan = @import("../codegen/scan.zig");
@@ -742,6 +743,7 @@ test "writeManifestJson: round-trips through std.json with index + realms" {
     };
 
     const cfg = ProjectConfig{
+        .backend_package = legacy_backends.lastDefault(.bgfx),
         .name = "demo",
         .plugins = &.{.{ .name = "box2d", .version = "1.2.3" }},
     };
@@ -814,6 +816,7 @@ test "writeManifestJson: engine realm emitted + realm-qualified contracts + scri
     const game_events = [_]StructDecl{.{ .name = "WorkerSleepStart", .save = null, .visibility = null, .fields = &.{} }};
 
     const cfg = ProjectConfig{
+        .backend_package = legacy_backends.lastDefault(.bgfx),
         .name = "demo",
         .plugins = &.{.{ .name = "box2d", .version = "1.2.3" }},
     };
@@ -898,6 +901,7 @@ test "writeManifestJson: pack realm — tier, emitted names, visibility, exposes
     };
 
     const cfg = ProjectConfig{
+        .backend_package = legacy_backends.lastDefault(.bgfx),
         .name = "demo",
         .plugins = &.{
             .{ .name = "citizens", .version = "0.1.0" },
