@@ -883,12 +883,16 @@ pub fn requireEngineTracingSupport(
 
 /// `error.PluginNotInstalled` when `plugin` resolves to a directory that does
 /// not exist (a remote plugin not fetched into the package cache yet, or a
-/// `local:` path that points nowhere), so the caller does not read the missing
-/// manifest as "declares no `.params_schema`" (#979).
+/// `local:` path that points nowhere), so the caller does not
+/// read the missing manifest as "declares no `.params_schema`" (#979). A
+/// remote plugin whose archive IS cached but has no `.subdir` inside it is
+/// `error.PluginSubdirNotFound`: installing again would not change anything.
 fn requirePluginOnDisk(allocator: std.mem.Allocator, plugin: config.PluginDep, game_dir: []const u8) !void {
+    const io = config.globalIo();
+    const cwd = std.Io.Dir.cwd();
     const plugin_dir = try cache.resolvePlugin(allocator, plugin, game_dir);
     defer allocator.free(plugin_dir);
-    std.Io.Dir.cwd().access(config.globalIo(), plugin_dir, .{}) catch |err| switch (err) {
+    cwd.access(io, plugin_dir, .{}) catch |err| switch (err) {
         error.FileNotFound => {
             if (plugin.isLocal()) {
                 std.debug.print(
@@ -896,13 +900,25 @@ fn requirePluginOnDisk(allocator: std.mem.Allocator, plugin: config.PluginDep, g
                         "  fix the plugin's `.repo` path in project.labelle.\n",
                     .{ plugin.name, plugin_dir },
                 );
-            } else {
-                std.debug.print(
-                    "labelle-assembler: plugin '{s}' sets params, but the plugin is not installed (nothing at {s}), so its `.params_schema` cannot be read.\n" ++
-                        "  run `labelle-assembler install --project-root <project>` (or `labelle install`), then generate again.\n",
-                    .{ plugin.name, plugin_dir },
-                );
+                return error.PluginNotInstalled;
             }
+            if (plugin.subdir.len != 0) {
+                const archive = try cache.pluginVersionPath(allocator, plugin);
+                defer allocator.free(archive);
+                if (cwd.access(io, archive, .{})) |_| {
+                    std.debug.print(
+                        "labelle-assembler: plugin '{s}' sets params, but its `.subdir = \"{s}\"` is not in the installed archive {s}.\n" ++
+                            "  fix `.subdir` in project.labelle (or pin a version that has it); installing again will not help.\n",
+                        .{ plugin.name, plugin.subdir, archive },
+                    );
+                    return error.PluginSubdirNotFound;
+                } else |_| {}
+            }
+            std.debug.print(
+                "labelle-assembler: plugin '{s}' sets params, but the plugin is not installed (nothing at {s}), so its `.params_schema` cannot be read.\n" ++
+                    "  run `labelle-assembler install --project-root <project>` (or `labelle install`), then generate again.\n",
+                .{ plugin.name, plugin_dir },
+            );
             return error.PluginNotInstalled;
         },
         else => return err,
@@ -2329,4 +2345,36 @@ test "generate rejects an authored texture_fallback before writing anything (cod
     defer out.close(tio);
     var it = out.iterate();
     try testing.expect((try it.next(tio)) == null);
+}
+
+test "requirePluginOnDisk: a cached archive without the declared .subdir is PluginSubdirNotFound, not 'not installed' (#979 review)" {
+    const alloc = std.testing.allocator;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const home = try tmp.dir.realPathFileAlloc(std.testing.io, ".", alloc);
+    defer alloc.free(home);
+    cache.cacheEnv.setCacheRootForTesting(home);
+    defer cache.cacheEnv.setCacheRootForTesting(null);
+
+    const plugin: config.PluginDep = .{
+        .name = "fsm",
+        .repo = "github.com/acme/fsm-979",
+        .version = "1.0.0",
+        .subdir = "plugins/fsm",
+    };
+    // Nothing cached yet: "not installed".
+    try std.testing.expectError(error.PluginNotInstalled, requirePluginOnDisk(alloc, plugin, home));
+
+    // The archive is cached, but the subdir is not in it: installing again
+    // would not help, so say so.
+    const archive = try cache.pluginVersionPath(alloc, plugin);
+    defer alloc.free(archive);
+    try std.Io.Dir.cwd().createDirPath(std.testing.io, archive);
+    try std.testing.expectError(error.PluginSubdirNotFound, requirePluginOnDisk(alloc, plugin, home));
+
+    // The subdir exists: the plugin is on disk.
+    const plugin_root = try std.fs.path.join(alloc, &.{ archive, plugin.subdir });
+    defer alloc.free(plugin_root);
+    try std.Io.Dir.cwd().createDirPath(std.testing.io, plugin_root);
+    try requirePluginOnDisk(alloc, plugin, home);
 }
