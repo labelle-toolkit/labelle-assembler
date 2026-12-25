@@ -81,13 +81,21 @@ pub fn writeHint(w: *std.Io.Writer, key: []const u8) std.Io.Writer.Error!void {
 /// source's `.android` block carries a moved packaging key.
 pub fn check(gpa: std.mem.Allocator, source: [:0]const u8) !void {
     const key = (try findMovedKey(gpa, source)) orelse return;
-    var buf: [256]u8 = undefined;
-    var w: std.Io.Writer = .fixed(&buf);
-    writeHint(&w, key) catch {};
+    const hint = try hintAlloc(gpa, key);
+    defer gpa.free(hint);
     // `warn`, not `err`: like the typed parse's diagnostic, this is the
     // DETAIL of a failure the command layer reports as an error.
-    std.log.warn("project.labelle: {s}", .{w.buffered()});
+    std.log.warn("project.labelle: {s}", .{hint});
     return error.AndroidKeyMovedToProvider;
+}
+
+/// The full hint, allocated: no fixed buffer, so a longer hint is never cut
+/// off (labelle-assembler#976, as #950 did for removed_backends). Caller owns the result.
+fn hintAlloc(gpa: std.mem.Allocator, arg: []const u8) error{OutOfMemory}![]u8 {
+    var aw: std.Io.Writer.Allocating = .init(gpa);
+    errdefer aw.deinit();
+    writeHint(&aw.writer, arg) catch return error.OutOfMemory;
+    return aw.toOwnedSlice();
 }
 
 // ============================================================================
@@ -131,4 +139,12 @@ test "android moved keys: a typo is left to the strict typed parse" {
     try testing.expect((try findMovedKey(testing.allocator, ".{ .android = .{ .immersiv_mode = true } }")) == null);
     // Malformed ZON → null, never a crash or a misleading hint.
     try testing.expect((try findMovedKey(testing.allocator, ".{ .android = .{ .package_name = }")) == null);
+}
+
+test "android moved keys: a hint longer than the old 256-byte buffer is not cut off (#976)" {
+    const long_key = &@as([300]u8, @splat('k'));
+    const hint = try hintAlloc(testing.allocator, long_key);
+    defer testing.allocator.free(hint);
+    try testing.expect(hint.len > 600);
+    try testing.expect(std.mem.endsWith(u8, hint, "(labelle-android provider; see labelle-cli#405)"));
 }

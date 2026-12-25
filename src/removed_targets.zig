@@ -126,13 +126,21 @@ pub fn writeHint(w: *std.Io.Writer, f: Found) std.Io.Writer.Error!void {
 /// a removed target.
 pub fn check(gpa: std.mem.Allocator, source: [:0]const u8) !void {
     const f = (try findRemovedTarget(gpa, source)) orelse return;
-    var buf: [384]u8 = undefined;
-    var w: std.Io.Writer = .fixed(&buf);
-    writeHint(&w, f) catch {};
+    const hint = try hintAlloc(gpa, f);
+    defer gpa.free(hint);
     // `warn`, not `err`: like the typed parse's diagnostic, this is the
     // DETAIL of a failure the command layer reports as an error.
-    std.log.warn("project.labelle: {s}", .{w.buffered()});
+    std.log.warn("project.labelle: {s}", .{hint});
     return error.TargetRemoved;
+}
+
+/// The full hint, allocated: no fixed buffer, so a longer hint is never cut
+/// off (labelle-assembler#976, as #950 did for removed_backends). Caller owns the result.
+fn hintAlloc(gpa: std.mem.Allocator, arg: Found) error{OutOfMemory}![]u8 {
+    var aw: std.Io.Writer.Allocating = .init(gpa);
+    errdefer aw.deinit();
+    writeHint(&aw.writer, arg) catch return error.OutOfMemory;
+    return aw.toOwnedSlice();
 }
 
 /// Keys of the warnings already logged in this process (`firstTime`).
@@ -232,10 +240,10 @@ pub fn writeManifestHint(w: *std.Io.Writer, u: ManifestUse) std.Io.Writer.Error!
 /// manifest still declares a removed target.
 pub fn checkBackendManifest(gpa: std.mem.Allocator, source: [:0]const u8, label: []const u8) !void {
     const u = (try findInBackendManifest(gpa, source)) orelse return;
-    var buf: [384]u8 = undefined;
-    var w: std.Io.Writer = .fixed(&buf);
-    writeManifestHint(&w, u) catch {};
-    std.log.warn("labelle-assembler: {s} {s}", .{ label, w.buffered() });
+    var aw: std.Io.Writer.Allocating = .init(gpa);
+    defer aw.deinit();
+    writeManifestHint(&aw.writer, u) catch return error.OutOfMemory;
+    std.log.warn("labelle-assembler: {s} {s}", .{ label, aw.written() });
     return error.BackendManifestDeclaresRemovedTarget;
 }
 
@@ -374,4 +382,13 @@ test "removed targets: a backend manifest that declares ios is named (#951)" {
         ".{ .manifest_version = 2, .platforms = }",
     };
     for (ok) |src| try checkBackendManifest(testing.allocator, src, "backend.manifest.v2.zon");
+}
+
+test "removed targets: a hint longer than the old 384-byte buffer is not cut off (#976)" {
+    const long = Removed{ .name = &@as([200]u8, @splat('t')), .why = &@as([200]u8, @splat('w')), .issue = "labelle-assembler#976" };
+    const hint = try hintAlloc(testing.allocator, .{ .target = long, .use = .block });
+    defer testing.allocator.free(hint);
+    try testing.expect(hint.len > 600);
+    try testing.expect(std.mem.endsWith(u8, hint, "` block."));
+    try testing.expect(std.mem.indexOf(u8, hint, long.why) != null);
 }
