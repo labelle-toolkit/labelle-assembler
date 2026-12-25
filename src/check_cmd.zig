@@ -106,7 +106,7 @@ pub fn cmdCheck(allocator: std.mem.Allocator, io: std.Io, args: *std.process.Arg
                 // An old release can be unreadable and below the minimum:
                 // the tables' message is the one that says what to do.
                 version_floors.enforce(cfg, "labelle-assembler check", null) catch {};
-                std.log.err("labelle-assembler check: the installed backend '{s}' has a backend.manifest.v2.zon that does not parse, so its version requirements are unknown (in '{s}')", .{ cfg.backendName(), root });
+                std.log.err("labelle-assembler check: the installed backend '{s}' has a backend.manifest.v2.zon that cannot be read or does not parse, so its version requirements are unknown (in '{s}')", .{ cfg.backendName(), root });
                 std.process.exit(2);
             },
         };

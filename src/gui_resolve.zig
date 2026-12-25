@@ -9,6 +9,8 @@ const zon_owned = @import("zon_owned.zig");
 const config = @import("config.zig");
 const cache = @import("cache.zig");
 const provider_requires = @import("provider_requires.zig");
+const backend_registry = @import("backend_registry.zig");
+const manifest_v2 = @import("codegen/manifest_v2.zig");
 
 /// Logs a resolution failure for the user. Silent under `zig test`: the
 /// test runner fails any test that logs at error level, and the error-path
@@ -66,7 +68,14 @@ pub fn resolveGuiPlugin(allocator: std.mem.Allocator, cfg: *config.ProjectConfig
         // Only a plugin with ID-keyed bridges needs the backend's ID.
         var id_arena = std.heap.ArenaAllocator.init(allocator);
         defer id_arena.deinit();
-        const id = if (manifest.backend_bridges.len == 0) null else try provider_requires.providerId(id_arena.allocator(), cfg.*, project_dir);
+        const id = if (manifest.backend_bridges.len == 0) null else provider_requires.providerId(id_arena.allocator(), cfg.*, project_dir) catch |err| {
+            // `generate` stops here, before the check that names the file.
+            if (err == error.BackendManifestParseError) {
+                const dir = backend_registry.resolveBackendPackage(id_arena.allocator(), cfg.*, project_dir) catch "?";
+                std.debug.print("labelle: the manifest of backend '{s}' cannot be read or does not parse: {s}{s}{s}\n", .{ cfg.backendName(), dir, std.fs.path.sep_str, manifest_v2.V2_MANIFEST_NAME });
+            }
+            return err;
+        };
 
         const bridge_def = selectBridge(manifest, id, cfg.backendName()) orelse {
             std.debug.print("labelle: GUI plugin '{s}' requires a bridge for backend '{s}', but none is declared in gui.labelle.\n", .{ manifest.name, cfg.backendName() });

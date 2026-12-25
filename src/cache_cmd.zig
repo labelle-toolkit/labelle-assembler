@@ -735,7 +735,7 @@ pub fn cmdUpgrade(allocator: std.mem.Allocator, io: std.Io, args: *std.process.A
             // Its floors are unknown, so say so. Not refused: these commands
             // cannot repair the backend, and `generate` stops on it.
             error.BackendManifestParseError => blk: {
-                std.log.warn("labelle-assembler upgrade: the installed backend '{s}' has a backend.manifest.v2.zon that does not parse; its own version requirements were not checked", .{current.backendName()});
+                std.log.warn("labelle-assembler upgrade: the installed backend '{s}' has a backend.manifest.v2.zon that cannot be read or does not parse; its own version requirements were not checked", .{current.backendName()});
                 break :blk null;
             },
         };

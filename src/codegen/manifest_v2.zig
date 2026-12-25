@@ -173,8 +173,9 @@ pub const BackendManifestV2 = struct {
         pub const Floor = struct {
             /// `MAJOR.MINOR.PATCH`.
             at_least: []const u8,
-            /// The reason, as the diagnostic prints it.
-            why: []const u8,
+            /// The reason, as the diagnostic prints it. Optional, but
+            /// without it the user only learns the number.
+            why: []const u8 = "",
         };
 
         /// The first `.at_least` that is not a plain MAJOR.MINOR.PATCH, or

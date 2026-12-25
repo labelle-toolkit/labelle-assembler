@@ -1002,12 +1002,20 @@ fn strictestCore(r: Requires) error{UnparsableVersionPin}!?[]const u8 {
 /// backend can write any length, and one that overflows would replace the
 /// whole message, floor and pin included.
 fn shortWhy(why: []const u8) []const u8 {
+    if (why.len == 0) return "declared by the backend";
     const max = 240;
     if (why.len <= max) return why;
     var end: usize = max;
     // Not in the middle of a UTF-8 sequence.
     while (end > 0 and why[end] & 0xC0 == 0x80) end -= 1;
     return why[0..end];
+}
+
+test "a floor without .why still reads well (#1052 review)" {
+    const cfg: config.ProjectConfig = .{ .name = "g", .backend_package = .{ .name = "acme", .repo = "github.com/acme/render", .version = "1.0.0" }, .core_version = "3.0.0" };
+    const v = (try configBackendCoreFloorViolationWith(cfg, .{ .core = .{ .at_least = "3.2.0" } })).?;
+    var buf: [512]u8 = undefined;
+    try std.testing.expect(std.mem.indexOf(u8, v.describe(&buf), "got 3.0.0 (declared by the backend)") != null);
 }
 
 test "a very long .why is cut, not the whole diagnostic (#1052 review)" {

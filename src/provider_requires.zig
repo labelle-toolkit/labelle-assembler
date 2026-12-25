@@ -38,14 +38,18 @@ pub const Error = error{ OutOfMemory, BackendManifestParseError };
 /// schema it no longer (or does not yet) support, which the minimum-release
 /// tables and `generate` explain better.
 ///
-/// A manifest that is there and does not PARSE is an error, never null: its
+/// A manifest that is there and cannot be read or parsed is an error, never null: its
 /// floors are unknown, and judging the project as if it had none would pass
 /// a pairing the backend refuses.
 pub fn manifest(arena: std.mem.Allocator, cfg: config.ProjectConfig, project_dir: []const u8) Error!?manifest_v2.BackendManifestV2 {
     return manifest_v2.loadNamedManifest(arena, cfg, project_dir, manifest_v2.V2_MANIFEST_NAME) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         error.BackendManifestParseError => return error.BackendManifestParseError,
-        else => null,
+        // There, but not readable: its floors are just as unknown.
+        else => |e| switch (@as(anyerror, e)) {
+            error.AccessDenied, error.PermissionDenied, error.IsDir, error.StreamTooLong, error.InputOutput => return error.BackendManifestParseError,
+            else => null,
+        },
     };
 }
 
@@ -128,6 +132,18 @@ test "an installed manifest that does not parse is an error, not 'no requirement
     defer tmp.cleanup();
     // The core floor is valid; the Android one is not.
     try installBackend(&tmp, ".requires = .{ .core = .{ .at_least = \"3.2.0\", .why = \"w\" }, .android = .{ .assembler = .{ .at_least = \"soon\", .why = \"w\" } } },");
+    const dir = try tmp.dir.realPathFileAlloc(testing.io, ".", a);
+    try testing.expectError(error.BackendManifestParseError, (Source{ .installed = dir }).requires(a, localCfg()));
+}
+
+test "an installed manifest that cannot be read is an error too (#1052 review)" {
+    var ar = std.heap.ArenaAllocator.init(testing.allocator);
+    defer ar.deinit();
+    const a = ar.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    // Over the reader's 64 KiB limit: present, never parsed.
+    try installBackend(&tmp, "// " ++ @as([70 * 1024]u8, @splat('x')));
     const dir = try tmp.dir.realPathFileAlloc(testing.io, ".", a);
     try testing.expectError(error.BackendManifestParseError, (Source{ .installed = dir }).requires(a, localCfg()));
 }

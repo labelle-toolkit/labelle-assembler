@@ -106,8 +106,15 @@ pub fn planWith(a: std.mem.Allocator, content: []const u8, requested: ?[]const u
 fn currentFloorWarnings(a: std.mem.Allocator, cfg: ProjectConfig, src: provider_requires.Source) ![]const []const u8 {
     // A pre-release pin already in the file is judged as its
     // MAJOR.MINOR.PATCH by the table itself (`config.parsePin`), not skipped.
-    const v = version_floors.verdictWith(cfg, src.requires(a, cfg) catch null) catch return &.{};
     var warnings: std.ArrayList([]const u8) = .empty;
+    const requires = src.requires(a, cfg) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.BackendManifestParseError => blk: {
+            try warnings.append(a, try a.print("the installed backend '{s}' has a backend.manifest.v2.zon that cannot be read or does not parse; its own version requirements were not checked", .{cfg.backendName()}));
+            break :blk null;
+        },
+    };
+    const v = version_floors.verdictWith(cfg, requires) catch return warnings.items;
     if (v.backend) |b| {
         var buf: [512]u8 = undefined;
         try warnings.append(a, try a.print("this project's current backend/core pairing already trips a floor: {s}", .{b.describe(&buf)}));
@@ -215,7 +222,7 @@ fn planShorthand(a: std.mem.Allocator, content: []const u8, cfg: ProjectConfig, 
 fn floorGate(a: std.mem.Allocator, prospective: ProjectConfig, warnings: *std.ArrayList([]const u8), src: provider_requires.Source) !?Outcome {
     const requires = src.requires(a, prospective) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
-        error.BackendManifestParseError => return try refuse(a, 2, "backend package '{s}' {s} is in the cache, but its backend.manifest.v2.zon does not parse. Choose another version", .{ prospective.backendName(), prospective.backend_package.?.version }),
+        error.BackendManifestParseError => return try refuse(a, 2, "backend package '{s}' {s} is in the cache, but its backend.manifest.v2.zon cannot be read or does not parse. Choose another version", .{ prospective.backendName(), prospective.backend_package.?.version }),
     };
     const v = version_floors.verdictWith(prospective, requires) catch |err| return try refuse(a, 2, "version pins: {s}", .{@errorName(err)});
     if (v.backend) |b| {
@@ -1084,4 +1091,19 @@ test "upgrade backend: comments, strings and enum literals spelling the field ar
     ;
     const out = try plan(ar.a(), src, "0.7.0");
     try testing.expectEqualStrings(try std.mem.replaceOwned(u8, ar.a(), src, "\"0.6.0\"", "\"0.7.0\""), out.content);
+}
+
+test "a no-op upgrade says when the installed backend's manifest does not parse (#1052 review)" {
+    var ar = std.heap.ArenaAllocator.init(testing.allocator);
+    defer ar.deinit();
+    const a = ar.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(testing.io, "be");
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "be/backend.manifest.v2.zon", .data = ".{ .manifest_version = 2, .oops" });
+    const dir = try tmp.dir.realPathFileAlloc(testing.io, ".", a);
+    const out = try planWith(a, ".{ .name = \"g\", .backend_package = .{ .name = \"acme\", .repo = \"local:be\", .version = \"\" } }", null, .{ .installed = dir });
+    try testing.expectEqual(Outcome.Kind.noop, out.kind);
+    try testing.expectEqual(@as(usize, 1), out.warnings.len);
+    try testing.expect(std.mem.indexOf(u8, out.warnings[0], "were not checked") != null);
 }

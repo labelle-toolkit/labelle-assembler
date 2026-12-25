@@ -28,10 +28,12 @@ In `backend.manifest.v2.zon`:
 
 - State the floors of **this** release only. Each release carries its own.
 - `.at_least` is a plain `MAJOR.MINOR.PATCH`; anything else makes the manifest
-  invalid. `.why` is printed in the message, cut at 240 bytes.
+  invalid. `.why` is optional; it is printed in the message, cut at 240 bytes.
 - A declared `.requires` replaces the assembler's core and Android tables for
   this package. A floor you leave out is not checked, so declare all that apply.
-- Pins that are not releases (`local:`, a branch) are not judged.
+- A `.core_version`, android plugin or `.assembler_version` that is not a
+  release (`local:`, a branch) is not judged. The backend itself may be a
+  `local:` checkout: its manifest still applies.
 - `generate`, `check` and `upgrade` read it from the installed package, and
   never fetch it. A release without the field, or one that is not installed
   yet, is judged by the assembler's tables (`src/version_floors.zig`).
