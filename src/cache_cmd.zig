@@ -476,12 +476,9 @@ pub fn cmdClean(allocator: std.mem.Allocator, io: std.Io, args: *std.process.Arg
             // A concurrent fetch's staging (`.tmp-`) or aside (`.old-`) dir
             // (#912): deleting it makes that fetch fail at its publishing
             // rename. Only an old one is a leftover of a killed fetch (#918).
-            if (isStagingDirName(entry.name)) {
-                const st = pkg_dir.statFile(io, entry.name, .{ .follow_symlinks = false }) catch continue;
-                if (!stagingDirIsStale(st.mtime.nanoseconds, now_ns)) {
-                    std.log.info("  skipping {s}/{s}: a fetch may still be using it", .{ pkg_name, entry.name });
-                    continue;
-                }
+            if (stagingState(pkg_dir, io, entry.name, now_ns) == .live) {
+                std.log.info("  skipping {s}/{s}: a fetch may still be using it", .{ pkg_name, entry.name });
+                continue;
             }
 
             if (dry_run) {
@@ -1155,25 +1152,53 @@ fn readProjectConfig(allocator: std.mem.Allocator, io: std.Io, project_dir: []co
     return try @import("plugin_params.zig").parseProjectConfig(allocator, source);
 }
 
-/// readProjectConfig for `clean`, where no project.labelle is normal:
-/// a missing file yields null. Any other failure (unreadable file, parse
-/// error) is returned, so the caller can tell it apart from "no file" (#962).
 /// How long a `.tmp-`/`.old-` dir must sit untouched before `clean` treats
 /// it as left behind by a killed fetch rather than in use by a live one.
 const staging_stale_ns: i96 = 60 * std.time.ns_per_min;
 
-/// A fetch's staging dir `<ver>.tmp-<hex>` (`env.createUniqueSiblingDir`) or
-/// the aside dir `<ver>.old-<hex>` it moves a stale slot to (`fetch.publishSlot`).
+/// A fetch's staging dir `<ver>.tmp-<16 hex>` (`env.createUniqueSiblingDir`)
+/// or the aside dir `<ver>.old-<16 hex>` it moves a stale slot to
+/// (`fetch.publishSlot`). Anchored to that exact suffix, so a version or
+/// branch name that merely contains `.tmp-`/`.old-` is not mistaken for one.
 fn isStagingDirName(name: []const u8) bool {
-    return std.mem.indexOf(u8, name, ".tmp-") != null or std.mem.indexOf(u8, name, ".old-") != null;
+    const hex_len = 16;
+    const tag_len = ".tmp-".len;
+    if (name.len < tag_len + hex_len + 1) return false;
+    const tag = name[name.len - hex_len - tag_len ..][0..tag_len];
+    if (!std.mem.eql(u8, tag, ".tmp-") and !std.mem.eql(u8, tag, ".old-")) return false;
+    for (name[name.len - hex_len ..]) |c| switch (c) {
+        '0'...'9', 'a'...'f' => {},
+        else => return false,
+    };
+    return true;
 }
 
-/// True once the dir's mtime is at least `staging_stale_ns` in the past. A
-/// future mtime (clock skew) counts as live.
-fn stagingDirIsStale(mtime_ns: i96, now_ns: i96) bool {
-    return now_ns - mtime_ns >= staging_stale_ns;
+/// True once the dir was last touched at least `staging_stale_ns` ago. A
+/// time in the future (clock skew) counts as live.
+fn stagingDirIsStale(touched_ns: i96, now_ns: i96) bool {
+    return now_ns - touched_ns >= staging_stale_ns;
 }
 
+const StagingState = enum { not_staging, live, stale };
+
+/// Whether `clean` must leave the entry `name` of `dir` alone (#918). The
+/// age is the newer of mtime and ctime: `fetch.publishSlot` makes an aside
+/// dir by renaming an existing slot, which keeps the slot's old mtime but
+/// sets ctime, so mtime alone made a live aside dir look stale. An entry
+/// that cannot be stat'ed is reported and kept.
+fn stagingState(dir: std.Io.Dir, io: std.Io, name: []const u8, now_ns: i96) StagingState {
+    if (!isStagingDirName(name)) return .not_staging;
+    const st = dir.statFile(io, name, .{ .follow_symlinks = false }) catch |err| {
+        std.log.warn("  could not stat {s} ({s}); keeping it", .{ name, @errorName(err) });
+        return .live;
+    };
+    const touched = @max(st.mtime.nanoseconds, st.ctime.nanoseconds);
+    return if (stagingDirIsStale(touched, now_ns)) .stale else .live;
+}
+
+/// readProjectConfig for `clean`, where no project.labelle is normal:
+/// a missing file yields null. Any other failure (unreadable file, parse
+/// error) is returned, so the caller can tell it apart from "no file" (#962).
 fn readProjectConfigQuiet(allocator: std.mem.Allocator, io: std.Io, project_dir: []const u8) !?config.ProjectConfig {
     return readProjectConfig(allocator, io, project_dir) catch |err| switch (err) {
         error.FileNotFound => null,
@@ -1403,6 +1428,31 @@ test "isStagingDirName: fetch staging and aside dirs, not versions (#918)" {
     try std.testing.expect(!isStagingDirName("0.43.0"));
     try std.testing.expect(!isStagingDirName("feature-tmp"));
     try std.testing.expect(!isStagingDirName("v1.2.3-old"));
+    // Only the exact `.tmp-`/`.old-` + 16 lowercase hex suffix.
+    try std.testing.expect(!isStagingDirName("feature.tmp-branch"));
+    try std.testing.expect(!isStagingDirName("x.old-0123456789abcde"));
+    try std.testing.expect(!isStagingDirName("x.old-0123456789ABCDEF"));
+    try std.testing.expect(!isStagingDirName("x.tmp-0123456789abcdef-1"));
+    try std.testing.expect(!isStagingDirName(".tmp-0123456789abcdef"));
+}
+
+test "stagingState: a live staging dir is kept even with an old mtime (#918 review)" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(io, "0.43.0.old-0123456789abcdef");
+    try tmp.dir.createDirPath(io, "0.43.0");
+    const now = std.Io.Clock.real.now(io).nanoseconds;
+    try std.testing.expectEqual(StagingState.live, stagingState(tmp.dir, io, "0.43.0.old-0123456789abcdef", now));
+    // A rename keeps the slot's old mtime; ctime (just set) keeps it live.
+    const two_days_ago: std.Io.Timestamp = .{ .nanoseconds = now - 2 * 24 * 60 * std.time.ns_per_min };
+    try tmp.dir.setTimestamps(io, "0.43.0.old-0123456789abcdef", .{ .modify_timestamp = .{ .new = two_days_ago } });
+    try std.testing.expectEqual(StagingState.live, stagingState(tmp.dir, io, "0.43.0.old-0123456789abcdef", now));
+    // Seen two hours later, it is a leftover.
+    try std.testing.expectEqual(StagingState.stale, stagingState(tmp.dir, io, "0.43.0.old-0123456789abcdef", now + 2 * 60 * std.time.ns_per_min));
+    // A version dir is never a staging dir; a vanished one is kept.
+    try std.testing.expectEqual(StagingState.not_staging, stagingState(tmp.dir, io, "0.43.0", now));
+    try std.testing.expectEqual(StagingState.live, stagingState(tmp.dir, io, "0.43.0.tmp-fedcba9876543210", now));
 }
 
 test "stagingDirIsStale: young dirs are live, old ones stale (#918)" {
