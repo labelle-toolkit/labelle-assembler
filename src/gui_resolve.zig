@@ -74,7 +74,7 @@ pub fn resolveGuiPlugin(allocator: std.mem.Allocator, cfg: *config.ProjectConfig
                 if (id) |looked_up| {
                     std.debug.print("  looked up provider ID: {s}\n", .{looked_up});
                 } else {
-                    std.debug.print("  the backend's provider ID is unknown: it is not installed, or its manifest declares no `.id`\n", .{});
+                    std.debug.print("  the backend's provider ID is unknown: it is not installed (run `labelle-assembler install`), or its manifest declares no `.id`\n", .{});
                 }
             }
             std.debug.print("  available bridges:", .{});
@@ -579,6 +579,35 @@ test "resolveGuiPlugin: an ID-keyed bridge is found through the installed backen
     };
     try resolveGuiPlugin(a, &cfg, dir);
     try std.testing.expectEqualStrings("acme_bridge", cfg.resolved_gui.?.bridge_artifact);
+}
+
+test "resolveGuiPlugin: with the backend not installed, an ID-keyed bridge works for an official one and is refused for a third party (#1052 review)" {
+    var ar = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer ar.deinit();
+    const a = ar.allocator();
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(io, "gui");
+    try tmp.dir.writeFile(io, .{ .sub_path = "gui/gui.labelle", .data =
+        \\.{ .name = "g", .rendering = .raw_backend, .backend_bridges = .{
+        \\    .{ .backend = "labelle.bgfx", .adapter = "bgfx_bridge", .path = "./b" },
+        \\    .{ .backend = "acme.render", .adapter = "acme_bridge", .path = "./a" },
+        \\} }
+    });
+    const dir = try tmp.dir.realPathFileAlloc(io, ".", a);
+    // A version no cache holds: not installed.
+    var cfg: config.ProjectConfig = .{
+        .name = "p",
+        .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.0.1052" },
+        .gui = .{ .path = "gui" },
+    };
+    try resolveGuiPlugin(a, &cfg, dir);
+    try std.testing.expectEqualStrings("bgfx_bridge", cfg.resolved_gui.?.bridge_artifact);
+    // Only its manifest knows a third party's ID, and `generate` cannot run
+    // without that manifest either.
+    cfg.backend_package = .{ .name = "acme", .repo = "github.com/acme/not-a-real-backend-1052", .version = "0.0.1052" };
+    try std.testing.expectError(error.GuiMissingBridge, resolveGuiPlugin(a, &cfg, dir));
 }
 
 test "gui.labelle: a released imgui manifest's .sokol / .raylib bridges still parse but never select (labelle-assembler#914, #941)" {

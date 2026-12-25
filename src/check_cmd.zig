@@ -100,7 +100,16 @@ pub fn cmdCheck(allocator: std.mem.Allocator, io: std.Io, args: *std.process.Arg
     if (readProjectConfig(arena, io, root)) |cfg| {
         // The installed backend's own floors when it has them; `check` does
         // not fetch, so one that is not cached is judged by the tables.
-        const requires = try (provider_requires.Source{ .installed = root }).requires(arena, cfg);
+        const requires = (provider_requires.Source{ .installed = root }).requires(arena, cfg) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.BackendManifestParseError => {
+                // An old release can be unreadable and below the minimum:
+                // the tables' message is the one that says what to do.
+                version_floors.enforce(cfg, "labelle-assembler check", null) catch {};
+                std.log.err("labelle-assembler check: the installed backend '{s}' has a backend.manifest.v2.zon that does not parse, so its version requirements are unknown (in '{s}')", .{ cfg.backendName(), root });
+                std.process.exit(2);
+            },
+        };
         version_floors.enforce(cfg, "labelle-assembler check", requires) catch |err| {
             std.log.err("labelle-assembler check: {s} (in '{s}')", .{ @errorName(err), root });
             std.process.exit(2);

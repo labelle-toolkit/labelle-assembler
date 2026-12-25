@@ -23,7 +23,7 @@ pub const Source = union(enum) {
     /// The package on disk, resolved against this project dir.
     installed: []const u8,
 
-    pub fn requires(self: Source, arena: std.mem.Allocator, cfg: config.ProjectConfig) error{OutOfMemory}!?Requires {
+    pub fn requires(self: Source, arena: std.mem.Allocator, cfg: config.ProjectConfig) Error!?Requires {
         return switch (self) {
             .tables => null,
             .installed => |dir| if (try manifest(arena, cfg, dir)) |m| m.requires else null,
@@ -31,20 +31,28 @@ pub const Source = union(enum) {
     }
 };
 
-/// The installed backend's v2 manifest, or null when there is none to read:
-/// not fetched yet, legacy-only, or unreadable. An unreadable manifest is
-/// reported by `provider_contracts.checkProvider`, with its path.
-pub fn manifest(arena: std.mem.Allocator, cfg: config.ProjectConfig, project_dir: []const u8) error{OutOfMemory}!?manifest_v2.BackendManifestV2 {
+pub const Error = error{ OutOfMemory, BackendManifestParseError };
+
+/// The installed backend's v2 manifest. Null when there is none this
+/// assembler generates from: not fetched yet, legacy-only, or a release whose
+/// schema it no longer (or does not yet) support, which the minimum-release
+/// tables and `generate` explain better.
+///
+/// A manifest that is there and does not PARSE is an error, never null: its
+/// floors are unknown, and judging the project as if it had none would pass
+/// a pairing the backend refuses.
+pub fn manifest(arena: std.mem.Allocator, cfg: config.ProjectConfig, project_dir: []const u8) Error!?manifest_v2.BackendManifestV2 {
     return manifest_v2.loadNamedManifest(arena, cfg, project_dir, manifest_v2.V2_MANIFEST_NAME) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
+        error.BackendManifestParseError => return error.BackendManifestParseError,
         else => null,
     };
 }
 
 /// The backend's canonical provider ID (`labelle.bgfx`): the installed
 /// manifest's `.id`, else the one an official package is known by. Null for
-/// a third-party package that declares none.
-pub fn providerId(arena: std.mem.Allocator, cfg: config.ProjectConfig, project_dir: []const u8) error{OutOfMemory}!?[]const u8 {
+/// a third-party package that declares none, or that is not installed.
+pub fn providerId(arena: std.mem.Allocator, cfg: config.ProjectConfig, project_dir: []const u8) Error!?[]const u8 {
     if (try manifest(arena, cfg, project_dir)) |m| if (m.id) |id| return id;
     const bp = cfg.effectiveBackendPackage() orelse return null;
     const official = version_floors.officialBackendOf(bp) orelse return null;
@@ -110,6 +118,18 @@ test "a backend that is not installed, or declares no .requires, falls back to t
     var missing = localCfg();
     missing.backend_package.?.repo = "local:nope";
     try testing.expect((try (Source{ .installed = dir }).requires(a, missing)) == null);
+}
+
+test "an installed manifest that does not parse is an error, not 'no requirements' (#1052 review)" {
+    var ar = std.heap.ArenaAllocator.init(testing.allocator);
+    defer ar.deinit();
+    const a = ar.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    // The core floor is valid; the Android one is not.
+    try installBackend(&tmp, ".requires = .{ .core = .{ .at_least = \"3.2.0\", .why = \"w\" }, .android = .{ .assembler = .{ .at_least = \"soon\", .why = \"w\" } } },");
+    const dir = try tmp.dir.realPathFileAlloc(testing.io, ".", a);
+    try testing.expectError(error.BackendManifestParseError, (Source{ .installed = dir }).requires(a, localCfg()));
 }
 
 test "providerId: the manifest's id, else the official package's, else null (#1052)" {

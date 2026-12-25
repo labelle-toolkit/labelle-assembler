@@ -27,7 +27,8 @@ In `backend.manifest.v2.zon`:
 | `android.assembler` | `.assembler_version` | refused, Android projects only |
 
 - State the floors of **this** release only. Each release carries its own.
-- `.at_least` is a full `MAJOR.MINOR.PATCH`. `.why` is printed in the message.
+- `.at_least` is a plain `MAJOR.MINOR.PATCH`; anything else makes the manifest
+  invalid. `.why` is printed in the message, cut at 240 bytes.
 - A declared `.requires` replaces the assembler's core and Android tables for
   this package. A floor you leave out is not checked, so declare all that apply.
 - Pins that are not releases (`local:`, a branch) are not judged.
@@ -61,6 +62,10 @@ In a GUI plugin's `gui.labelle`:
 
 `.backend` is the `.id` in the backend's manifest. An entry here wins over the
 older `.bridges`, which is keyed by backend name and still works.
+
+The ID of a third-party backend is only known from its installed manifest, so
+the package has to be installed (`labelle-assembler install`) before `generate`.
+`generate` needs it for the rest of its work anyway.
 
 `gui.labelle` is parsed strictly: an assembler from before this field rejects
 the file. A plugin that uses it has to state its minimum assembler version.

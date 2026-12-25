@@ -106,7 +106,7 @@ pub fn planWith(a: std.mem.Allocator, content: []const u8, requested: ?[]const u
 fn currentFloorWarnings(a: std.mem.Allocator, cfg: ProjectConfig, src: provider_requires.Source) ![]const []const u8 {
     // A pre-release pin already in the file is judged as its
     // MAJOR.MINOR.PATCH by the table itself (`config.parsePin`), not skipped.
-    const v = version_floors.verdictWith(cfg, try src.requires(a, cfg)) catch return &.{};
+    const v = version_floors.verdictWith(cfg, src.requires(a, cfg) catch null) catch return &.{};
     var warnings: std.ArrayList([]const u8) = .empty;
     if (v.backend) |b| {
         var buf: [512]u8 = undefined;
@@ -213,7 +213,11 @@ fn planShorthand(a: std.mem.Allocator, content: []const u8, cfg: ProjectConfig, 
 /// by this command, so a trio already below a floor only warns (the
 /// `upgrade cli` rule in `cmdUpgrade`).
 fn floorGate(a: std.mem.Allocator, prospective: ProjectConfig, warnings: *std.ArrayList([]const u8), src: provider_requires.Source) !?Outcome {
-    const v = version_floors.verdictWith(prospective, try src.requires(a, prospective)) catch |err| return try refuse(a, 2, "version pins: {s}", .{@errorName(err)});
+    const requires = src.requires(a, prospective) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.BackendManifestParseError => return try refuse(a, 2, "backend package '{s}' {s} is in the cache, but its backend.manifest.v2.zon does not parse. Choose another version", .{ prospective.backendName(), prospective.backend_package.?.version }),
+    };
+    const v = version_floors.verdictWith(prospective, requires) catch |err| return try refuse(a, 2, "version pins: {s}", .{@errorName(err)});
     if (v.backend) |b| {
         var buf: [512]u8 = undefined;
         const msg = try a.dupe(u8, b.describe(&buf));

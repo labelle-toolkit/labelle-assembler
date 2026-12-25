@@ -111,7 +111,11 @@ pub fn checkProvider(
 
     // 2. Version floors, after the manifest check (#746): the backend's own
     // `.requires` when it declares one (#1052), else the tables.
-    const requires = if (has_v2) try (provider_requires.Source{ .installed = game_dir }).requires(arena, cfg) else null;
+    // One that does not parse is reported by step 3, with its path.
+    const requires = if (!has_v2) null else (provider_requires.Source{ .installed = game_dir }).requires(arena, cfg) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.BackendManifestParseError => null,
+    };
     if (try floorProblem(arena, cfg, opts.emit_warnings, requires)) |p| {
         v.problem = p;
         // The refusal stands, but a readable manifest still names the

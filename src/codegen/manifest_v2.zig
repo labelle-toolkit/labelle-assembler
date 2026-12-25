@@ -177,11 +177,14 @@ pub const BackendManifestV2 = struct {
             why: []const u8,
         };
 
-        /// The first `.at_least` that is not a release version, or null.
+        /// The first `.at_least` that is not a plain MAJOR.MINOR.PATCH, or
+        /// null. `isTagVersion` too: `std.SemanticVersion` alone takes a
+        /// numeric core like `1_0.2.3`.
         fn badVersion(self: Requires) ?[]const u8 {
             for ([_]?Floor{ self.core, self.core_recommended, self.android.provider, self.android.assembler }) |opt| {
                 const f = opt orelse continue;
-                _ = std.SemanticVersion.parse(f.at_least) catch return f.at_least;
+                const v = std.SemanticVersion.parse(f.at_least) catch return f.at_least;
+                if (v.pre != null or v.build != null or !config.isTagVersion(f.at_least)) return f.at_least;
             }
             return null;
         }
@@ -573,7 +576,8 @@ pub fn parseManifest(allocator: std.mem.Allocator, raw_z: [:0]const u8) !Backend
         .ignore_unknown_fields = true,
     }) catch return error.BackendManifestParseError;
     if (m.requires) |r| if (r.badVersion()) |bad| {
-        std.log.warn("labelle-assembler: {s}: `.requires` has `.at_least = \"{s}\"`, which is not a MAJOR.MINOR.PATCH version.", .{ V2_MANIFEST_NAME, bad });
+        // Once: the manifest is read from several phases of one command.
+        if (firstWarning(&.{ V2_MANIFEST_NAME, "requires", bad })) std.log.warn("labelle-assembler: {s}: `.requires` has `.at_least = \"{s}\"`, which is not a MAJOR.MINOR.PATCH version.", .{ V2_MANIFEST_NAME, bad });
         zon_owned.free(allocator, m);
         return error.BackendManifestParseError;
     };
@@ -1143,12 +1147,13 @@ test "parseManifest: .requires and .game_materials parse, and default to absent 
 }
 
 test "parseManifest: a .requires floor that is not a version is refused (#1052)" {
-    const src = try replaceInFixture(
-        "    .build_hook = \"backend.hook.zig\",",
-        "    .build_hook = \"backend.hook.zig\",\n    .requires = .{ .core = .{ .at_least = \"main\", .why = \"w\" } },",
-    );
-    defer testing.allocator.free(src);
-    try testing.expectError(error.BackendManifestParseError, parseManifest(testing.allocator, src));
+    for ([_][]const u8{ "main", "3.2", "1_0.2.3", "3.2.0-rc.1", "v3.2.0", "" }) |bad| {
+        const with = try testing.allocator.print("    .build_hook = \"backend.hook.zig\",\n    .requires = .{{ .core = .{{ .at_least = \"{s}\", .why = \"w\" }} }},", .{bad});
+        defer testing.allocator.free(with);
+        const src = try replaceInFixture("    .build_hook = \"backend.hook.zig\",", with);
+        defer testing.allocator.free(src);
+        try testing.expectError(error.BackendManifestParseError, parseManifest(testing.allocator, src));
+    }
 }
 
 test "firstWarning: the same fallback warning prints once per process (#947 review)" {

@@ -730,7 +730,15 @@ pub fn cmdUpgrade(allocator: std.mem.Allocator, io: std.Io, args: *std.process.A
         if (next_gfx) |v| prospective.gfx_version = v;
         // The backend pin does not move here, so an installed backend's own
         // floors (`.requires`) apply to the prospective pins too.
-        const requires = try (provider_requires.Source{ .installed = std.fs.path.dirname(labelle_path) orelse "." }).requires(arena_alloc, current);
+        const requires = (provider_requires.Source{ .installed = std.fs.path.dirname(labelle_path) orelse "." }).requires(arena_alloc, current) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            // Its floors are unknown, so say so. Not refused: these commands
+            // cannot repair the backend, and `generate` stops on it.
+            error.BackendManifestParseError => blk: {
+                std.log.warn("labelle-assembler upgrade: the installed backend '{s}' has a backend.manifest.v2.zon that does not parse; its own version requirements were not checked", .{current.backendName()});
+                break :blk null;
+            },
+        };
         const touches_floor_pin = next_core != null or next_engine != null or next_gfx != null;
         if (touches_floor_pin) {
             // Platform floors (provider/assembler pins) only warn: this

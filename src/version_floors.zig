@@ -364,7 +364,7 @@ pub fn configPlatformFloorViolationWith(cfg: config.ProjectConfig, requires: ?Re
                 .requires = what,
                 .pinned = pin,
                 .floor = f.at_least,
-                .why = f.why,
+                .why = shortWhy(f.why),
             };
         }
         return null;
@@ -980,7 +980,7 @@ pub fn configBackendCoreFloorViolationWith(cfg: config.ProjectConfig, requires: 
                 .core_floor = f.at_least,
                 .recommended_core = try strictestCore(r) orelse f.at_least,
                 .severity = severity,
-                .why = f.why,
+                .why = shortWhy(f.why),
             };
         }
         return null;
@@ -996,6 +996,28 @@ fn strictestCore(r: Requires) error{UnparsableVersionPin}!?[]const u8 {
     const hard = (r.core orelse return if (r.core_recommended) |c| c.at_least else null).at_least;
     const soft = (r.core_recommended orelse return hard).at_least;
     return if (try pinAtLeast(soft, hard)) soft else hard;
+}
+
+/// A manifest's `.why`, short enough for the diagnostics' fixed buffers: a
+/// backend can write any length, and one that overflows would replace the
+/// whole message, floor and pin included.
+fn shortWhy(why: []const u8) []const u8 {
+    const max = 240;
+    if (why.len <= max) return why;
+    var end: usize = max;
+    // Not in the middle of a UTF-8 sequence.
+    while (end > 0 and why[end] & 0xC0 == 0x80) end -= 1;
+    return why[0..end];
+}
+
+test "a very long .why is cut, not the whole diagnostic (#1052 review)" {
+    const long: [2000]u8 = @splat('x');
+    const cfg: config.ProjectConfig = .{ .name = "g", .backend_package = .{ .name = "acme", .repo = "github.com/acme/render", .version = "1.0.0" }, .core_version = "3.0.0" };
+    const v = (try configBackendCoreFloorViolationWith(cfg, .{ .core = .{ .at_least = "3.2.0", .why = &long } })).?;
+    var buf: [512]u8 = undefined;
+    try std.testing.expect(std.mem.indexOf(u8, v.describe(&buf), "acme 1.0.0 requires labelle-core >= 3.2.0; got 3.0.0") != null);
+    const accented = "é" ++ @as([239]u8, @splat('a')) ++ "é";
+    try std.testing.expect(std.unicode.utf8ValidateSlice(shortWhy("a" ++ accented)));
 }
 
 /// The backend version a diagnostic names; a `local:` package has none.
