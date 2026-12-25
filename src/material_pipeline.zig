@@ -2,6 +2,7 @@
 const std = @import("std");
 const config = @import("config.zig");
 const scanner = @import("scanner.zig");
+const version_floors = @import("version_floors.zig");
 pub const schema = @import("material_schema.zig");
 /// Whether the selected backend can consume game-owned `.sc` materials.
 ///
@@ -50,6 +51,14 @@ pub const ContractError = error{ MaterialContractUnsupported, UnparsableVersionP
 /// Returns the offending side so the caller can name it; the tests target
 /// (`.backend = .null`) is skipped like `requireBackend` skips it.
 pub const ContractViolation = struct { what: []const u8, pinned: []const u8, floor: []const u8 };
+/// The oldest labelle-bgfx this assembler generates for at all
+/// (`version_floors.minimum_release_floors`), named by the toolchain error.
+const bgfx_minimum_release: []const u8 = blk: {
+    for (version_floors.minimum_release_floors) |f| {
+        if (f.package == .backend and f.backend == .bgfx) break :blk f.at_least;
+    }
+    @compileError("no labelle-bgfx minimum release floor");
+};
 /// First official labelle-bgfx whose runtime reads the material toolchain's
 /// container (v14): 0.46.0, the first on bgfx API 175 (#938).
 pub const min_bgfx_for_material_toolchain = "0.46.0";
@@ -254,7 +263,7 @@ pub fn stage(a: std.mem.Allocator, game_dir: []const u8, target_dir: []const u8,
         }
         if (try toolchainViolation(cfg)) |pinned| {
             // Silenced in tests (a logged err fails the test runner).
-            if (!@import("builtin").is_test) std.log.err("materials/: project pins labelle-bgfx {s}, whose bgfx runtime cannot load the shaders this assembler compiles (bgfx API 178, shader container v14; readable from labelle-bgfx {s}). Pin labelle-bgfx >= 0.52.0, the oldest release this assembler supports.", .{ pinned, min_bgfx_for_material_toolchain });
+            if (!@import("builtin").is_test) std.log.err("materials/: project pins labelle-bgfx {s}, whose bgfx runtime cannot load the shaders this assembler compiles (bgfx API {s}, shader container v14; readable from labelle-bgfx {s}). Pin labelle-bgfx >= {s}, the oldest release this assembler supports.", .{ pinned, schema.toolchain_api178.api, min_bgfx_for_material_toolchain, bgfx_minimum_release });
             return error.MaterialToolchainUnavailable;
         }
         if (missing_targets) return error.MissingMaterialShaderTargets;
@@ -305,6 +314,7 @@ test "toolchain: one material shaderc (bgfx API 178); an official labelle-bgfx b
     // error).
     try std.testing.expectEqualStrings(schema.toolchain_api178.url, toolchain(T.pinned(bgfx_repo, "0.45.0")).url);
     try std.testing.expectEqualStrings("0.45.0", (try toolchainViolation(T.pinned(bgfx_repo, "0.45.0"))).?);
+    try std.testing.expectEqualStrings("0.45.9", (try toolchainViolation(T.pinned(bgfx_repo, "0.45.9"))).?);
     try std.testing.expectEqualStrings("0.24.0", (try toolchainViolation(T.pinned(bgfx_repo, "0.24.0"))).?);
     try std.testing.expectEqualStrings("0.23.2", (try toolchainViolation(T.pinned(bgfx_repo, "0.23.2"))).?);
     try std.testing.expectEqualStrings("0.21.0", (try toolchainViolation(T.pinned("https://github.com/labelle-toolkit/labelle-bgfx.git", "0.21.0"))).?);
@@ -427,7 +437,7 @@ test "contractViolation: the 0.21.0 floor applies to the OFFICIAL labelle-bgfx o
     }));
 }
 
-test "stage: materials on an official labelle-bgfx below 0.24.0 (bgfx API 142) fail generate, not the build" {
+test "stage: materials on an official labelle-bgfx below 0.46.0 (bgfx API 161 or older) fail generate, not the build" {
     const tio = std.testing.io;
     const T = struct {
         fn run(bgfx_version: []const u8) ![][]const u8 {

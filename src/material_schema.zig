@@ -26,10 +26,11 @@ pub const Descriptor = struct {
 ///     widens the uniform count to 16 bits (`readUniformNum`). An API 161
 ///     runtime reads that count as 8 bits and misparses the shader.
 ///
-/// There is ONE toolchain (`toolchain_api178`), at the zbgfx commit the
-/// builtin labelle-bgfx links (#938). Every labelle-bgfx this assembler
+/// There is ONE toolchain (`toolchain_api178`), at the zbgfx commit
+/// labelle-bgfx >= 0.61.0 links (#938). Every labelle-bgfx this assembler
 /// generates for is >= 0.52.0 (`version_floors.minimum_release_floors`), so
-/// API 175 or 178, and both read v14. 178's shaderc only adds the opt-in
+/// API 175 (0.52.0-0.59.x, the builtin default among them) or 178 (0.60.0+),
+/// and both read v14. 178's shaderc only adds the opt-in
 /// `--combined-samplers`, so without it the output is the same as 175's.
 /// Until #938 the toolchain stayed on API 161 (zbgfx v0.13.0). That gave a
 /// container the newer runtimes still read, but through a legacy path: on
@@ -54,15 +55,46 @@ pub const Toolchain = struct {
 /// Does `shaderc --version` output belong to bgfx `api`? Matches the
 /// `version <major>.<minor>.<api>` triple exactly, so 142 never matches 1142.
 pub fn shadercReportsApi(version_output: []const u8, api: []const u8) bool {
+    const reported = reportedApi(version_output) orelse return false;
+    return std.mem.eql(u8, reported, api);
+}
+/// bgfx APIs whose shaderc writes the same container (v14) for the options
+/// the material pipeline passes: 178 only adds the opt-in
+/// `--combined-samplers` over 175 (#938).
+pub const container_v14_apis = [_][]const u8{ "175", "178" };
+/// Does a shaderc reporting `version_output` emit what the toolchain for
+/// `api` does? The same API, or another API of the same container family
+/// (`container_v14_apis`): a shaderc built from the game's own labelle-bgfx
+/// zbgfx (API 175 on 0.52.0-0.59.x) is accepted for the 178 toolchain.
+pub fn shadercCompatibleWithApi(version_output: []const u8, api: []const u8) bool {
+    const reported = reportedApi(version_output) orelse return false;
+    if (std.mem.eql(u8, reported, api)) return true;
+    var reported_v14 = false;
+    var wanted_v14 = false;
+    for (container_v14_apis) |v| {
+        if (std.mem.eql(u8, reported, v)) reported_v14 = true;
+        if (std.mem.eql(u8, api, v)) wanted_v14 = true;
+    }
+    return reported_v14 and wanted_v14;
+}
+/// The `<api>` of `shaderc --version`'s `version <major>.<minor>.<api>`.
+fn reportedApi(version_output: []const u8) ?[]const u8 {
     const key = "version ";
-    const at = std.mem.indexOf(u8, version_output, key) orelse return false;
+    const at = std.mem.indexOf(u8, version_output, key) orelse return null;
     var parts = std.mem.splitScalar(u8, version_output[at + key.len ..], '.');
-    _ = parts.next() orelse return false; // major
-    _ = parts.next() orelse return false; // minor
-    const patch = parts.next() orelse return false;
+    _ = parts.next() orelse return null; // major
+    _ = parts.next() orelse return null; // minor
+    const patch = parts.next() orelse return null;
     var end: usize = 0;
     while (end < patch.len and std.ascii.isDigit(patch[end])) end += 1;
-    return end > 0 and std.mem.eql(u8, patch[0..end], api);
+    return if (end > 0) patch[0..end] else null;
+}
+test "shadercCompatibleWithApi: one container family (#938 review)" {
+    try std.testing.expect(shadercCompatibleWithApi("shaderc, bgfx shader compiler tool, version 1.19.178.\n", "178"));
+    try std.testing.expect(shadercCompatibleWithApi("shaderc, bgfx shader compiler tool, version 1.19.175.\n", "178"));
+    try std.testing.expect(!shadercCompatibleWithApi("shaderc, bgfx shader compiler tool, version 1.19.161.\n", "178"));
+    try std.testing.expect(!shadercCompatibleWithApi("version 1.19.1178.", "178"));
+    try std.testing.expect(!shadercCompatibleWithApi("not a shaderc", "178"));
 }
 test "shadercReportsApi reads the API off shaderc --version" {
     try std.testing.expect(shadercReportsApi("shaderc, bgfx shader compiler tool, version 1.19.161.\n", "161"));
@@ -71,10 +103,10 @@ test "shadercReportsApi reads the API off shaderc --version" {
     try std.testing.expect(!shadercReportsApi("version 1.19.1142.", "142"));
     try std.testing.expect(!shadercReportsApi("not a shaderc", "161"));
 }
-/// bgfx API 178, container v14: the zbgfx fork commit labelle-bgfx links
-/// (42458e1, zbgfx 0.32.0, labelle-bgfx#300). Its output loads on every
+/// bgfx API 178, container v14: the zbgfx fork commit labelle-bgfx >= 0.61.0
+/// links (42458e1, zbgfx 0.32.0, labelle-bgfx#300). Its output loads on every
 /// labelle-bgfx >= 0.46.0 (API 175+), so on every release this assembler
-/// generates for. One zbgfx commit across the toolkit (#938).
+/// generates for (#938).
 pub const toolchain_api178: Toolchain = .{
     .url = "https://github.com/labelle-toolkit/zbgfx/archive/42458e11f14a0a917668e73f218da7a6c1ed3306.tar.gz",
     .hash = "zbgfx-0.32.0-Sm4IxFHOPweZ3yczfT1PYy6a3QtCYbB3fo4vObLgmRoQ",

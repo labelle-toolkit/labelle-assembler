@@ -1432,7 +1432,7 @@ jobs:
   #
   # The toolchain is the one the assembler itself compiles materials with:
   # `src/material_schema.zig`'s `toolchain_api178.url` (zbgfx 42458e1, bgfx
-  # API 178, GLSL 330: the commit labelle-bgfx links, #938). This job reads
+  # API 178, GLSL 330: the commit labelle-bgfx >= 0.61.0 links, #938). This job reads
   # that URL and builds `shaderc` from exactly that source, so the compiler
   # under test is the production one and there is no separate pin to drift.
   #

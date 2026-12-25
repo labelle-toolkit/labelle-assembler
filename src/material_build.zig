@@ -5,7 +5,8 @@ pub const Input = struct { name: []const u8, json: []const u8 };
 /// `glsl_profile` is the toolchain's (`material_schema.Toolchain`), chosen at
 /// generate time from the project's bgfx pin together with `material_shaderc`.
 /// `bgfx_api` is that toolchain's API: an explicit shaderc override must
-/// report it, or it would emit a container the linked bgfx rejects.
+/// report it or an API with the same container
+/// (`schema.shadercCompatibleWithApi`).
 pub fn create(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, core: *std.Build.Module, inputs: []const Input, platform: []const u8, glsl_profile: []const u8, bgfx_api: []const u8) *std.Build.Module {
     // Validate the entire set before resolving shaderc or scheduling compilation.
     var uniforms = schema.UniformRegistry{ .allocator = b.allocator };
@@ -34,8 +35,8 @@ pub fn create(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lan
         // answer is read at configure time, so the executable is an input.
         b.dependOnFileMetadata(b.graph.cwdRelativePath(exe));
         const version = b.run(&.{ exe, "--version" });
-        if (!schema.shadercReportsApi(version, bgfx_api)) std.debug.panic(
-            "shaderc override {s} is not for bgfx API {s} (it reports: {s}). This project links bgfx API {s}; a shaderc from another API emits a shader container the runtime rejects.",
+        if (!schema.shadercCompatibleWithApi(version, bgfx_api)) std.debug.panic(
+            "shaderc override {s} is not for bgfx API {s} (it reports: {s}). This assembler's material toolchain is bgfx API {s}; a shaderc from an API with another shader container emits shaders the game's runtime may not read.",
             .{ exe, bgfx_api, std.mem.trim(u8, version, " \r\n"), bgfx_api },
         );
     }
