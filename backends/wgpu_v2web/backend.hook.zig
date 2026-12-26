@@ -19,7 +19,7 @@ const std = @import("std");
 pub const HOOK_ABI_VERSION: u8 = 2;
 
 /// Mirrors `config.Platform`. Only desktop and wasm are declared.
-pub const Platform = enum { desktop, ios, android, wasm };
+pub const Platform = enum { desktop, android, wasm };
 
 /// Kept structurally in sync with `manifest_v2.HookContext`.
 pub const HookContext = struct {
@@ -30,7 +30,6 @@ pub const HookContext = struct {
     target: std.Build.ResolvedTarget,
     optimize: std.lang.Optimize,
     platform: Platform,
-    ios_sdk_path: ?[]const u8,
     android_target_sdk: ?u32,
     wasm_threads: bool = false,
 };
@@ -149,7 +148,7 @@ pub fn post_wire(b: *std.Build, ctx: HookContext) void {
             const run_step = b.step("run", "Serve WASM build");
             run_step.dependOn(&install.step);
         },
-        .ios, .android => @panic("wgpu backend has no android/ios platform"),
+        .android => @panic("wgpu backend has no android platform"),
     }
 }
 

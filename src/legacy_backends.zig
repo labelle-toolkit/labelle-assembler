@@ -43,6 +43,40 @@ pub fn of(bp: config.PluginDep) ?Backend {
     return null;
 }
 
+/// Whether `bp` is an official release whose build hook still needs
+/// `HookContext.ios_sdk_path`: it declares the field without a default, so a
+/// `post_wire` call that leaves it out does not compile. Newer releases give it
+/// a default (labelle-bgfx#334, labelle-wgpu#35).
+pub fn hookNeedsIosSdkPath(bp: config.PluginDep) bool {
+    const optional_since = switch (of(bp) orelse return false) {
+        .bgfx => "0.61.1",
+        .wgpu => "0.9.1",
+        .sdl, .null => return false,
+    };
+    // `v0.59.2` is a ref that names the same release as `0.59.2`. Any other
+    // branch or commit is taken as current.
+    const version = if (std.mem.startsWith(u8, bp.version, "v")) bp.version[1..] else bp.version;
+    if (!config.isTagVersion(version)) return false;
+    return !(config.pinAtLeast(version, optional_since) catch return false);
+}
+
+test "hookNeedsIosSdkPath: only official releases from before the default (#959)" {
+    const bgfx = lastDefault(.bgfx).repo;
+    const wgpu = lastDefault(.wgpu).repo;
+    for ([_]struct { []const u8, []const u8, bool }{
+        .{ bgfx, "0.59.2", true },
+        .{ bgfx, "0.61.0", true },
+        .{ bgfx, "0.61.1", false },
+        .{ bgfx, "v0.59.2", true },
+        .{ bgfx, "v0.62.0", false },
+        .{ bgfx, "main", false },
+        .{ wgpu, "0.9.0", true },
+        .{ wgpu, "0.10.0", false },
+        .{ lastDefault(.null).repo, "0.5.0", false },
+        .{ "local:../labelle-bgfx", "", false },
+    }) |c| try std.testing.expectEqual(c[2], hookNeedsIosSdkPath(.{ .name = "b", .repo = c[0], .version = c[1] }));
+}
+
 test "of: identified by repo in any spelling, never by name" {
     try std.testing.expectEqual(Backend.bgfx, of(.{ .name = "x", .repo = "https://github.com/labelle-toolkit/labelle-bgfx.git", .version = "1.0.0" }).?);
     try std.testing.expect(of(.{ .name = "bgfx", .repo = "github.com/acme/bgfx", .version = "1.0.0" }) == null);

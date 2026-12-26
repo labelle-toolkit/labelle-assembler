@@ -92,7 +92,6 @@ pub fn build(b: *std.Build) void {
         .target = android_target,
         .optimize = optimize,
         .platform = .android,
-        .ios_sdk_path = null,
         .android_target_sdk = 34,
     });
     b.installArtifact(lib);

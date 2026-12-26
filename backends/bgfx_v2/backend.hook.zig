@@ -12,7 +12,7 @@
 //! DESKTOP has no residual: it is fully declarative (the `bgfx` + `glfw` artifacts
 //! are linked by the assembler from the manifest) and `.target = .native` resolves
 //! without a hook, so the assembler never invokes this hook on a desktop build.
-//! bgfx ships NO ios/wasm templates, so this hook has NO ios/wasm arms.
+//! bgfx ships NO wasm templates, so this hook has NO wasm arms.
 //!
 //! ANDROID exercises BOTH hook phases:
 //!
@@ -49,9 +49,9 @@ pub const HOOK_ABI_VERSION: u8 = 2;
 
 /// The platform tag the hook branches on. Mirrors `config.Platform` structurally so
 /// the hook needs no assembler import. bgfx supports only desktop + android; the
-/// ios/wasm variants exist for `HookContext` shape-compatibility with `manifest_v2`
-/// and are never reached (bgfx declares no ios/wasm platform entry).
-pub const Platform = enum { desktop, ios, android, wasm };
+/// wasm variants exist for `HookContext` shape-compatibility with `manifest_v2`
+/// and are never reached (bgfx declares no wasm platform entry).
+pub const Platform = enum { desktop, android, wasm };
 
 /// Error surface for the pure decision helpers (so they stay unit-testable without a
 /// live `*std.Build` and without an uncatchable `@panic`). The `resolve_target` /
@@ -73,11 +73,9 @@ pub const HookError = error{
 // ── resolve_target (design §4) — runs BEFORE any b.dependency ──────────────
 
 /// What the pre-dependency `resolve_target` phase returns: the `ResolvedTarget`
-/// every subsequent `b.dependency` (backend + plugins) consumes. bgfx has no iOS
-/// target, so `ios_sdk_path` is always null (kept for `manifest_v2` shape parity).
+/// every subsequent `b.dependency` (backend + plugins) consumes.
 pub const ResolvedTargetInfo = struct {
     target: std.Build.ResolvedTarget,
-    ios_sdk_path: ?[]const u8 = null,
 };
 
 /// Context handed to `resolve_target`. Only the platform is needed today; kept a
@@ -121,7 +119,7 @@ pub fn ndkArchTriple(arch: std.Target.Cpu.Arch) []const u8 {
 
 /// Produce the android `ResolvedTarget`. Reproduces `build_zig.txt:690`-`719`.
 /// Runs before any `b.dependency`, so it constructs no graph nodes. bgfx has no
-/// ios/wasm resolved target, so those platforms never reach this.
+/// wasm resolved target, so those platforms never reach this.
 pub fn resolve_target(b: *std.Build, ctx: ResolveContext) ResolvedTargetInfo {
     switch (ctx.platform) {
         .android => {
@@ -137,7 +135,7 @@ pub fn resolve_target(b: *std.Build, ctx: ResolveContext) ResolvedTargetInfo {
                 .abi = .android,
             }) };
         },
-        // desktop=.native resolves without a hook; bgfx has no ios/wasm platform.
+        // desktop=.native resolves without a hook; bgfx has no wasm platform.
         else => @panic("resolve_target: bgfx only resolves an android target"),
     }
 }
@@ -155,7 +153,6 @@ pub const HookContext = struct {
     target: std.Build.ResolvedTarget,
     optimize: std.lang.Optimize,
     platform: Platform,
-    ios_sdk_path: ?[]const u8,
     android_target_sdk: ?u32,
 };
 
@@ -419,8 +416,7 @@ pub fn emLinkStep(b: *std.Build, options: EmLinkOptions) *std.Build.Step.Install
 /// declaratively by the assembler from the manifest, NOT here). There is NO
 /// `addSystemIncludePath` on the artifact: the bgfx/bx/bimg C++ TUs are
 /// NDK-sysroot-wired by the backend's own build.zig. WASM does the Emscripten emcc
-/// link step + install/run wiring (labelle-bgfx#8). bgfx has no ios platform, so
-/// that arm is unreachable.
+/// link step + install/run wiring (labelle-bgfx#8).
 pub fn post_wire(b: *std.Build, ctx: HookContext) void {
     switch (ctx.platform) {
         .desktop => {}, // fully declarative — no residual
@@ -468,7 +464,6 @@ pub fn post_wire(b: *std.Build, ctx: HookContext) void {
             const run_step = b.step("run", "Serve WASM build");
             run_step.dependOn(&install.step);
         },
-        .ios => @panic("bgfx backend has no ios platform"),
     }
 }
 
@@ -521,7 +516,6 @@ test "requireAndroidSdk: present value is returned; null is a hard error (no 34 
         .target = undefined,
         .optimize = .debug,
         .platform = .android,
-        .ios_sdk_path = null,
         .android_target_sdk = 30,
     };
     try testing.expectEqual(@as(u32, 30), try requireAndroidSdk(base));
