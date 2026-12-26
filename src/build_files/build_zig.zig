@@ -988,7 +988,7 @@ pub fn generateBuildZig(allocator: std.mem.Allocator, cfg: ProjectConfig, opts: 
         try backend_registry.validateProviderIdentity(cfg, m.id);
         // SKIPPED for the tests target (issue #83), consistent with the
         // root-level `validateProviderContracts` skip: that target
-        // force-substitutes `cfg.backend = .null` (a headless test HARNESS)
+        // swaps in `.tests_backend_package` (a headless test HARNESS)
         // while keeping the rest of the config describing the REAL backend's
         // needs, so `requiredCapabilities(cfg)` still derives e.g.
         // `.raw_gui_adapter`. The forced-null harness never builds the real

@@ -60,8 +60,7 @@ pub const SCHEMA = "labelle.describe/v1";
 pub const CapabilitySource = enum {
     /// The installed package's `backend.manifest.v2.zon`.
     manifest,
-    /// No declared set was read: not installed and not a known first-party
-    /// version, or installed without a readable v2 manifest.
+    /// No declared set was read: not installed, or no readable v2 manifest.
     unknown,
 };
 
@@ -471,7 +470,7 @@ test "describe: a third-party .backend_package with no .backend names the target
     try testing.expectEqualStrings(".labelle/acme_desktop", d.target_dir);
     try testing.expectEqualStrings("acme", d.backend.name);
     try testing.expect(d.backend.id == null);
-    // Not installed and not first-party: unverifiable, so not refused.
+    // Not installed: unverifiable, so not refused.
     try testing.expectEqual(CapabilitySource.unknown, d.capabilities_source);
     try testing.expect(d.supported);
     try testing.expect(d.package_dir == null);
