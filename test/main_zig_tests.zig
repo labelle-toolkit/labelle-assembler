@@ -1493,6 +1493,19 @@ pub const WASM_STD_LOG = struct {
         try std.testing.expect(std.mem.indexOf(u8, source, "_ = printf(\"\\\\0\");") != null);
     }
 
+    test "wasm page_allocator is emscripten's malloc unless the backend declares os" {
+        const ours = "pub const page_allocator = std.heap.c_allocator;";
+        const source = try generateWasm(h.acme_callback_lifecycle);
+        defer std.testing.allocator.free(source);
+        try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, source, "\npub const os = struct {"));
+        try std.testing.expect(std.mem.indexOf(u8, source, ours) != null);
+
+        const owned = try generateWasm(h.acme_callback_lifecycle ++ "\npub const os = struct {\n    pub const PATH_MAX = 64;\n};\n");
+        defer std.testing.allocator.free(owned);
+        try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, owned, "\npub const os = struct {"));
+        try std.testing.expect(std.mem.indexOf(u8, owned, ours) == null);
+    }
+
     test "backend options without a logger receive the wasm fallback" {
         const lifecycle = h.acme_callback_lifecycle ++ "\npub const std_options: std.Options = .{ .log_level = .warn };\n";
         const source = try generateWasm(lifecycle);
