@@ -38,7 +38,8 @@ pub const WASM_DEBUG_IO_WORKAROUND =
 ;
 
 /// `std.heap.page_allocator` on Emscripten, emitted only when the root does not
-/// declare `os` itself. The std default grows linear memory behind emscripten's
+/// declare `os` itself; such a template sets it on its own
+/// (docs/backend-requirements.md). The std default grows linear memory behind emscripten's
 /// malloc, which then hands out the same bytes again (labelle-bgfx#136), and it
 /// does not compile with threads: `std.Thread.spawn` reaches it in Debug.
 const WASM_PAGE_ALLOCATOR =
@@ -116,7 +117,7 @@ pub const WASM_NO_PANIC_WORKAROUND =
 ;
 
 /// Full shim for a template that owns neither `panic` nor `std_options`.
-pub const WASM_PANIC_WORKAROUND = WASM_DEBUG_IO_WORKAROUND ++ WASM_PAGE_ALLOCATOR ++ WASM_DEFAULT_OPTIONS ++ WASM_LOG_IMPLEMENTATION ++ WASM_NO_PANIC_WORKAROUND;
+pub const WASM_PANIC_WORKAROUND = WASM_DEBUG_IO_WORKAROUND ++ WASM_DEFAULT_OPTIONS ++ WASM_LOG_IMPLEMENTATION ++ WASM_NO_PANIC_WORKAROUND;
 
 const WASM_CONFIGURED_OPTIONS =
     \\

@@ -80,3 +80,10 @@ target was removed). A backend hook that declares the field without a default
 fails to compile with "missing struct field: ios_sdk_path": delete the field.
 The call still passes it to labelle-bgfx before 0.61.1 and labelle-wgpu before
 0.9.1, so projects pinned to those keep building.
+
+## `os` in a web template
+
+The generated web `main.zig` declares `os.heap.page_allocator` as
+`std.heap.c_allocator`: std's own grows memory behind emscripten's malloc, and
+does not compile in a threaded build. A web template that declares its own
+root `os` gets nothing added, so it must include that declaration itself.
