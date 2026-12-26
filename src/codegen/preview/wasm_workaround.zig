@@ -37,6 +37,23 @@ pub const WASM_DEBUG_IO_WORKAROUND =
     \\
 ;
 
+/// `std.heap.page_allocator` on Emscripten, emitted only when the root does not
+/// declare `os` itself; such a template sets it on its own
+/// (docs/backend-requirements.md). The std default grows linear memory behind emscripten's
+/// malloc, which then hands out the same bytes again (labelle-bgfx#136), and it
+/// does not compile with threads: `std.Thread.spawn` reaches it in Debug.
+const WASM_PAGE_ALLOCATOR =
+    \\
+    \\// std.heap.page_allocator is Emscripten's malloc: std's own grows memory
+    \\// behind malloc's back, and does not compile in a threaded build.
+    \\pub const os = struct {
+    \\    pub const heap = struct {
+    \\        pub const page_allocator = std.heap.c_allocator;
+    \\    };
+    \\};
+    \\
+;
+
 const WASM_DEFAULT_OPTIONS =
     \\
     \\pub const std_options: std.Options = .{ .logFn = wasmLog };
@@ -123,6 +140,7 @@ pub fn finalize(a: std.mem.Allocator, source: []const u8) ![]const u8 {
     defer ast.deinit(a);
     var has_panic = false;
     var has_debug_io = false;
+    var has_os = false;
     var configured: ?[]const u8 = null;
     defer if (configured) |bytes| a.free(bytes);
     for (ast.rootDecls()) |node| {
@@ -130,6 +148,7 @@ pub fn finalize(a: std.mem.Allocator, source: []const u8) ![]const u8 {
         const name = ast.tokenSlice(decl.ast.mut_token + 1);
         if (isName(name, "panic")) has_panic = true;
         if (isName(name, "std_options_debug_io")) has_debug_io = true;
+        if (isName(name, "os")) has_os = true;
         if (!isName(name, "std_options")) continue;
         if (configured != null) return error.DuplicateWasmStdOptions;
         const init = decl.ast.init_node.unwrap() orelse continue;
@@ -149,6 +168,7 @@ pub fn finalize(a: std.mem.Allocator, source: []const u8) ![]const u8 {
     return std.mem.concat(a, u8, &.{
         input[0..at],
         if (has_debug_io) "" else WASM_DEBUG_IO_WORKAROUND,
+        if (has_os) "" else WASM_PAGE_ALLOCATOR,
         if (configured == null) WASM_DEFAULT_OPTIONS else WASM_CONFIGURED_OPTIONS,
         WASM_LOG_IMPLEMENTATION,
         if (has_panic) "" else WASM_NO_PANIC_WORKAROUND,
