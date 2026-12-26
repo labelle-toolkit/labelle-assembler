@@ -679,6 +679,13 @@ fn splice(a: std.mem.Allocator, s: []const u8, at: usize, drop: usize, insert: [
     return std.mem.concat(a, u8, &.{ s[0..at], insert, s[at + drop ..] });
 }
 
+/// `content` with `field` (`.name = value`, no comma) after the last field of
+/// its top-level struct, or null when there is no such struct.
+pub fn appendField(a: std.mem.Allocator, content: []const u8, field: []const u8) !?[]const u8 {
+    const top = topLevel(content) orelse return null;
+    return try insertFieldsAfter(a, content, top, lastSignificant(content, top.open + 1, top.close), &.{field});
+}
+
 /// Insert `fields` into the struct `span`, after the field that ends at
 /// `anchor` (a `,`, or the struct's last significant byte), matching the
 /// struct's layout: one line per field, indented like the anchor's line,
