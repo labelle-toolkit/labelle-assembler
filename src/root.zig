@@ -2264,7 +2264,9 @@ fn checkTestsBackend(cfg: ProjectConfig) error{TestsBackendConflict}!void {
         return error.TestsBackendConflict;
     };
     if (!std.mem.eql(u8, game.name, tests_bp.name)) return;
-    if (game.samePackage(tests_bp) and std.mem.eql(u8, game.version, tests_bp.version)) return;
+    // `.repo` as written: the cache keeps one slot per spelling, and two slots
+    // of a branch can hold different commits.
+    if (game.samePackage(tests_bp) and std.mem.eql(u8, game.repo, tests_bp.repo) and std.mem.eql(u8, game.version, tests_bp.version)) return;
     std.log.warn("labelle-assembler: `.backend_package` and `.tests_backend_package` are both named '{s}' but are not the same package ({s} {s} and {s} {s}). Give both the same `.repo`, `.version` and `.subdir`, or name them differently", .{ game.name, game.repo, game.version, tests_bp.repo, tests_bp.version });
     return error.TestsBackendConflict;
 }
@@ -2274,7 +2276,8 @@ test "a tests backend named like the game's has to be the same package (#1056 re
     var cfg: ProjectConfig = .{ .name = "g", .backend_package = null_pkg, .tests_backend_package = null_pkg };
     try checkTestsBackend(cfg);
     cfg.tests_backend_package.?.repo = "https://github.com/labelle-toolkit/labelle-null.git";
-    try checkTestsBackend(cfg);
+    try std.testing.expectError(error.TestsBackendConflict, checkTestsBackend(cfg));
+    cfg.tests_backend_package = null_pkg;
     cfg.tests_backend_package.?.version = "0.5.0";
     try std.testing.expectError(error.TestsBackendConflict, checkTestsBackend(cfg));
     // Before anything is written.

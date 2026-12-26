@@ -226,7 +226,7 @@ a reason naming the backend and the target.
 
 `upgrade backend [version]` bumps the backend pin in `project.labelle`
 (labelle-cli RFC #471, D2). Without a version it looks the latest published
-release up online; offline, pass one. A first run that has a line to write (the table
+release up online; offline, pass one. Without a version, a first run that has a line to write (the table
 below, or a missing `.tests_backend_package`) writes only that and keeps the
 version; run it again to move. The release's own requirements
 (`docs/backend-requirements.md`) are known only once it is installed, so a
@@ -246,7 +246,7 @@ backend at the requested version is refused, not written.
 | Project has | No version given | A version given |
 |---|---|---|
 | The removed `.backend` key, or no backend at all | Rewritten to name the package it stood for, at the version it already used, plus a `.tests_backend_package`. The game build does not change; in a project that also had an explicit `.backend_package` and has no `.tests_backend_package`, the tests used to build on the first and now build on labelle-null. Every other `upgrade` does this too | Rewritten, and `.version` set to it |
-| A `.backend_package` from a repo | `.version` set to the latest release. A pin already newer is left alone (never downgraded) | `.version` set to it |
+| A `.backend_package` from a repo | `.version` set to the latest release. A pin already newer is left alone (never downgraded), and so is a branch or a commit | `.version` set to it |
 | A `local:` / `@` `.backend_package` | No-op: it builds from its checkout | Refused (exit 2) |
 
 The prospective pins go through the same `version_floors` gate as

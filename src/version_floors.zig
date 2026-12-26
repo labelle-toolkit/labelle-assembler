@@ -315,6 +315,18 @@ pub fn targetsAndroid(cfg: config.ProjectConfig) bool {
     return false;
 }
 
+/// `cfg` as the tests target is judged: it builds for the host, so the
+/// Android side of the project asks nothing of its backend.
+pub fn hostOnly(arena: std.mem.Allocator, cfg: config.ProjectConfig) error{OutOfMemory}!config.ProjectConfig {
+    var plugins: std.ArrayList(config.PluginDep) = .empty;
+    for (cfg.plugins) |p| if (!config.sameRemote(p.repo, android_provider_repo)) try plugins.append(arena, p);
+    var host = cfg;
+    host.platform = .desktop;
+    host.android = null;
+    host.plugins = plugins.items;
+    return host;
+}
+
 /// The pin `requires` names in `cfg`, or null when the project does not pin
 /// it as a release.
 fn platformPin(cfg: config.ProjectConfig, requires: PlatformRequirement) ?[]const u8 {

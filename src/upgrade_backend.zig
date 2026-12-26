@@ -124,16 +124,22 @@ fn planBackend(a: std.mem.Allocator, content: []const u8, requested: ?[]const u8
             .kind = .rewrite,
             .content = new_content,
             .warnings = try currentFloorWarnings(a, cfg, env.requires),
-            .message = try a.print("named the backend in `.backend_package`: '{s}' {s}, the version this project already used (run it again to move to the latest release)", .{ bp.name, bp.version }),
+            .message = if (bp.isLocal()) try a.print("removed the `.backend` key: `.backend_package` already names '{s}', built from its checkout ('{s}')", .{ bp.name, bp.repo }) else try a.print("named the backend in `.backend_package`: '{s}' {s}, the version this project already used (run it again to move to the latest release)", .{ bp.name, bp.version }),
         };
     }
 
     const cfg = try parse(a, content);
     // As in a migration: a bare run that has a field to add only adds it, so
     // it moves no version and needs no network.
-    const only_tests = requested == null and env.has_tests and cfg.tests_backend_package == null;
+    // (`.tests_backend_package = null` is there: nothing to add.)
+    const only_tests = requested == null and env.has_tests and blk: {
+        break :blk (addTestsBackendIfMissing(a, content) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.CannotMigrate => null,
+        }) != null;
+    };
     var out = if (only_tests)
-        try noop(a, "left backend package '{s}' as it was (run it again to move to the latest release)", .{cfg.backendName()})
+        try noop(a, "left backend package '{s}' as it was{s}", .{ cfg.backendName(), if (cfg.backend_package.isLocal()) "" else " (run it again to move to the latest release)" })
     else
         try planPackage(a, content, cfg, requested, env);
     if (env.has_tests and out.kind != .refuse) {
@@ -214,14 +220,25 @@ pub fn addTestsBackendIfMissing(a: std.mem.Allocator, content: []const u8) error
 fn addTestsBackend(a: std.mem.Allocator, out: []const u8, null_tag: bool) error{ OutOfMemory, CannotMigrate }![]const u8 {
     const new_top = topLevel(out) orelse return error.CannotMigrate;
     const pkg_loc = findField(out, new_top, "backend_package") orelse return error.CannotMigrate;
-    const headless = null_tag or if (parse(a, out)) |cfg| std.mem.eql(u8, cfg.backendName(), "null") or legacy_backends.of(cfg.backend_package) == .null else |err| switch (err) {
+    const cfg: ?ProjectConfig = parse(a, out) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
-        else => false, // the caller's parse reports it
+        else => null, // the caller's parse reports it
+    };
+    // An official package is what its repo says, whatever the tag beside it
+    // or its name; for any other, those are all there is to go by.
+    const headless = if (cfg) |c| blk: {
+        if (legacy_backends.of(c.backend_package)) |b| break :blk b == .null;
+        break :blk null_tag or std.mem.eql(u8, c.backendName(), "null");
+    } else false;
+    var tests_dep = legacy_backends.lastDefault(.null);
+    // One name, one package: a plugin called `null` keeps it.
+    if (cfg) |c| for (c.plugins) |p| if (std.mem.eql(u8, p.name, tests_dep.name)) {
+        tests_dep.name = "headless";
     };
     const tests_pkg = if (headless)
         try a.print(".tests_backend_package = {s}", .{fieldValue(out, pkg_loc)})
     else
-        try packageField(a, "tests_backend_package", legacy_backends.lastDefault(.null));
+        try packageField(a, "tests_backend_package", tests_dep);
     const anchor = if (pkg_loc.end < new_top.close) pkg_loc.end else lastSignificant(out, new_top.open + 1, new_top.close);
     return try insertFieldsAfter(a, out, new_top, anchor, &.{tests_pkg});
 }
@@ -926,6 +943,27 @@ test "a bare upgrade backend that adds the tests backend moves no version and ne
     const both = try parse(ar.a(), (try planWith(ar.a(), src, "0.62.0", .{ .has_tests = true })).content);
     try testing.expectEqualStrings("0.62.0", both.backend_package.version);
     try testing.expect(both.tests_backend_package != null);
+}
+
+test "the tests backend a project is given: unusual cases (#1056 review)" {
+    var ar = Arena.init();
+    defer ar.deinit();
+    const bgfx = ".{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.59.2\" }";
+    // The package won over the tag beside it.
+    const tagged = try parse(ar.a(), (try migrate(ar.a(), ".{ .name = \"g\", .backend = .null, .backend_package = " ++ bgfx ++ " }")).?);
+    try testing.expectEqualStrings("null", tagged.tests_backend_package.?.name);
+    // A plugin has the name.
+    const plugin = try parse(ar.a(), (try addTestsBackendIfMissing(ar.a(), ".{ .name = \"g\", .backend_package = " ++ bgfx ++ ", .plugins = .{ .{ .name = \"null\", .repo = \"github.com/me/null\", .version = \"1.0.0\" } } }")).?);
+    try testing.expectEqualStrings("headless", plugin.tests_backend_package.?.name);
+    // An explicit null is a choice, and does not hold the backend back.
+    const opted_out = try planWith(ar.a(), ".{ .name = \"g\", .tests_backend_package = null, .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.58.0\" } }", null, .{ .has_tests = true, .latest = fakeLatest });
+    const cfg = try parse(ar.a(), opted_out.content);
+    try testing.expectEqualStrings(bgfx_default, cfg.backend_package.version);
+    try testing.expect(cfg.tests_backend_package == null);
+    // A checkout has no version to talk about.
+    const local = try planWith(ar.a(), ".{ .name = \"g\", .backend = .wgpu, .backend_package = .{ .name = \"wgpu\", .repo = \"local:../w\" } }", null, .{});
+    try testing.expect(std.mem.indexOf(u8, local.message, "run it again") == null);
+    try testing.expect(std.mem.indexOf(u8, local.message, "local:../w") != null);
 }
 
 test "packages in different subdirs of one repo keep their own versions (#1056 review)" {

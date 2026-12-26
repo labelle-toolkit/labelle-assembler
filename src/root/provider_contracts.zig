@@ -117,7 +117,8 @@ pub fn checkProvider(
         error.OutOfMemory => return error.OutOfMemory,
         error.BackendManifestParseError => null,
     };
-    if (try floorProblem(arena, cfg, opts.emit_warnings, requires)) |p| {
+    const judged = if (opts.is_tests_target) try version_floors.hostOnly(arena, cfg) else cfg;
+    if (try floorProblem(arena, judged, opts.emit_warnings, requires)) |p| {
         v.problem = p;
         // The refusal stands, but a readable manifest still names the
         // provider: report its id when it passes the identity check.

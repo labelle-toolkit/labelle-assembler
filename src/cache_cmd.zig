@@ -833,9 +833,8 @@ pub fn cmdUpgrade(allocator: std.mem.Allocator, io: std.Io, args: *std.process.A
 /// tests target shares core, engine and gfx with the game, and `generate`
 /// holds it to the same floors.
 fn testsBackendProblem(a: std.mem.Allocator, cfg: config.ProjectConfig, src: provider_requires.Source) !?[]const u8 {
-    var tests_cfg = cfg;
+    var tests_cfg = try version_floors.hostOnly(a, cfg);
     tests_cfg.backend_package = cfg.tests_backend_package orelse return null;
-    tests_cfg.platform = .desktop;
     const requires = src.requires(a, tests_cfg) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         error.BackendManifestParseError => null, // `generate` reports it
@@ -853,6 +852,15 @@ test "testsBackendProblem: the tests backend's core floor holds for the game's p
     const legacy = @import("legacy_backends.zig");
     var cfg: config.ProjectConfig = .{ .name = "g", .backend_package = legacy.lastDefault(.null), .tests_backend_package = legacy.lastDefault(.bgfx), .core_version = "4.0.0" };
     try std.testing.expect((try testsBackendProblem(ar.allocator(), cfg, .tables)) == null);
+    // An Android project's floors are not the host tests' business.
+    cfg.tests_backend_package.?.version = "0.56.0";
+    cfg.android = .{};
+    cfg.plugins = &.{.{ .name = "android", .repo = "github.com/labelle-toolkit/labelle-android", .version = "0.1.0" }};
+    var as_game = cfg;
+    as_game.backend_package = cfg.tests_backend_package.?;
+    try std.testing.expect((try version_floors.verdict(as_game)).core_backend != null);
+    try std.testing.expect((try testsBackendProblem(ar.allocator(), cfg, .tables)) == null);
+    cfg.tests_backend_package = legacy.lastDefault(.bgfx);
     cfg.core_version = "3.1.0";
     try std.testing.expect(std.mem.indexOf(u8, (try testsBackendProblem(ar.allocator(), cfg, .tables)).?, "bgfx") != null);
     cfg.tests_backend_package = null;
