@@ -2245,13 +2245,17 @@ pub fn dropTestsTarget(allocator: std.mem.Allocator, output_dir: []const u8) !vo
     };
 }
 
+const own_package_names = [_][]const u8{ "core", "engine", "gfx", "gui", "zig-ecs", "zflecs", "mr-ecs" };
+
 /// Refuse a tests backend with a plugin's name, or with the game backend's
 /// name that is another package. All are taken from `.labelle/deps/`, one
 /// directory per name, so the game would build on the tests' package.
 fn checkTestsBackend(cfg: ProjectConfig) error{TestsBackendConflict}!void {
     const game = cfg.backend_package;
     const tests_bp = cfg.tests_backend_package orelse return;
-    for ([_][]const u8{ "core", "engine", "gfx", "gui" }) |name| if (std.mem.eql(u8, name, tests_bp.name)) {
+    // `.labelle/deps/labelle-<name>` of the packages `deps_linker` stages
+    // itself, every ECS included: which one is in use can change.
+    for (own_package_names) |name| if (std.mem.eql(u8, name, tests_bp.name)) {
         std.log.warn("labelle-assembler: `.tests_backend_package` is named '{s}', like a labelle package. Rename it", .{name});
         return error.TestsBackendConflict;
     };
@@ -2284,8 +2288,10 @@ test "a tests backend named like the game's has to be the same package (#1056 re
     cfg.plugins = &.{.{ .name = "null", .repo = "github.com/me/null" }};
     try std.testing.expectError(error.TestsBackendConflict, checkTestsBackend(cfg));
     cfg.plugins = &.{};
-    cfg.tests_backend_package.?.name = "core";
-    try std.testing.expectError(error.TestsBackendConflict, checkTestsBackend(cfg));
+    for (own_package_names) |name| {
+        cfg.tests_backend_package.?.name = name;
+        try std.testing.expectError(error.TestsBackendConflict, checkTestsBackend(cfg));
+    }
     // Two directories, however alike.
     cfg.backend_package = .{ .name = "b", .repo = "@libs/b" };
     cfg.tests_backend_package = .{ .name = "b", .repo = "@libs/b.git" };

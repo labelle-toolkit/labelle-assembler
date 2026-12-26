@@ -90,7 +90,7 @@ pub fn repoIsOfficialOrLocal(repo: []const u8) bool {
         "https://github.com/labelle-toolkit/",
         "git@github.com:labelle-toolkit/",
         "github:labelle-toolkit/",
-        // Scheme-less form used by the enum-shorthand `builtinProvider` defaults.
+        // Scheme-less form used by the official packages.
         "github.com/labelle-toolkit/",
     };
     for (official_prefixes) |prefix| {

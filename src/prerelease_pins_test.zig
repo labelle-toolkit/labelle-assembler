@@ -106,7 +106,7 @@ test "upgrade backend and the fetch path agree on a pre-release pin (#783)" {
     try testing.expectEqualStrings("v0.59.0-rc.1", try config.versionToGitRef(a, "0.59.0-rc.1"));
 }
 
-test "upgrade backend: isStrictSemver / isRelease, and every builtinProvider default is a release (#783)" {
+test "upgrade backend: isStrictSemver / isRelease, and every legacy backend default is a release (#783)" {
     for ([_][]const u8{ "1.2.3", "0.30.0", "1.2.3-rc.1", "1.2.3+b.5", "1.2.3-alpha.1+sha.abc" }) |v| try testing.expect(upgrade_backend.isStrictSemver(v));
     for ([_][]const u8{ "1.2.3.4", "1.2", "v1.2.3", "", "main", "1.2.3-", "1.2.3-01", "1_0.2.3", "1_0.2.3-rc.1", "1.2_0.3+b" }) |v| {
         errdefer std.debug.print("'{s}' accepted\n", .{v});

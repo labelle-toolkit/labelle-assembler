@@ -526,13 +526,8 @@ pub const NULL_BACKEND = struct {
         try std.testing.expect(first_version_guard < first_shape_assert);
     }
 
-    // NOTE: the companion "built-in backend emits NO contract guard" test was
-    // removed in #386 Phase 6c. The guard is gated on `cfg.isExternal()`, and
-    // post-flip EVERY built-in backend resolves to an external provider package,
-    // so the no-guard branch is no longer reachable from any `.backend = .<tag>`
-    // config — every backend now emits the contract guard (covered by the
-    // external-backend test directly above). The `if (!cfg.isExternal()) return`
-    // in `codegen/blocks/imports.zig` is retained as defensive dead code.
+    // Every backend is a package, so every backend emits the contract guard:
+    // there is no "no guard" case to test.
 
     test "external backend with a callback run-loop is rejected (not yet wired, #386)" {
         // `.platform = .wasm` forces `use_callback_lifecycle = true`; paired with
@@ -652,10 +647,8 @@ pub const NULL_BACKEND = struct {
     }
 
     test "an external loop backend that declares the readback emits the PBO preview readback (#386 flip regression, #943)" {
-        // Every built-in resolves to an external package since the #386 flip, so
-        // `cfg.isExternal()` is true for all of them. The render gate must key
-        // off the manifest's `.preview_readback` declaration, not
-        // `!isExternal()` — otherwise the `{{preview_setup}}`/`{{preview_readback}}`
+        // Every backend is a package. The render gate must key off the
+        // manifest's `.preview_readback` declaration — otherwise the `{{preview_setup}}`/`{{preview_readback}}`
         // holes fill EMPTY and the socket preview connects but publishes no frames.
         generate.main_template.loop_style_override = .loop;
         generate.main_template.preview_readback_override = .window_preview_pbo;

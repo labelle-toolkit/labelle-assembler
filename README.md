@@ -153,10 +153,9 @@ which is how the CLI came to name a third-party
 `.backend_package = .{ .name = "acme" }` project's target dir
 `.labelle/bgfx_desktop` while `generate` wrote `.labelle/acme_desktop`.
 
-It answers with the same code `generate` runs: the `.backend` shorthand
-(`builtinProvider`), an explicit `.backend_package`, third-party packages,
-the `bgfx` default, `backendName()` for the target dir, and `.asset_compression`
-for the asset format. For `supported`, when the package is installed, it
+It answers with the same code `generate` runs: the project's
+`.backend_package`, `backendName()` for the target dir, and
+`.asset_compression` for the asset format. For `supported`, when the package is installed, it
 calls **the same provider check `generate` runs before codegen**
 (`provider_contracts.checkProvider`). That check covers:
 - the manifest requirement and version floors;
