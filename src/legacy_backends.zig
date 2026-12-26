@@ -53,9 +53,11 @@ pub fn hookNeedsIosSdkPath(bp: config.PluginDep) bool {
         .wgpu => "0.9.1",
         .sdl, .null => return false,
     };
-    // A branch or a commit is taken as current.
-    if (!config.isTagVersion(bp.version)) return false;
-    return !(config.pinAtLeast(bp.version, optional_since) catch return false);
+    // `v0.59.2` is a ref that names the same release as `0.59.2`. Any other
+    // branch or commit is taken as current.
+    const version = if (std.mem.startsWith(u8, bp.version, "v")) bp.version[1..] else bp.version;
+    if (!config.isTagVersion(version)) return false;
+    return !(config.pinAtLeast(version, optional_since) catch return false);
 }
 
 test "hookNeedsIosSdkPath: only official releases from before the default (#959)" {
@@ -65,6 +67,8 @@ test "hookNeedsIosSdkPath: only official releases from before the default (#959)
         .{ bgfx, "0.59.2", true },
         .{ bgfx, "0.61.0", true },
         .{ bgfx, "0.61.1", false },
+        .{ bgfx, "v0.59.2", true },
+        .{ bgfx, "v0.62.0", false },
         .{ bgfx, "main", false },
         .{ wgpu, "0.9.0", true },
         .{ wgpu, "0.10.0", false },
