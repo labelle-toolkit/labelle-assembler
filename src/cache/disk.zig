@@ -1053,9 +1053,8 @@ test "frameworkVersionPath / pluginVersionPath: remote fetch targets ignore an a
     try testing.expectEqualStrings(expected_plugin, plugin_target);
 }
 
-test "purgeLegacyLocalSlots: sweeps the implicit null backend the tests target needs (#688 review)" {
-    // `validateCache` ALWAYS requires the null provider (the tests target forces
-    // `.backend = .null`), so a legacy symlinked `labelle-null` slot left behind
+test "purgeLegacyLocalSlots: sweeps the tests backend too (#688 review)" {
+    // `validateCache` requires the project's `.tests_backend_package`, so a legacy symlinked `labelle-null` slot left behind
     // would keep reporting cached and the tests target would keep compiling an
     // old local checkout. The sweep must cover it even when the project's own
     // backend is something else.

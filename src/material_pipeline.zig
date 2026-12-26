@@ -41,7 +41,7 @@ pub const ContractError = error{ MaterialContractUnsupported, UnparsableVersionP
 /// materials-specific gate only.
 ///
 /// Returns the offending side so the caller can name it; the tests target
-/// (`.backend = .null`) is skipped like `requireBackend` skips it.
+/// (labelle-null) is skipped like `requireBackend` skips it.
 pub const ContractViolation = struct { what: []const u8, pinned: []const u8, floor: []const u8 };
 /// The oldest labelle-bgfx this assembler generates for at all
 /// (`version_floors.minimum_release_floors`), named by the toolchain error.
@@ -257,7 +257,7 @@ pub fn stage(a: std.mem.Allocator, game_dir: []const u8, target_dir: []const u8,
             };
         }
         if (try contractViolation(cfg)) |v| {
-            std.log.err("materials/: game-owned materials require material contract v2 (labelle-bgfx >= {s} on labelle-core >= {s}); project pins {s} {s}. Bump the pin, or drop it to take the default.", .{ min_bgfx_for_materials, min_core_for_materials, v.what, v.pinned });
+            std.log.err("materials/: game-owned materials require material contract v2 (labelle-bgfx >= {s} on labelle-core >= {s}); project pins {s} {s}. Bump the pin.", .{ min_bgfx_for_materials, min_core_for_materials, v.what, v.pinned });
             return error.MaterialContractUnsupported;
         }
         if (try toolchainViolation(cfg)) |pinned| {

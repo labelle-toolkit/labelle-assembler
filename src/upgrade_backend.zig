@@ -231,16 +231,24 @@ fn addTestsBackend(a: std.mem.Allocator, out: []const u8, null_tag: bool) error{
         break :blk null_tag or std.mem.eql(u8, c.backendName(), "null");
     } else false;
     var tests_dep = legacy_backends.lastDefault(.null);
-    // One name, one package: a plugin called `null` keeps it.
-    if (cfg) |c| for (c.plugins) |p| if (std.mem.eql(u8, p.name, tests_dep.name)) {
-        tests_dep.name = "headless";
-    };
+    // One name, one package: whatever is already called `null` keeps it.
+    if (cfg) |c| {
+        var n: usize = 0;
+        while (nameTaken(c, tests_dep.name)) : (n += 1)
+            tests_dep.name = if (n == 0) "headless" else try a.print("headless{d}", .{n + 1});
+    }
     const tests_pkg = if (headless)
         try a.print(".tests_backend_package = {s}", .{fieldValue(out, pkg_loc)})
     else
         try packageField(a, "tests_backend_package", tests_dep);
     const anchor = if (pkg_loc.end < new_top.close) pkg_loc.end else lastSignificant(out, new_top.open + 1, new_top.close);
     return try insertFieldsAfter(a, out, new_top, anchor, &.{tests_pkg});
+}
+
+fn nameTaken(cfg: ProjectConfig, name: []const u8) bool {
+    if (std.mem.eql(u8, cfg.backendName(), name)) return true;
+    for (cfg.plugins) |p| if (std.mem.eql(u8, p.name, name)) return true;
+    return false;
 }
 
 fn packageField(a: std.mem.Allocator, name: []const u8, bp: config.PluginDep) ![]const u8 {
@@ -955,6 +963,9 @@ test "the tests backend a project is given: unusual cases (#1056 review)" {
     // A plugin has the name.
     const plugin = try parse(ar.a(), (try addTestsBackendIfMissing(ar.a(), ".{ .name = \"g\", .backend_package = " ++ bgfx ++ ", .plugins = .{ .{ .name = \"null\", .repo = \"github.com/me/null\", .version = \"1.0.0\" } } }")).?);
     try testing.expectEqualStrings("headless", plugin.tests_backend_package.?.name);
+    // So has the backend, and a plugin has the next one.
+    const both = try parse(ar.a(), (try addTestsBackendIfMissing(ar.a(), ".{ .name = \"g\", .backend_package = .{ .name = \"null\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.59.2\" }, .plugins = .{ .{ .name = \"headless\", .repo = \"github.com/me/h\", .version = \"1.0.0\" } } }")).?);
+    try testing.expectEqualStrings("headless2", both.tests_backend_package.?.name);
     // An explicit null is a choice, and does not hold the backend back.
     const opted_out = try planWith(ar.a(), ".{ .name = \"g\", .tests_backend_package = null, .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.58.0\" } }", null, .{ .has_tests = true, .latest = fakeLatest });
     const cfg = try parse(ar.a(), opted_out.content);
