@@ -491,11 +491,13 @@ jobs:
           # A project that still has a node flow is refused, by file name, and
           # nothing is generated (#1065).
           mkdir -p scripts/flows && echo '{}' > scripts/flows/old.flow.jsonc
+          cp -R .labelle labelle.before
           if $ASM generate --project-root . 2> flow.log; then
             echo "::error::a project with a node flow was not refused"; exit 1
           fi
           grep -q 'scripts/flows/old.flow.jsonc' flow.log
-          rm -r scripts flow.log
+          diff -r labelle.before .labelle
+          rm -r scripts flow.log labelle.before
 
           cd .labelle/null_desktop
 
