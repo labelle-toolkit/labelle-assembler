@@ -289,7 +289,8 @@ pub const PluginDep = struct {
 
     /// Whether two entries name one package, at whatever versions.
     pub fn samePackage(self: PluginDep, other: PluginDep) bool {
-        return std.mem.eql(u8, self.name, other.name) and sameRemote(self.repo, other.repo) and std.mem.eql(u8, self.subdir, other.subdir);
+        const same_repo = if (self.isLocal() or other.isLocal()) std.mem.eql(u8, self.repo, other.repo) else sameRemote(self.repo, other.repo);
+        return same_repo and std.mem.eql(u8, self.name, other.name) and std.mem.eql(u8, self.subdir, other.subdir);
     }
 
     /// Returns the local path portion of the repo string.

@@ -246,7 +246,7 @@ backend at the requested version is refused, not written.
 
 | Project has | No version given | A version given |
 |---|---|---|
-| The removed `.backend` key, or no backend at all | Rewritten to name the package it stood for, at the version it already used, plus a `.tests_backend_package`. The game build does not change; in a project that also had an explicit `.backend_package`, the tests used to build on that package and now build on labelle-null. Every other `upgrade` does this too | Rewritten, and `.version` set to it |
+| The removed `.backend` key, or no backend at all | Rewritten to name the package it stood for, at the version it already used, plus a `.tests_backend_package`. The game build does not change; in a project that also had an explicit `.backend_package` and has no `.tests_backend_package`, the tests used to build on the first and now build on labelle-null. Every other `upgrade` does this too | Rewritten, and `.version` set to it |
 | A `.backend_package` from a repo | `.version` set to the latest release. A pin already newer is left alone (never downgraded) | `.version` set to it |
 | A `local:` / `@` `.backend_package` | No-op: it builds from its checkout | Refused (exit 2) |
 

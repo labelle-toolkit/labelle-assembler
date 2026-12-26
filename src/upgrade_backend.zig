@@ -214,7 +214,7 @@ pub fn addTestsBackendIfMissing(a: std.mem.Allocator, content: []const u8) error
 fn addTestsBackend(a: std.mem.Allocator, out: []const u8, null_tag: bool) error{ OutOfMemory, CannotMigrate }![]const u8 {
     const new_top = topLevel(out) orelse return error.CannotMigrate;
     const pkg_loc = findField(out, new_top, "backend_package") orelse return error.CannotMigrate;
-    const headless = null_tag or if (parse(a, out)) |cfg| std.mem.eql(u8, cfg.backendName(), "null") else |err| switch (err) {
+    const headless = null_tag or if (parse(a, out)) |cfg| std.mem.eql(u8, cfg.backendName(), "null") or legacy_backends.of(cfg.backend_package) == .null else |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => false, // the caller's parse reports it
     };
@@ -427,8 +427,7 @@ fn refuse(a: std.mem.Allocator, code: u8, comptime fmt: []const u8, args: anytyp
 
 pub fn hasTestsDir(a: std.mem.Allocator, project_dir: []const u8) bool {
     const dir = std.fs.path.join(a, &.{ project_dir, "tests" }) catch return false;
-    std.Io.Dir.cwd().access(config.globalIo(), dir, .{}) catch return false;
-    return true;
+    return @import("cache.zig").isDirectory(dir);
 }
 
 /// Run it: print, and write `project.labelle` on a rewrite. Returns the
@@ -881,6 +880,10 @@ test "a headless project's tests build on its own labelle-null (#1056 review)" {
     try testing.expectEqualStrings("local:../labelle-null", by_name.tests_backend_package.?.repo);
     const no_key = try parse(ar.a(), (try addTestsBackendIfMissing(ar.a(), ".{ .name = \"g\", .backend_package = " ++ checkout ++ " }")).?);
     try testing.expectEqualStrings("local:../labelle-null", no_key.tests_backend_package.?.repo);
+    // The official package under another name.
+    const renamed = try parse(ar.a(), (try addTestsBackendIfMissing(ar.a(), ".{ .name = \"g\", .backend_package = .{ .name = \"headless\", .repo = \"github.com/labelle-toolkit/labelle-null\", .version = \"0.6.0\" } }")).?);
+    try testing.expectEqualStrings("headless", renamed.tests_backend_package.?.name);
+    try testing.expectEqualStrings("0.6.0", renamed.tests_backend_package.?.version);
 }
 
 test "upgrade backend moves a tests backend that is the same package with it (#1056 review)" {

@@ -2231,8 +2231,7 @@ pub const tests_backend_example = ".tests_backend_package = .{ .name = \"null\",
 pub fn hasGameTests(allocator: std.mem.Allocator, game_dir: []const u8) !bool {
     const dir = try std.fs.path.join(allocator, &.{ game_dir, "tests" });
     defer allocator.free(dir);
-    std.Io.Dir.cwd().access(config.globalIo(), dir, .{}) catch return false;
-    return true;
+    return cache.isDirectory(dir);
 }
 
 /// Remove a `.labelle/tests/` an earlier generate left: once the project
@@ -2252,6 +2251,10 @@ pub fn dropTestsTarget(allocator: std.mem.Allocator, output_dir: []const u8) !vo
 fn checkTestsBackend(cfg: ProjectConfig) error{TestsBackendConflict}!void {
     const game = cfg.backend_package;
     const tests_bp = cfg.tests_backend_package orelse return;
+    for ([_][]const u8{ "core", "engine", "gfx", "gui" }) |name| if (std.mem.eql(u8, name, tests_bp.name)) {
+        std.log.warn("labelle-assembler: `.tests_backend_package` is named '{s}', like a labelle package. Rename it", .{name});
+        return error.TestsBackendConflict;
+    };
     for (cfg.plugins) |plugin| if (std.mem.eql(u8, plugin.name, tests_bp.name)) {
         std.log.warn("labelle-assembler: `.tests_backend_package` and a plugin are both named '{s}'. Rename one of them", .{plugin.name});
         return error.TestsBackendConflict;
@@ -2279,6 +2282,13 @@ test "a tests backend named like the game's has to be the same package (#1056 re
     cfg.backend_package = legacy_backends.lastDefault(.bgfx);
     try checkTestsBackend(cfg);
     cfg.plugins = &.{.{ .name = "null", .repo = "github.com/me/null" }};
+    try std.testing.expectError(error.TestsBackendConflict, checkTestsBackend(cfg));
+    cfg.plugins = &.{};
+    cfg.tests_backend_package.?.name = "core";
+    try std.testing.expectError(error.TestsBackendConflict, checkTestsBackend(cfg));
+    // Two directories, however alike.
+    cfg.backend_package = .{ .name = "b", .repo = "@libs/b" };
+    cfg.tests_backend_package = .{ .name = "b", .repo = "@libs/b.git" };
     try std.testing.expectError(error.TestsBackendConflict, checkTestsBackend(cfg));
 }
 
