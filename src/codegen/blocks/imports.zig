@@ -39,7 +39,7 @@ pub fn Mixin(comptime Self: type) type {
             const cfg = self.cfg;
             const hook_names = self.hook_names;
             if (cfg.platform == .wasm) {
-                try w.writeAll(@import("../preview/wasm_workaround.zig").SLOT);
+                try w.writeAll(@import("../wasm_workaround.zig").SLOT);
             }
             if (hook_names.len > 0 or self.hasPackHooks()) {
                 try w.writeAll("\n// --- Hook imports ---\n");

@@ -155,24 +155,6 @@ var g: AssembledGame = undefined;
 var gpa = std.heap.DebugAllocator(.{}).init;
 var runner: Runner = undefined;
 
-const _PreviewTimespec = extern struct { sec: isize, nsec: isize };
-const _preview_getenv = @extern(
-    *const fn (name: [*:0]const u8) callconv(.c) ?[*:0]const u8,
-    .{ .name = "getenv" },
-);
-const _preview_clock_gettime = @extern(
-    *const fn (clk_id: c_int, tp: *_PreviewTimespec) callconv(.c) c_int,
-    .{ .name = "clock_gettime" },
-);
-fn _preview_now_ms() u64 {
-    const CLOCK_MONOTONIC: c_int = if (@import("builtin").target.os.tag == .macos) 6 else 1;
-    var ts: _PreviewTimespec = undefined;
-    _ = _preview_clock_gettime(CLOCK_MONOTONIC, &ts);
-    return @intCast(@as(i64, ts.sec) * 1000 + @divTrunc(@as(i64, ts.nsec), 1_000_000));
-}
-fn _preview_input_mouse_pos(_: f32, _: f32) void {}
-fn _preview_input_mouse_button(_: i32, _: bool) void {}
-
 const screen_w: u32 = 800;
 const screen_h: u32 = 600;
 const screen_title = "LaBelle v2";
