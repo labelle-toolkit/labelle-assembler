@@ -641,6 +641,9 @@ pub fn cmdUpgrade(allocator: std.mem.Allocator, io: std.Io, args: *std.process.A
         return;
     }
 
+    // Said once the file is written: the floor gate below can still refuse.
+    var did_migrate = false;
+    var added_tests_backend = false;
     // Any other upgrade migrates such a project too: nothing works on it
     // until it names its backend (labelle-assembler#1052).
     if (upgrade_backend.migrate(arena_alloc, content) catch |err| switch (err) {
@@ -648,7 +651,7 @@ pub fn cmdUpgrade(allocator: std.mem.Allocator, io: std.Io, args: *std.process.A
         error.CannotMigrate => null, // the parse below says what is wrong
     }) |migrated| {
         content = try arena_alloc.dupe(u8, migrated);
-        std.log.info("labelle-assembler upgrade: replaced the removed `.backend` key with `.backend_package`, at the version this project already used", .{});
+        did_migrate = true;
     }
 
     // One that named its backend all along only lacks the tests backend.
@@ -658,7 +661,7 @@ pub fn cmdUpgrade(allocator: std.mem.Allocator, io: std.Io, args: *std.process.A
             error.CannotMigrate => null,
         }) |with_tests| {
             content = try arena_alloc.dupe(u8, with_tests);
-            std.log.info("labelle-assembler upgrade: added `.tests_backend_package`, which `labelle test` needs", .{});
+            added_tests_backend = true;
         }
     }
 
@@ -816,6 +819,8 @@ pub fn cmdUpgrade(allocator: std.mem.Allocator, io: std.Io, args: *std.process.A
         std.process.exit(1);
     };
 
+    if (did_migrate) std.log.info("labelle-assembler upgrade: replaced the removed `.backend` key with `.backend_package`, at the version this project already used", .{});
+    if (added_tests_backend) std.log.info("labelle-assembler upgrade: added `.tests_backend_package`, which `labelle test` needs", .{});
     std.log.info("labelle-assembler: project.labelle updated", .{});
     std.log.info("  run 'labelle generate' to regenerate build files", .{});
 }

@@ -46,7 +46,8 @@ pub fn find(gpa: std.mem.Allocator, source: [:0]const u8) error{OutOfMemory}!?Sh
     var tag: ?legacy_backends.Backend = null;
     for (root.names, 0..) |name, i| {
         const key = name.get(&zoir);
-        if (std.mem.eql(u8, key, "backend_package")) has_package = true;
+        // A `null` package was the optional's "not set".
+        if (std.mem.eql(u8, key, "backend_package")) has_package = root.vals.at(@intCast(i)).get(&zoir) != .null;
         if (std.mem.eql(u8, key, "backend")) {
             has_key = true;
             switch (root.vals.at(@intCast(i)).get(&zoir)) {
@@ -127,6 +128,8 @@ test "a .backend tag prints the exact package line it stood for (#1052)" {
     try expectHint(".{ .name = \"g\", .backend = .null }", &.{"labelle-null"});
     // Neither key, or a bare `null`, meant bgfx.
     try expectHint(".{ .name = \"g\", .backend = null }", &.{ "Replace the line", "labelle-bgfx" });
+    try expectHint(".{ .name = \"g\", .backend = .bgfx, .backend_package = null }", &.{ "Replace the line", "labelle-bgfx" });
+    try expectHint(".{ .name = \"g\", .backend_package = null }", &.{ "no `.backend_package`", "labelle-bgfx" });
     try expectHint(".{ .name = \"g\" }", &.{ "no `.backend_package`", "labelle-bgfx" });
 }
 

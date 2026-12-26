@@ -368,6 +368,8 @@ pub fn generate(
     defer allocator.free(mutable_resources);
     cfg.resources = mutable_resources;
 
+    try checkTestsBackend(cfg);
+
     // Refuse an authored `.texture_fallback` (labelle-bgfx#134) before ANY
     // phase can write to the target — grid expansion writes `__grid_*.json`
     // long before the wasm ASTC swap that derives the field.
@@ -2241,6 +2243,35 @@ pub fn dropTestsTarget(allocator: std.mem.Allocator, output_dir: []const u8) !vo
         std.log.err("labelle-assembler: could not remove the old tests target '{s}': {s}", .{ dir, @errorName(err) });
         return err;
     };
+}
+
+/// Refuse a tests backend with the game backend's name that is another
+/// package. Both targets take their packages from `.labelle/deps/`, one
+/// directory per name, so the game would build on the tests' version.
+fn checkTestsBackend(cfg: ProjectConfig) error{TestsBackendConflict}!void {
+    const game = cfg.backend_package;
+    const tests_bp = cfg.tests_backend_package orelse return;
+    if (!std.mem.eql(u8, game.name, tests_bp.name)) return;
+    if (config.sameRemote(game.repo, tests_bp.repo) and std.mem.eql(u8, game.version, tests_bp.version) and std.mem.eql(u8, game.subdir, tests_bp.subdir)) return;
+    std.log.warn("labelle-assembler: `.backend_package` and `.tests_backend_package` are both named '{s}' but are not the same package ({s} {s} and {s} {s}). Give both the same `.repo`, `.version` and `.subdir`, or name them differently", .{ game.name, game.repo, game.version, tests_bp.repo, tests_bp.version });
+    return error.TestsBackendConflict;
+}
+
+test "a tests backend named like the game's has to be the same package (#1056 review)" {
+    const null_pkg: config.PluginDep = .{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.6.0" };
+    var cfg: ProjectConfig = .{ .name = "g", .backend_package = null_pkg, .tests_backend_package = null_pkg };
+    try checkTestsBackend(cfg);
+    cfg.tests_backend_package.?.repo = "https://github.com/labelle-toolkit/labelle-null.git";
+    try checkTestsBackend(cfg);
+    cfg.tests_backend_package.?.version = "0.5.0";
+    try std.testing.expectError(error.TestsBackendConflict, checkTestsBackend(cfg));
+    // Before anything is written.
+    try std.testing.expectError(error.TestsBackendConflict, generate(std.testing.allocator, cfg, "/nonexistent/out", "/nonexistent", .{}));
+    cfg.tests_backend_package.?.version = "0.6.0";
+    cfg.tests_backend_package.?.subdir = "x";
+    try std.testing.expectError(error.TestsBackendConflict, checkTestsBackend(cfg));
+    cfg.backend_package = legacy_backends.lastDefault(.bgfx);
+    try checkTestsBackend(cfg);
 }
 
 /// The project config as seen by the `.labelle/tests/` target — the exe

@@ -62,7 +62,8 @@ A project names its graphics backend, and the one its tests build on:
 The assembler knows no backend and has no default (labelle-assembler#1052).
 `init` writes both lines at their latest releases. Without
 `.tests_backend_package` no `.labelle/tests/` is generated, so `labelle test`
-has nothing to run. The former `.backend = .bgfx` key fails with the line that
+has nothing to run. When both name the same package, as in a headless project,
+they need the same version; `upgrade backend` moves them together. The former `.backend = .bgfx` key fails with the line that
 replaces it; `upgrade backend` makes the edit. A `.backend_package` pointing at
 labelle-raylib or labelle-sokol fails with a "removed" error (#941, #914). A
 backend states the versions it needs in its manifest, and `generate` refuses a
@@ -226,7 +227,14 @@ a reason naming the backend and the target.
 
 `upgrade backend [version]` bumps the backend pin in `project.labelle`
 (labelle-cli RFC #471, D2). Without a version it looks the latest published
-release up online; offline, pass one.
+release up online; offline, pass one. The release's own requirements
+(`docs/backend-requirements.md`) are known only once it is installed, so a
+latest release that needs a newer core or assembler is refused by the next
+`generate`, not here. The same goes for `init`.
+
+In a project with a `tests/` dir, this and every other `upgrade` also add a
+missing `.tests_backend_package`: the project's own labelle-null when it is
+headless, else the labelle-null release the assembler used to pick.
 
 The edit is minimal. Only the version string changes, or the one field that
 is added; comments, ordering and spacing are kept. Each rewrite is parsed

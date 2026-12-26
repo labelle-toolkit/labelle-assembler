@@ -208,24 +208,29 @@ pub fn cmdInit(allocator: std.mem.Allocator, io: std.Io, args: *std.process.Args
     // a single file is written. The backend is not on disk yet, so only the
     // floors this assembler carries for older releases can be judged; a
     // newer one is judged by its own manifest at `generate`.
-    const backend: config.PluginDep = .{ .name = opts.backend, .repo = try officialRepo(arena, opts.backend), .version = opts.backend_version.? };
-    if (version_floors.packageCoreFloorViolation(backend, opts.core_version) catch |err| {
-        std.log.err("labelle-assembler init: --core-version={s}: {s}", .{ opts.core_version, @errorName(err) });
-        std.process.exit(2);
-    }) |v| {
-        var buf: [512]u8 = undefined;
-        switch (v.severity) {
-            .compile_break => {
-                std.log.err("labelle-assembler init: {s}", .{v.describe(&buf)});
-                std.process.exit(2);
-            },
-            .curated => std.log.warn("labelle-assembler init: {s}", .{v.describe(&buf)}),
+    const backends = [_]config.PluginDep{
+        .{ .name = opts.backend, .repo = try officialRepo(arena, opts.backend), .version = opts.backend_version.? },
+        .{ .name = TESTS_BACKEND, .repo = try officialRepo(arena, TESTS_BACKEND), .version = opts.tests_backend_version.? },
+    };
+    for (backends) |backend| {
+        if (version_floors.packageCoreFloorViolation(backend, opts.core_version) catch |err| {
+            std.log.err("labelle-assembler init: --core-version={s}: {s}", .{ opts.core_version, @errorName(err) });
+            std.process.exit(2);
+        }) |v| {
+            var buf: [512]u8 = undefined;
+            switch (v.severity) {
+                .compile_break => {
+                    std.log.err("labelle-assembler init: {s}", .{v.describe(&buf)});
+                    std.process.exit(2);
+                },
+                .curated => std.log.warn("labelle-assembler init: {s}", .{v.describe(&buf)}),
+            }
         }
-    }
-    if (version_floors.backendMinimumViolation(backend) catch null) |v| {
-        var buf: [512]u8 = undefined;
-        std.log.err("labelle-assembler init: {s}", .{v.describe(&buf)});
-        std.process.exit(2);
+        if (version_floors.backendMinimumViolation(backend) catch null) |v| {
+            var buf: [512]u8 = undefined;
+            std.log.err("labelle-assembler init: {s}", .{v.describe(&buf)});
+            std.process.exit(2);
+        }
     }
 
     // #733 review (round 3): the core/engine/gfx trio must be coherent too —

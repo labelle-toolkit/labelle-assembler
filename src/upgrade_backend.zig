@@ -83,6 +83,27 @@ pub const Env = struct {
 /// `project.labelle`). No I/O of its own beyond `env`. Every returned slice
 /// is owned by `a` (use an arena).
 pub fn planWith(a: std.mem.Allocator, content: []const u8, requested: ?[]const u8, env: Env) !Outcome {
+    var out = try planBackend(a, content, requested, env);
+    if (out.kind == .refuse) return out;
+    // One package cannot be in the build at two versions (`generate` refuses
+    // it), so tests built on the project's own backend move with it.
+    const base = if (out.kind == .rewrite) out.content else content;
+    const cfg = try parse(a, base);
+    const bp = cfg.backend_package;
+    const tests_bp = cfg.tests_backend_package orelse return out;
+    if (bp.isLocal() or !std.mem.eql(u8, bp.name, tests_bp.name) or !config.sameRemote(bp.repo, tests_bp.repo) or std.mem.eql(u8, bp.version, tests_bp.version)) return out;
+    const synced = (try rewritePackageVersion(a, base, "tests_backend_package", bp.version)) orelse
+        return refuse(a, 1, "could not locate `.tests_backend_package` in project.labelle to rewrite — set its `.version` to \"{s}\" by hand", .{bp.version});
+    const after = parse(a, synced) catch null;
+    if (after == null or !std.mem.eql(u8, after.?.tests_backend_package.?.version, bp.version) or !std.mem.eql(u8, after.?.backend_package.version, bp.version))
+        return refuse(a, 1, "the rewrite of `.tests_backend_package.version` did not parse back to {s} — set it by hand", .{bp.version});
+    out.kind = .rewrite;
+    out.content = synced;
+    out.message = try a.print("{s}; moved `.tests_backend_package`, the same package, to {s}", .{ out.message, bp.version });
+    return out;
+}
+
+fn planBackend(a: std.mem.Allocator, content: []const u8, requested: ?[]const u8, env: Env) !Outcome {
     if (requested) |v| {
         if (!isStrictSemver(v)) return refuse(a, 2, "'{s}' is not a semantic version — pass MAJOR.MINOR.PATCH (e.g. 1.2.3)", .{v});
     }
@@ -141,15 +162,25 @@ pub fn migrate(a: std.mem.Allocator, content: []const u8) error{ OutOfMemory, Ca
     if (shape == .unknown_key) return null;
     const top = topLevel(content) orelse return error.CannotMigrate;
     const has_tests = findField(content, top, "tests_backend_package") != null;
+    // `.backend = .null` beside a package: that package is a labelle-null.
+    const null_tag = if (findField(content, top, "backend")) |loc| std.mem.eql(u8, fieldValue(content, loc), ".null") else false;
 
     var out = content;
     if (removed_backend_key.packageFor(shape)) |bp| {
         const pkg = try packageField(a, "backend_package", bp);
-        if (findField(content, top, "backend")) |loc| {
+        // `.backend_package = null` meant the same as no field: it goes, or
+        // takes the package when there is no `.backend` line to do so.
+        var base = content;
+        var base_top = top;
+        const key = findField(content, top, "backend");
+        if (findField(content, top, "backend_package")) |loc| if (key != null) {
+            base = try dropField(a, content, top, loc);
+            base_top = topLevel(base) orelse return error.CannotMigrate;
+        };
+        if (findField(base, base_top, if (key != null) "backend" else "backend_package")) |loc| {
             // Up to the value's last byte: a last field has no comma, and what
             // follows it may be its comment.
-            const end = lastSignificant(content, loc.value, loc.end).? + 1;
-            out = try splice(a, content, loc.name, end - loc.name, pkg);
+            out = try splice(a, base, loc.name, loc.value + fieldValue(base, loc).len - loc.name, pkg);
         } else {
             out = try insertFieldsAfter(a, content, top, lastSignificant(content, top.open + 1, top.close), &.{pkg});
         }
@@ -158,30 +189,46 @@ pub fn migrate(a: std.mem.Allocator, content: []const u8) error{ OutOfMemory, Ca
         out = try dropField(a, content, top, loc);
     }
     if (has_tests) return out;
-    return try addTestsBackend(a, out);
+    return try addTestsBackend(a, out, null_tag);
 }
 
-/// `content` with a `.tests_backend_package` after its `.backend_package`, at
-/// the version `labelle test` used while the assembler chose it; null when it
-/// has one. For a project that named its backend all along: nothing in it had
-/// to change, except that its tests need this now.
+/// `content` with a `.tests_backend_package` after its `.backend_package`;
+/// null when it has one. For a project that named its backend all along:
+/// nothing in it had to change, except that its tests need this now.
 pub fn addTestsBackendIfMissing(a: std.mem.Allocator, content: []const u8) error{ OutOfMemory, CannotMigrate }!?[]const u8 {
     const top = topLevel(content) orelse return null;
     if (findField(content, top, "tests_backend_package") != null) return null;
     if (findField(content, top, "backend_package") == null) return null;
-    return try addTestsBackend(a, content);
+    return try addTestsBackend(a, content, false);
 }
 
-fn addTestsBackend(a: std.mem.Allocator, out: []const u8) error{ OutOfMemory, CannotMigrate }![]const u8 {
-    const tests_pkg = try packageField(a, "tests_backend_package", legacy_backends.lastDefault(.null));
+/// A headless project's tests build on its own labelle-null (a second version
+/// of it would be refused, and a checkout would be left out); any other's on
+/// the release the assembler used to pick.
+fn addTestsBackend(a: std.mem.Allocator, out: []const u8, null_tag: bool) error{ OutOfMemory, CannotMigrate }![]const u8 {
     const new_top = topLevel(out) orelse return error.CannotMigrate;
     const pkg_loc = findField(out, new_top, "backend_package") orelse return error.CannotMigrate;
+    const headless = null_tag or if (parse(a, out)) |cfg| std.mem.eql(u8, cfg.backendName(), "null") else |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => false, // the caller's parse reports it
+    };
+    const tests_pkg = if (headless)
+        try a.print(".tests_backend_package = {s}", .{fieldValue(out, pkg_loc)})
+    else
+        try packageField(a, "tests_backend_package", legacy_backends.lastDefault(.null));
     const anchor = if (pkg_loc.end < new_top.close) pkg_loc.end else lastSignificant(out, new_top.open + 1, new_top.close);
     return try insertFieldsAfter(a, out, new_top, anchor, &.{tests_pkg});
 }
 
 fn packageField(a: std.mem.Allocator, name: []const u8, bp: config.PluginDep) ![]const u8 {
     return a.print(".{s} = .{{ .name = \"{s}\", .repo = \"{s}\", .version = \"{s}\" }}", .{ name, bp.name, bp.repo, bp.version });
+}
+
+/// A field's value, without what may follow it (its comment, when it is a last
+/// field with no comma).
+fn fieldValue(s: []const u8, loc: FieldLoc) []const u8 {
+    const last = lastSignificant(s, loc.value, loc.end) orelse return "";
+    return s[loc.value .. last + 1];
 }
 
 /// Remove a field and its comma: the whole line when nothing else is on it.
@@ -261,7 +308,7 @@ fn planPackage(a: std.mem.Allocator, content: []const u8, cfg: ProjectConfig, re
     var warnings: std.ArrayList([]const u8) = .empty;
     if (try floorGate(a, prospective, &warnings, env.requires)) |r| return r;
 
-    const new_content = (try rewritePackageVersion(a, content, target)) orelse
+    const new_content = (try rewritePackageVersion(a, content, "backend_package", target)) orelse
         return refuse(a, 1, "could not locate `.backend_package` in project.labelle to rewrite — set its `.version` to \"{s}\" by hand", .{target});
     if (!try roundTrips(a, cfg, new_content, target)) return refuse(a, 1, "the rewrite of `.backend_package.version` did not parse back to {s} — set it by hand", .{target});
     return .{
@@ -650,9 +697,9 @@ fn insertFieldsAfter(a: std.mem.Allocator, s: []const u8, span: Span, anchor: ?u
 
 /// Rewrite (or insert) `.version` inside the top-level `.backend_package`.
 /// Null when there is no `.backend_package = .{ … }` to edit.
-fn rewritePackageVersion(a: std.mem.Allocator, s: []const u8, version: []const u8) !?[]const u8 {
+fn rewritePackageVersion(a: std.mem.Allocator, s: []const u8, key: []const u8, version: []const u8) !?[]const u8 {
     const top = topLevel(s) orelse return null;
-    const loc = findField(s, top, "backend_package") orelse return null;
+    const loc = findField(s, top, key) orelse return null;
     // `.{`
     if (loc.value + 1 >= s.len or s[loc.value] != '.') return null;
     const open = skipSpaceAndComments(s, loc.value + 1, top.close);
@@ -801,6 +848,62 @@ test "migrate: no backend at all meant bgfx; one-line files and a last field sta
     }
 }
 
+test "migrate: `.backend_package = null` was no package (#1056 review)" {
+    var ar = Arena.init();
+    defer ar.deinit();
+    for ([_][]const u8{
+        ".{ .name = \"g\", .backend_package = null }",
+        ".{ .name = \"g\", .backend = .bgfx, .backend_package = null }",
+        ".{ .name = \"g\", .backend_package = null, .backend = .bgfx }",
+        ".{\n    .name = \"g\",\n    .backend_package = null, // none\n    .backend = .bgfx, // mine\n}\n",
+        ".{\n    .name = \"g\",\n    .backend = .bgfx,\n    .backend_package = null // none\n}\n",
+    }) |src| {
+        const cfg = try parse(ar.a(), (try migrate(ar.a(), src)).?);
+        try testing.expectEqualStrings("0.59.2", cfg.backend_package.version);
+        try testing.expectEqualStrings("null", cfg.tests_backend_package.?.name);
+    }
+}
+
+test "a headless project's tests build on its own labelle-null (#1056 review)" {
+    var ar = Arena.init();
+    defer ar.deinit();
+    const checkout = ".{ .name = \"null\", .repo = \"local:../labelle-null\" }";
+    const forked = ".{ .name = \"headless\", .repo = \"github.com/me/headless\", .version = \"1.0.0\" }";
+    const by_tag = try parse(ar.a(), (try migrate(ar.a(), ".{ .name = \"g\", .backend = .null, .backend_package = " ++ forked ++ " }")).?);
+    try testing.expectEqualStrings("github.com/me/headless", by_tag.tests_backend_package.?.repo);
+    const by_name = try parse(ar.a(), (try migrate(ar.a(), ".{ .name = \"g\", .backend = .null, .backend_package = " ++ checkout ++ " }")).?);
+    try testing.expectEqualStrings("local:../labelle-null", by_name.tests_backend_package.?.repo);
+    const no_key = try parse(ar.a(), (try addTestsBackendIfMissing(ar.a(), ".{ .name = \"g\", .backend_package = " ++ checkout ++ " }")).?);
+    try testing.expectEqualStrings("local:../labelle-null", no_key.tests_backend_package.?.repo);
+}
+
+test "upgrade backend moves a tests backend that is the same package with it (#1056 review)" {
+    var ar = Arena.init();
+    defer ar.deinit();
+    const Local = struct {
+        fn latest(_: std.mem.Allocator, _: []const u8) latest_release.Error![]const u8 {
+            return "0.6.0";
+        }
+    };
+    const pkg = ".{ .name = \"null\", .repo = \"github.com/labelle-toolkit/labelle-null\", .version = \"0.5.0\" }";
+    const src = ".{ .name = \"g\", .backend_package = " ++ pkg ++ ", .tests_backend_package = " ++ pkg ++ " }";
+    const from_key = ".{ .name = \"g\", .backend = .null }";
+    for ([_]struct { []const u8, ?[]const u8 }{ .{ src, null }, .{ src, "0.6.0" }, .{ from_key, "0.6.0" } }) |case| {
+        const out = try planWith(ar.a(), case[0], case[1], .{ .latest = Local.latest });
+        try testing.expectEqual(Outcome.Kind.rewrite, out.kind);
+        const cfg = try parse(ar.a(), out.content);
+        try testing.expectEqualStrings("0.6.0", cfg.backend_package.version);
+        try testing.expectEqualStrings("0.6.0", cfg.tests_backend_package.?.version);
+    }
+    // Already apart: brought together even when the backend stays.
+    const apart = try std.mem.replaceOwned(u8, ar.a(), src, ".backend_package = .{ .name = \"null\", .repo = \"github.com/labelle-toolkit/labelle-null\", .version = \"0.5.0\" }, .tests", ".backend_package = .{ .name = \"null\", .repo = \"github.com/labelle-toolkit/labelle-null\", .version = \"0.6.0\" }, .tests");
+    const joined = try planWith(ar.a(), apart, null, .{ .latest = Local.latest });
+    try testing.expectEqualStrings("0.6.0", (try parse(ar.a(), joined.content)).tests_backend_package.?.version);
+    // Another package stays where it is.
+    const mixed = try planWith(ar.a(), ".{ .name = \"g\", .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.59.2\" }, .tests_backend_package = " ++ pkg ++ " }", "0.62.0", .{});
+    try testing.expectEqualStrings("0.5.0", (try parse(ar.a(), mixed.content)).tests_backend_package.?.version);
+}
+
 test "migrate keeps the comment after a last .backend with no comma (#1056 review)" {
     var ar = Arena.init();
     defer ar.deinit();
@@ -836,8 +939,8 @@ test "upgrade backend <version> on an old project migrates and moves the pin in 
     try testing.expectEqual(Outcome.Kind.rewrite, out.kind);
     const cfg = try parse(ar.a(), out.content);
     try testing.expectEqualStrings("0.99.0", cfg.backend_package.version);
-    // The tests backend is not what was asked to move.
-    try testing.expectEqualStrings("0.5.0", cfg.tests_backend_package.?.version);
+    // The same package, so it moves too.
+    try testing.expectEqualStrings("0.99.0", cfg.tests_backend_package.?.version);
 }
 
 test "upgrade backend: offline with no version is refused and says to pass one (#1052)" {
