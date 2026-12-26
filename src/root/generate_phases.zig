@@ -18,6 +18,7 @@
 //! end-to-end shape.
 
 const std = @import("std");
+const legacy_backends = @import("../legacy_backends.zig");
 const builtin = @import("builtin");
 const config = @import("../config.zig");
 const scanner = @import("../scanner.zig");
@@ -61,21 +62,21 @@ pub fn applyWasmThreads(cfg: *ProjectConfig, env_value: ?[]const u8) void {
 }
 
 test "applyWasmThreads: wasm-only, env or flag (labelle-web#24)" {
-    var desktop = ProjectConfig{ .name = "g", .platform = .desktop, .wasm_threads = true };
+    var desktop = ProjectConfig{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "g", .platform = .desktop, .wasm_threads = true };
     applyWasmThreads(&desktop, "1");
     try std.testing.expect(!desktop.wasm_threads);
 
-    var wasm_env = ProjectConfig{ .name = "g", .platform = .wasm };
+    var wasm_env = ProjectConfig{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "g", .platform = .wasm };
     applyWasmThreads(&wasm_env, "1");
     try std.testing.expect(wasm_env.wasm_threads);
 
-    var wasm_off = ProjectConfig{ .name = "g", .platform = .wasm };
+    var wasm_off = ProjectConfig{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "g", .platform = .wasm };
     applyWasmThreads(&wasm_off, "0");
     try std.testing.expect(!wasm_off.wasm_threads);
     applyWasmThreads(&wasm_off, null);
     try std.testing.expect(!wasm_off.wasm_threads);
 
-    var wasm_flag = ProjectConfig{ .name = "g", .platform = .wasm, .wasm_threads = true };
+    var wasm_flag = ProjectConfig{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "g", .platform = .wasm, .wasm_threads = true };
     applyWasmThreads(&wasm_flag, null);
     try std.testing.expect(wasm_flag.wasm_threads);
 }
@@ -1768,7 +1769,7 @@ test "expandGridResources: `.texture` stays a .png so the astc/rgba swaps still 
     var astc_allocs = try swapAstcTexturePaths(
         allocator,
         testing.io,
-        .{ .name = "g", .asset_compression = .{ .desktop = .astc }, .platform = .desktop },
+        .{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "g", .asset_compression = .{ .desktop = .astc }, .platform = .desktop },
         &resources,
         game_dir,
         .{},
@@ -2052,7 +2053,7 @@ test "swapAstcTexturePaths: an uppercase `.PNG` gets the same sibling preference
         .json = "assets/tiles.json",
         .texture = "assets/tiles.PNG",
     }};
-    const cfg: ProjectConfig = .{ .name = "g", .asset_compression = .{ .desktop = .astc }, .platform = .desktop };
+    const cfg: ProjectConfig = .{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "g", .asset_compression = .{ .desktop = .astc }, .platform = .desktop };
 
     var allocs = try swapAstcTexturePaths(allocator, testing.io, cfg, &resources, game_dir, .{});
     defer {
@@ -2116,6 +2117,7 @@ fn swapAndEmitTiles(platform: config.Platform, with_sibling: bool) ![]u8 {
 
     var resources = [_]ResourceDef{.{ .name = "tiles", .json = "assets/tiles.json", .texture = "assets/tiles.png" }};
     const cfg: ProjectConfig = .{
+        .backend_package = legacy_backends.lastDefault(.bgfx),
         .name = "g",
         .asset_compression = .{ .android = .astc, .web = .astc },
         .platform = platform,
@@ -2159,7 +2161,7 @@ test "swapAstcTexturePaths: wasm keeps the source PNG as texture_fallback (label
     defer allocator.free(game_dir);
 
     var resources = [_]ResourceDef{.{ .name = "tiles", .json = "assets/tiles.json", .texture = "assets/tiles.png" }};
-    const cfg: ProjectConfig = .{ .name = "g", .asset_compression = .{ .web = .astc }, .platform = .wasm };
+    const cfg: ProjectConfig = .{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "g", .asset_compression = .{ .web = .astc }, .platform = .wasm };
     var allocs = try swapAstcTexturePaths(allocator, testing.io, cfg, &resources, game_dir, .{});
     defer {
         for (allocs.items) |s| allocator.free(s);
@@ -2182,7 +2184,7 @@ fn swapTilesWith(files: []const []const u8, picker: astc_block.Picker, pin: ?con
     defer allocator.free(game_dir);
 
     var resources = [_]ResourceDef{.{ .name = "tiles", .json = "assets/tiles.json", .texture = "assets/tiles.png", .astc_block = pin }};
-    const cfg: ProjectConfig = .{ .name = "g", .asset_compression = .{ .desktop = .astc }, .platform = .desktop };
+    const cfg: ProjectConfig = .{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "g", .asset_compression = .{ .desktop = .astc }, .platform = .desktop };
     var allocs = try swapAstcTexturePaths(allocator, testing.io, cfg, &resources, game_dir, picker);
     defer {
         for (allocs.items) |s| allocator.free(s);
@@ -2336,6 +2338,7 @@ test "generate rejects an authored texture_fallback before writing anything (cod
     var authored = grid_res;
     authored.texture_fallback = "assets/tiles.png";
     try testing.expectError(error.InternalResourceField, root.generate(allocator, .{
+        .backend_package = legacy_backends.lastDefault(.bgfx),
         .name = "grid-game",
         .ecs = .mock,
         .platform = .wasm,

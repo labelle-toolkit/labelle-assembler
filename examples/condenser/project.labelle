@@ -5,7 +5,6 @@
     .width = 1236,
     .height = 330,
     .target_fps = 60,
-    .backend = .bgfx,
     // Released game-shader-material stack (docs/shader-migration.md "Release
     // sequence" step 6): bgfx 0.21.0 is the first contract-v2 backend and
     // requires core >= 2.0.0, so these four pins move together. 0.25.2 is the
@@ -15,6 +14,7 @@
     // 0.43.0 / core 3.0.0 / engine 5.0.0 / gfx 3.0.0 / web 0.6.0 are the Zig
     // 0.17 releases: the assembler emits Zig 0.17 build trees only.
     .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.56.0" },
+    .tests_backend_package = .{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.5.0" },
     .y_axis = .down,
     .ecs = .zig_ecs,
     .initial_prefab = "main",

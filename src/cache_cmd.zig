@@ -570,10 +570,13 @@ const upgrade_usage =
     \\Packages: core, engine, gfx, cli, all, backend
     \\  (no pkg)   upgrade core/engine/gfx/cli to the assembler's defaults
     \\  <pkg>      upgrade one package (to <version>, or the default if omitted)
-    \\  backend    bump the backend provider pin (`.backend_package.version`)
-    \\             to <version>, or to this assembler's default for a
-    \\             first-party backend; judged against the version floors,
-    \\             offline. See README "Upgrade the backend".
+    \\  backend    bump the backend pin (`.backend_package.version`) to
+    \\             <version>, or to its latest release (looked up online);
+    \\             judged against the version floors. See README "Upgrade
+    \\             the backend".
+    \\
+    \\Every upgrade first rewrites the removed `.backend` key into
+    \\`.backend_package`.
     \\
 ;
 
@@ -618,16 +621,6 @@ pub fn cmdUpgrade(allocator: std.mem.Allocator, io: std.Io, args: *std.process.A
     defer arena.deinit();
     const arena_alloc = arena.allocator();
 
-    // Parse project.labelle up front to fail fast on a malformed file. The
-    // parsed config is not needed for the REWRITE (`replaceVersionField`
-    // edits the raw text and inserts omitted fields directly) — it is
-    // needed for the floor gate below, which judges the pins as they would
-    // be AFTER this upgrade.
-    const current = readProjectConfig(arena_alloc, io, root) catch {
-        std.log.err("labelle-assembler upgrade: failed to read project.labelle in '{s}'", .{root});
-        std.process.exit(1);
-    };
-
     const labelle_path = try std.fs.path.join(arena_alloc, &.{ root, "project.labelle" });
     var content = std.Io.Dir.cwd().readFileAlloc(io, labelle_path, arena_alloc, .limited(1024 * 1024)) catch {
         std.log.err("labelle-assembler upgrade: could not read '{s}'", .{labelle_path});
@@ -635,8 +628,8 @@ pub fn cmdUpgrade(allocator: std.mem.Allocator, io: std.Io, args: *std.process.A
     };
 
     // `upgrade backend [version]` (labelle-cli RFC #471 D2): the backend
-    // provider pin, with its own shorthand/explicit/third-party rules and
-    // the backend/core floor gate — see `upgrade_backend.zig`.
+    // pin, and the rewrite of the removed `.backend` key — see
+    // `upgrade_backend.zig`.
     if (positionals.items.len > 0 and std.mem.eql(u8, positionals.items[0], "backend")) {
         if (positionals.items.len > 2) {
             std.log.err("labelle-assembler upgrade backend: takes at most one version argument", .{});
@@ -647,6 +640,38 @@ pub fn cmdUpgrade(allocator: std.mem.Allocator, io: std.Io, args: *std.process.A
         if (code != 0) std.process.exit(code);
         return;
     }
+
+    // Said once the file is written: the floor gate below can still refuse.
+    var did_migrate = false;
+    var added_tests_backend = false;
+    // Any other upgrade migrates such a project too: nothing works on it
+    // until it names its backend (labelle-assembler#1052).
+    if (upgrade_backend.migrate(arena_alloc, content) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.CannotMigrate => null, // the parse below says what is wrong
+    }) |migrated| {
+        content = try arena_alloc.dupe(u8, migrated);
+        did_migrate = true;
+    }
+
+    // One that named its backend all along only lacks the tests backend.
+    if (upgrade_backend.hasTestsDir(arena_alloc, root)) {
+        if (upgrade_backend.addTestsBackendIfMissing(arena_alloc, content) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.CannotMigrate => null,
+        }) |with_tests| {
+            content = try arena_alloc.dupe(u8, with_tests);
+            added_tests_backend = true;
+        }
+    }
+
+    // Parsed for the floor gate below, which judges the pins as they would
+    // be AFTER this upgrade; the rewrite itself edits the raw text
+    // (`replaceVersionField`).
+    const current = @import("plugin_params.zig").parseProjectConfig(arena_alloc, try arena_alloc.dupeSentinel(u8, content, 0)) catch {
+        std.log.err("labelle-assembler upgrade: failed to read project.labelle in '{s}'", .{root});
+        std.process.exit(1);
+    };
 
     // What this upgrade WOULD write, decided before anything is rewritten:
     // the floor gate below judges the RESULTING trio + backend pairing, and
@@ -747,6 +772,10 @@ pub fn cmdUpgrade(allocator: std.mem.Allocator, io: std.Io, args: *std.process.A
                 std.log.err("labelle-assembler upgrade: {s} — project.labelle left unchanged", .{@errorName(err)});
                 std.process.exit(2);
             };
+            if (try testsBackendProblem(arena_alloc, prospective, .{ .installed = std.fs.path.dirname(labelle_path) orelse "." })) |message| {
+                std.log.err("labelle-assembler upgrade: the tests backend: {s} Change `.tests_backend_package` first — project.labelle left unchanged", .{message});
+                std.process.exit(2);
+            }
         } else {
             const v = version_floors.verdictWith(prospective, requires) catch |err| {
                 std.log.err("labelle-assembler upgrade: version pins: {s}", .{@errorName(err)});
@@ -794,8 +823,48 @@ pub fn cmdUpgrade(allocator: std.mem.Allocator, io: std.Io, args: *std.process.A
         std.process.exit(1);
     };
 
+    if (did_migrate) std.log.info("labelle-assembler upgrade: replaced the removed `.backend` key with `.backend_package`, at the version this project already used", .{});
+    if (added_tests_backend) std.log.info("labelle-assembler upgrade: added `.tests_backend_package`, which `labelle test` needs", .{});
     std.log.info("labelle-assembler: project.labelle updated", .{});
     std.log.info("  run 'labelle generate' to regenerate build files", .{});
+}
+
+/// Why the project's tests backend cannot build at `cfg`'s pins, or null. The
+/// tests target shares core, engine and gfx with the game, and `generate`
+/// holds it to the same floors.
+fn testsBackendProblem(a: std.mem.Allocator, cfg: config.ProjectConfig, src: provider_requires.Source) !?[]const u8 {
+    var tests_cfg = try version_floors.hostOnly(a, cfg);
+    tests_cfg.backend_package = cfg.tests_backend_package orelse return null;
+    const requires = src.requires(a, tests_cfg) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.BackendManifestParseError => null, // `generate` reports it
+    };
+    const v = version_floors.verdictWith(tests_cfg, requires) catch return null; // the game's own check reports a bad pin
+    var buf: [512]u8 = undefined;
+    if (v.backend) |b| if (b.severity == .compile_break) return try a.dupe(u8, b.describe(&buf));
+    if (v.core_backend) |c| return try a.dupe(u8, c.describe(&buf));
+    return null;
+}
+
+test "testsBackendProblem: the tests backend's core floor holds for the game's pins (#1056 review)" {
+    var ar = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer ar.deinit();
+    const legacy = @import("legacy_backends.zig");
+    var cfg: config.ProjectConfig = .{ .name = "g", .backend_package = legacy.lastDefault(.null), .tests_backend_package = legacy.lastDefault(.bgfx), .core_version = "4.0.0" };
+    try std.testing.expect((try testsBackendProblem(ar.allocator(), cfg, .tables)) == null);
+    // An Android project's floors are not the host tests' business.
+    cfg.tests_backend_package.?.version = "0.56.0";
+    cfg.android = .{};
+    cfg.plugins = &.{.{ .name = "android", .repo = "github.com/labelle-toolkit/labelle-android", .version = "0.1.0" }};
+    var as_game = cfg;
+    as_game.backend_package = cfg.tests_backend_package.?;
+    try std.testing.expect((try version_floors.verdict(as_game)).core_backend != null);
+    try std.testing.expect((try testsBackendProblem(ar.allocator(), cfg, .tables)) == null);
+    cfg.tests_backend_package = legacy.lastDefault(.bgfx);
+    cfg.core_version = "3.1.0";
+    try std.testing.expect(std.mem.indexOf(u8, (try testsBackendProblem(ar.allocator(), cfg, .tables)).?, "bgfx") != null);
+    cfg.tests_backend_package = null;
+    try std.testing.expect((try testsBackendProblem(ar.allocator(), cfg, .tables)) == null);
 }
 
 /// Rewrite a ZON version field to `new_value`.
@@ -931,35 +1000,12 @@ pub fn ensureCache(allocator: std.mem.Allocator, cfg: config.ProjectConfig) !voi
         try fetchAssemblerWithFallback(allocator, asm_ver);
     }
 
-    // External backend package (#386 Phase 6a): fetch a remote backend into the
-    // cache exactly like a plugin. Local (`local:`/`@libs`) backends report
-    // cached and are skipped — they already resolve to their checkout in place.
-    //
-    // `effectiveBackendPackage()` (not the raw `.backend_package` field) so an
-    // EXTRACTED built-in (the enum-as-shorthand flip, e.g. `.backend = .bgfx`,
-    // #386 Phase 6c) is fetched too — its package comes from `builtinProvider`.
-    if (cfg.effectiveBackendPackage()) |bp| {
+    // The project's backend and the one its tests build on, fetched like
+    // plugins. A `local:`/`@libs` backend reports cached and is skipped.
+    for ([_]?config.PluginDep{ cfg.backend_package, cfg.tests_backend_package }) |opt| {
+        const bp = opt orelse continue;
         if (!try cache.isPluginCached(allocator, bp)) {
             try fetchBackendWithFallback(allocator, bp);
-        }
-    }
-
-    // The tests target (#83) ALWAYS forces `.backend = .null` (so `zig build test`
-    // needs no native libs/toolchain, on any host). Once null is an EXTRACTED
-    // external backend (the flip, #386 Phase 6c), it must be in the cache for that
-    // tests-target generate even when the PROJECT's own backend is something else
-    // (bgfx/wgpu/…). Fetch it here so every project's `install` covers its tests
-    // target. null is now an EXTRACTED external backend (#386 Phase 6c) —
-    // `builtinProvider(.null)` returns the labelle-null package and no
-    // `builtinProvider` arm returns null anymore, so `effectiveBackendPackage()`
-    // here always resolves (the `orelse null` bundled path is gone). The no-op is
-    // therefore the `isPluginCached` guard, not a null effective package: when the
-    // project already IS null the fetch above (line ~534) already cached it, so
-    // this skips. Idempotent regardless. null is pure-Zig + tiny.
-    const tests_target_cfg = config.ProjectConfig{ .name = cfg.name, .backend = .null };
-    if (tests_target_cfg.effectiveBackendPackage()) |null_bp| {
-        if (!try cache.isPluginCached(allocator, null_bp)) {
-            try fetchBackendWithFallback(allocator, null_bp);
         }
     }
 
@@ -1269,7 +1315,7 @@ test "replaceVersionField inserted field round-trips through the ZON parser" {
         \\.{
         \\    .name = "g",
         \\    .title = "g",
-        \\    .backend = .sdl,
+        \\    .backend_package = .{ .name = "sdl", .repo = "github.com/labelle-toolkit/labelle-sdl", .version = "0.8.1" },
         \\    .ecs = .zig_ecs,
         \\}
         \\
@@ -1466,7 +1512,7 @@ test "readProjectConfigQuiet: valid project.labelle returns its pins" {
     defer tmp.cleanup();
     try tmp.dir.writeFile(std.testing.io, .{
         .sub_path = "project.labelle",
-        .data = ".{ .name = \"g\", .core_version = \"1.2.3\" }\n",
+        .data = ".{ .name = \"g\", .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.59.2\" }, .core_version = \"1.2.3\" }\n",
     });
     const root = try tmp.dir.realPathFileAlloc(std.testing.io, ".", arena.allocator());
 

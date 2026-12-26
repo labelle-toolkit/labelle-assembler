@@ -24,6 +24,7 @@
 //! `LibraryManager.library`.
 
 const std = @import("std");
+const legacy_backends = @import("legacy_backends.zig");
 const config = @import("config.zig");
 const cache = @import("cache.zig");
 
@@ -541,11 +542,11 @@ test "collect: wasm only, project order, a missing file names the plugin and pat
     };
 
     // Desktop ignores `.web_js`, silently.
-    const none = try collect(testing.allocator, .{ .name = "t", .platform = .desktop, .plugins = &plugins }, project_dir);
+    const none = try collect(testing.allocator, .{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "t", .platform = .desktop, .plugins = &plugins }, project_dir);
     defer freeEntries(testing.allocator, none);
     try testing.expectEqual(@as(usize, 0), none.len);
 
-    const entries = try collect(testing.allocator, .{ .name = "t", .platform = .wasm, .plugins = &plugins }, project_dir);
+    const entries = try collect(testing.allocator, .{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "t", .platform = .wasm, .plugins = &plugins }, project_dir);
     defer freeEntries(testing.allocator, entries);
     try testing.expectEqual(@as(usize, 3), entries.len);
     try testing.expectEqualStrings("audio", entries[0].plugin_name);
@@ -556,10 +557,10 @@ test "collect: wasm only, project order, a missing file names the plugin and pat
 
     // A declared file that does not exist.
     try tmp.dir.deleteFile(io, "pad/web/pad.pre.js");
-    try testing.expectError(error.PluginWebJsFileMissing, collect(testing.allocator, .{ .name = "t", .platform = .wasm, .plugins = &plugins }, project_dir));
+    try testing.expectError(error.PluginWebJsFileMissing, collect(testing.allocator, .{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "t", .platform = .wasm, .plugins = &plugins }, project_dir));
     // A directory is not a file either.
     try tmp.dir.createDirPath(io, "pad/web/pad.pre.js");
-    try testing.expectError(error.PluginWebJsFileMissing, collect(testing.allocator, .{ .name = "t", .platform = .wasm, .plugins = &plugins }, project_dir));
+    try testing.expectError(error.PluginWebJsFileMissing, collect(testing.allocator, .{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "t", .platform = .wasm, .plugins = &plugins }, project_dir));
 }
 
 test "collect: a symlink inside the plugin that points out of it is refused" {
@@ -575,7 +576,7 @@ test "collect: a symlink inside the plugin that points out of it is refused" {
     const project_dir = try tmp.dir.realPathFileAlloc(io, ".", testing.allocator);
     defer testing.allocator.free(project_dir);
     const plugins = [_]config.PluginDep{.{ .name = "pad", .repo = "@pad" }};
-    try testing.expectError(error.PluginWebJsInvalid, collect(testing.allocator, .{ .name = "t", .platform = .wasm, .plugins = &plugins }, project_dir));
+    try testing.expectError(error.PluginWebJsInvalid, collect(testing.allocator, .{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "t", .platform = .wasm, .plugins = &plugins }, project_dir));
 }
 
 test "collect: a file and a symlink to it inside the plugin count as one file" {
@@ -591,7 +592,7 @@ test "collect: a file and a symlink to it inside the plugin count as one file" {
     const project_dir = try tmp.dir.realPathFileAlloc(io, ".", testing.allocator);
     defer testing.allocator.free(project_dir);
     const plugins = [_]config.PluginDep{.{ .name = "pad", .repo = "@pad" }};
-    const entries = try collect(testing.allocator, .{ .name = "t", .platform = .wasm, .plugins = &plugins }, project_dir);
+    const entries = try collect(testing.allocator, .{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "t", .platform = .wasm, .plugins = &plugins }, project_dir);
     defer freeEntries(testing.allocator, entries);
     try testing.expectEqual(@as(usize, 1), entries.len);
     try testing.expectEqualStrings("web/pad.pre.js", entries[0].path);

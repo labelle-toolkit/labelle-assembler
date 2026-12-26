@@ -98,7 +98,7 @@ const passing_lib_src =
 fn splicedFanOutBlock(allocator: std.mem.Allocator) ![]const u8 {
     const build_zig = try h.genBgfxV2BuildZig(allocator, .{
         .name = "fanout-game",
-        .backend = .bgfx,
+        .backend_package = generate.legacy_backends.lastDefault(.bgfx),
         .ecs = .mock,
         .plugins = &.{
             .{ .name = "fanout", .repo = "@libs/fanout" },
@@ -238,7 +238,7 @@ pub const LIB_TEST_FANOUT_EMISSION = struct {
         const allocator = std.testing.allocator;
         const build_zig = try h.genBgfxV2BuildZig(allocator, .{
             .name = "fanout-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .plugins = &.{
                 .{ .name = "fanout", .repo = "@libs/fanout" },

@@ -273,7 +273,7 @@ pub const FlowHandlerWiring = struct {
         const cfg: generator.ProjectConfig = .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generator.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .plugins = &.{
                 // Plugin presence is what makes `PluginEvents` non-empty
@@ -364,7 +364,7 @@ pub const FlowHandlerWiring = struct {
         const cfg: generator.ProjectConfig = .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generator.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .plugins = &.{.{ .name = "box2d", .repo = "" }},
         };
@@ -465,7 +465,7 @@ pub const FlowHandlerWiring = struct {
         const cfg: generator.ProjectConfig = .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generator.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .plugins = &.{.{ .name = "box2d", .repo = "" }},
         };
@@ -547,7 +547,7 @@ pub const FlowHandlerWiring = struct {
         const cfg: generator.ProjectConfig = .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generator.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .plugins = &.{.{ .name = "box2d", .repo = "" }},
         };
@@ -605,7 +605,7 @@ pub const FlowHandlerWiring = struct {
         const cfg: generator.ProjectConfig = .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generator.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
         };
 

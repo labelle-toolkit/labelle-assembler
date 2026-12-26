@@ -14,10 +14,7 @@
 //!   * `init`              — refuses a bad `--backend`/`--core-version`/
 //!     `--engine-version`/`--gfx-version` before a file is written.
 //!   * `generate` / `check`— the only place the RESOLVED backend package
-//!     (an explicit `.backend_package`, or the builtin provider the
-//!     `.backend` tag is shorthand for) and `.core_version` are both in
-//!     hand; `init` has no `--backend-package` flag, so an explicit
-//!     package is reachable ONLY here (#739).
+//!     and `.core_version` are both in hand.
 //!   * `upgrade`           — validates the PROSPECTIVE pins before the
 //!     rewrite lands, so a bump cannot move `.core_version` below the
 //!     floor of the backend the project already pins (#739).
@@ -36,6 +33,7 @@
 const std = @import("std");
 const zon_owned = @import("zon_owned.zig");
 const config = @import("config.zig");
+const legacy_backends = @import("legacy_backends.zig");
 const Requires = @import("codegen/manifest_v2.zig").BackendManifestV2.Requires;
 
 /// The pin comparison lives in `config` (PR #733) so the generate-time
@@ -176,22 +174,18 @@ pub const FloorViolation = struct {
     }
 };
 
-/// The floor the BUILTIN provider for `backend_name` puts on `core_version`,
-/// or null when the pairing is fine. Reads the real `builtinProvider`
-/// default, so a provider bump moves the check with it. A backend name the
-/// enum does not know, a backend with no versioned provider, and a core pin
-/// that is not a release version (`local:…`, resolved elsewhere) are all
-/// "fine" here — they are other checks' business.
-pub fn backendCoreFloorViolation(backend_name: []const u8, core_version: []const u8) error{UnparsableVersionPin}!?FloorViolation {
-    const backend = std.meta.stringToEnum(config.Backend, backend_name) orelse return null;
-    const provider = config.ProjectConfig.builtinProvider(backend) orelse return null;
-    return providerCoreFloorViolation(backend, provider.version, core_version);
+/// The core floor the tables put on `bp`, or null: `configBackendCoreFloorViolation`
+/// before there is a project (`init`).
+pub fn packageCoreFloorViolation(bp: config.PluginDep, core_version: []const u8) error{UnparsableVersionPin}!?FloorViolation {
+    const backend = officialBackendOf(bp) orelse return null;
+    if (!config.isTagVersion(bp.version)) return null;
+    return providerCoreFloorViolation(backend, bp.version, core_version);
 }
 
-/// `backendCoreFloorViolation` with the provider version supplied — the
+/// `packageCoreFloorViolation` with the backend already identified — the
 /// seam the table tests use, so the floors are exercised by exactly the
 /// code `init` runs.
-fn providerCoreFloorViolation(backend: config.Backend, backend_version: []const u8, core_version: []const u8) error{UnparsableVersionPin}!?FloorViolation {
+fn providerCoreFloorViolation(backend: legacy_backends.Backend, backend_version: []const u8, core_version: []const u8) error{UnparsableVersionPin}!?FloorViolation {
     const floors: []const BackendCoreFloor = switch (backend) {
         .bgfx => &bgfx_core_floors,
         else => return null,
@@ -321,6 +315,18 @@ pub fn targetsAndroid(cfg: config.ProjectConfig) bool {
     return false;
 }
 
+/// `cfg` as the tests target is judged: it builds for the host, so the
+/// Android side of the project asks nothing of its backend.
+pub fn hostOnly(arena: std.mem.Allocator, cfg: config.ProjectConfig) error{OutOfMemory}!config.ProjectConfig {
+    var plugins: std.ArrayList(config.PluginDep) = .empty;
+    for (cfg.plugins) |p| if (!config.sameRemote(p.repo, android_provider_repo)) try plugins.append(arena, p);
+    var host = cfg;
+    host.platform = .desktop;
+    host.android = null;
+    host.plugins = plugins.items;
+    return host;
+}
+
 /// The pin `requires` names in `cfg`, or null when the project does not pin
 /// it as a release.
 fn platformPin(cfg: config.ProjectConfig, requires: PlatformRequirement) ?[]const u8 {
@@ -347,7 +353,7 @@ pub fn configPlatformFloorViolation(cfg: config.ProjectConfig) error{UnparsableV
 pub fn configPlatformFloorViolationWith(cfg: config.ProjectConfig, requires: ?Requires) error{UnparsableVersionPin}!?PlatformViolation {
     if (requires) |r| {
         if (!targetsAndroid(cfg)) return null;
-        const bp = cfg.effectiveBackendPackage() orelse return null;
+        const bp = cfg.backend_package;
         const own = [_]struct { PlatformRequirement, ?Requires.Floor }{
             .{ .android_provider, r.android.provider },
             .{ .assembler, r.android.assembler },
@@ -370,7 +376,7 @@ pub fn configPlatformFloorViolationWith(cfg: config.ProjectConfig, requires: ?Re
         return null;
     }
     if (!targetsAndroid(cfg)) return null;
-    const bp = cfg.effectiveBackendPackage() orelse return null;
+    const bp = cfg.backend_package;
     const backend = officialBackendOf(bp) orelse return null;
     if (!config.isTagVersion(bp.version)) return null;
     const floors: []const BackendPlatformFloor = switch (backend) {
@@ -406,7 +412,7 @@ pub fn configPlatformFloorViolationWith(cfg: config.ProjectConfig, requires: ?Re
 
 const CoreBackendFloor = struct {
     core_at_least: []const u8,
-    backend: config.Backend,
+    backend: legacy_backends.Backend,
     backend_at_least: []const u8,
     android_only: bool,
     why: []const u8,
@@ -446,7 +452,7 @@ pub const CoreBackendViolation = struct {
 /// release version, and a third-party provider, are other checks' business.
 pub fn configCoreBackendFloorViolation(cfg: config.ProjectConfig) error{UnparsableVersionPin}!?CoreBackendViolation {
     if (!config.isTagVersion(cfg.core_version)) return null;
-    const bp = cfg.effectiveBackendPackage() orelse return null;
+    const bp = cfg.backend_package;
     const backend = officialBackendOf(bp) orelse return null;
     if (!config.isTagVersion(bp.version)) return null;
     for (core_backend_floors) |f| {
@@ -484,7 +490,7 @@ pub const MinimumPackage = enum { backend, engine };
 pub const MinimumReleaseFloor = struct {
     package: MinimumPackage,
     /// Only for `.backend`: which official provider the floor applies to.
-    backend: ?config.Backend = null,
+    backend: ?legacy_backends.Backend = null,
     at_least: []const u8,
     why: []const u8,
 };
@@ -546,7 +552,7 @@ pub fn engineMinimumViolation(engine_version: []const u8) error{UnparsableVersio
 
 /// `backendMinimumViolation` on the project's resolved backend package.
 pub fn configBackendMinimumViolation(cfg: config.ProjectConfig) error{UnparsableVersionPin}!?MinimumViolation {
-    const bp = cfg.effectiveBackendPackage() orelse return null;
+    const bp = cfg.backend_package;
     return backendMinimumViolation(bp);
 }
 
@@ -562,7 +568,7 @@ test "minimum supported releases: bgfx 0.52.0, wgpu 0.8.0, engine 6.0.0 — #986
     try std.testing.expect(std.mem.indexOf(u8, b.describe(&buf), "labelle-bgfx 0.51.9 is below the minimum supported release 0.52.0") != null);
     try std.testing.expect(std.mem.indexOf(u8, b.describe(&buf), "pin labelle-bgfx 0.52.0 or newer") != null);
 
-    const wgpu = config.ProjectConfig.builtinProvider(.wgpu).?;
+    const wgpu = legacy_backends.lastDefault(.wgpu);
     try std.testing.expect((try backendMinimumViolation(.{ .name = "wgpu", .repo = wgpu.repo, .version = "0.8.0" })) == null);
     const w = (try backendMinimumViolation(.{ .name = "wgpu", .repo = wgpu.repo, .version = "0.7.3" })) orelse
         return error.TestUnexpectedResult;
@@ -582,8 +588,8 @@ test "minimum supported releases: bgfx 0.52.0, wgpu 0.8.0, engine 6.0.0 — #986
 
     // Every builtin provider default and the bundled engine clear their
     // minimums, so `init` and a bare project never trip them.
-    for (std.enums.values(config.Backend)) |be| {
-        const bp = config.ProjectConfig.builtinProvider(be) orelse continue;
+    for (std.enums.values(legacy_backends.Backend)) |be| {
+        const bp = legacy_backends.lastDefault(be);
         try std.testing.expect((try backendMinimumViolation(bp)) == null);
     }
     try std.testing.expect((try engineMinimumViolation(config.ENGINE_VERSION)) == null);
@@ -591,7 +597,6 @@ test "minimum supported releases: bgfx 0.52.0, wgpu 0.8.0, engine 6.0.0 — #986
     // Both are compile breaks in the verdict.
     const cfg: config.ProjectConfig = .{
         .name = "p",
-        .backend = .bgfx,
         .backend_package = .{ .name = "bgfx", .repo = bgfx, .version = "0.51.0" },
         .core_version = config.CORE_VERSION,
         .engine_version = "5.0.0",
@@ -909,17 +914,7 @@ test "the 2.x core line floors an OLD engine/gfx pinned under it — #742" {
 /// Which OFFICIAL backend `bp` is, identified from the RESOLVED PACKAGE
 /// alone — or null for a third-party provider.
 ///
-/// Deliberately does NOT consult `cfg.backend` (#746 review, P1). When a
-/// project selects a backend purely through `.backend_package`, the
-/// `.backend` enum is IGNORED: any tag beside the package means nothing
-/// (see `ProjectConfig.isEnumTagBacked`). Asking "is this package the
-/// official provider for `cfg.backend`?" therefore compared an explicit
-/// bgfx package against another backend's remote, answered "not official", and
-/// silently dropped the bgfx/core floor for exactly the configs that most
-/// need it: `.backend_package = .{ .repo = "github.com/labelle-toolkit/
-/// labelle-bgfx", .version = "0.21.0" }` with `core_version = "1.32.0"`
-/// sailed through `generate`, `check` and `upgrade` and then failed to
-/// compile inside the backend.
+/// Identified by the repo, never by the name the project gives it.
 ///
 /// The floors are facts about the official release train only: a
 /// third-party bgfx-shaped provider carries its own semver, so comparing
@@ -928,12 +923,8 @@ test "the 2.x core line floors an OLD engine/gfx pinned under it — #742" {
 /// `material_pipeline`'s `isOfficialBgfx`). Compared through
 /// `config.sameRemote`, so every spelling of the official remote the fetch
 /// path accepts is judged (#742).
-pub fn officialBackendOf(bp: config.PluginDep) ?config.Backend {
-    for (std.enums.values(config.Backend)) |b| {
-        const official = config.ProjectConfig.builtinProvider(b) orelse continue;
-        if (config.sameRemote(bp.repo, official.repo)) return b;
-    }
-    return null;
+pub fn officialBackendOf(bp: config.PluginDep) ?legacy_backends.Backend {
+    return legacy_backends.of(bp);
 }
 
 /// Is `bp` an official provider package at all?
@@ -944,16 +935,9 @@ pub fn isOfficialProvider(bp: config.PluginDep) bool {
 /// The backend/core floor the project's RESOLVED backend package puts on
 /// its `.core_version`, or null when the pairing is fine.
 ///
-/// This is the seam `init` cannot reach: `effectiveBackendPackage()` is an
-/// explicit `.backend_package` when there is one, else the builtin provider
-/// the `.backend` enum tag is shorthand for — and `init` has no
-/// `--backend-package` flag, so an explicit package is only ever seen here
-/// (#739). A non-official provider and a pin that is not a version
-/// (`local:`, a branch) are left alone; a pre-release/build-suffixed pin is
-/// judged as its `MAJOR.MINOR.PATCH` (`config.parsePin`, #783).
-///
-/// The floor TABLE is chosen by the backend the PACKAGE identifies, never
-/// by `cfg.backend` — see `officialBackendOf`.
+/// A non-official provider and a pin that is not a version (`local:`, a
+/// branch) are left alone; a pre-release/build-suffixed pin is judged as its
+/// `MAJOR.MINOR.PATCH` (`config.parsePin`, #783).
 pub fn configBackendCoreFloorViolation(cfg: config.ProjectConfig) error{UnparsableVersionPin}!?FloorViolation {
     return configBackendCoreFloorViolationWith(cfg, null);
 }
@@ -963,7 +947,7 @@ pub fn configBackendCoreFloorViolation(cfg: config.ProjectConfig) error{Unparsab
 /// cannot: a third-party provider, and a `local:` checkout.
 pub fn configBackendCoreFloorViolationWith(cfg: config.ProjectConfig, requires: ?Requires) error{UnparsableVersionPin}!?FloorViolation {
     if (requires) |r| {
-        const bp = cfg.effectiveBackendPackage() orelse return null;
+        const bp = cfg.backend_package;
         if (!config.isTagVersion(cfg.core_version)) return null;
         const own = [_]struct { FloorSeverity, ?Requires.Floor }{
             .{ .compile_break, r.core },
@@ -985,7 +969,7 @@ pub fn configBackendCoreFloorViolationWith(cfg: config.ProjectConfig, requires: 
         }
         return null;
     }
-    const bp = cfg.effectiveBackendPackage() orelse return null;
+    const bp = cfg.backend_package;
     const backend = officialBackendOf(bp) orelse return null;
     if (!config.isTagVersion(bp.version)) return null;
     return providerCoreFloorViolation(backend, bp.version, cfg.core_version);
@@ -1089,22 +1073,17 @@ test "a manifest's .requires replaces the Android table, for Android projects on
     try std.testing.expect((try configPlatformFloorViolationWith(cfg, own)) == null);
 }
 
-test "an explicit bgfx `.backend_package` is floored even though `.backend` is the ignored default — #746 review" {
-    // The config `ProjectConfig` documents as ignoring `.backend`: the
-    // provider is named ONLY by `.backend_package`, so a `.backend` tag
-    // beside it means nothing.
+test "a bgfx `.backend_package` is floored by its repo — #746 review" {
     const cfg: config.ProjectConfig = .{
         .name = "p",
-        .backend = .sdl, // ignored — the package selects the backend
         .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.21.0" },
         .core_version = "1.32.0",
         .engine_version = config.ENGINE_VERSION,
         .gfx_version = config.GFX_VERSION,
     };
 
-    // Assert the MECHANISM, not just the value: the package must identify
-    // BGFX, not the `.sdl` tag beside it.
-    try std.testing.expectEqual(config.Backend.bgfx, officialBackendOf(cfg.backend_package.?).?);
+    // Assert the MECHANISM, not just the value: the repo identifies bgfx.
+    try std.testing.expectEqual(legacy_backends.Backend.bgfx, officialBackendOf(cfg.backend_package).?);
 
     // 0.21.0 hard-floors core >= 2.0.0, so this pairing must be refused.
     const v = (try configBackendCoreFloorViolation(cfg)) orelse return error.TestUnexpectedResult;
@@ -1112,23 +1091,15 @@ test "an explicit bgfx `.backend_package` is floored even though `.backend` is t
     try std.testing.expectEqualStrings("bgfx", v.backend);
     try std.testing.expectEqualStrings("0.21.0", v.backend_version);
 
-    // The old code path: `isOfficialProvider(cfg.backend, bp)` compared the
-    // bgfx package against the tag's (here SDL's) remote and returned false,
-    // so the floor was skipped entirely. Pin that the two remotes really do
-    // differ, so this test cannot pass for the wrong reason.
-    const sdl_official = config.ProjectConfig.builtinProvider(.sdl).?;
-    try std.testing.expect(!config.sameRemote(cfg.backend_package.?.repo, sdl_official.repo));
-
     // A genuine third-party provider is still left alone, whatever its pin.
     const third_party: config.ProjectConfig = .{
         .name = "p",
-        .backend = .bgfx,
         .backend_package = .{ .name = "acme_bgfx", .repo = "github.com/acme/bgfx", .version = "0.1.0" },
         .core_version = "1.32.0",
         .engine_version = config.ENGINE_VERSION,
         .gfx_version = config.GFX_VERSION,
     };
-    try std.testing.expect(officialBackendOf(third_party.backend_package.?) == null);
+    try std.testing.expect(officialBackendOf(third_party.backend_package) == null);
     try std.testing.expect((try configBackendCoreFloorViolation(third_party)) == null);
 }
 
@@ -1266,7 +1237,6 @@ pub fn enforceWith(cfg: config.ProjectConfig, ctx: []const u8, platform_policy: 
 test "bgfx >= 0.57.0 floors the android provider at 0.11.0 and the assembler at 0.144.0 — labelle-bgfx#303" {
     const base: config.ProjectConfig = .{
         .name = "g",
-        .backend = .bgfx,
         .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.57.0" },
         .core_version = "3.2.0",
         .engine_version = config.ENGINE_VERSION,
@@ -1320,7 +1290,7 @@ test "bgfx >= 0.57.0 floors the android provider at 0.11.0 and the assembler at 
     // Not judged: bgfx before 0.57.0, no android plugin (a desktop project),
     // a `local:` assembler, and a third-party backend.
     var older_bgfx = old_android;
-    older_bgfx.backend_package.?.version = "0.56.0";
+    older_bgfx.backend_package.version = "0.56.0";
     older_bgfx.assembler_version = "0.143.0";
     try std.testing.expect((try configPlatformFloorViolation(older_bgfx)) == null);
     var desktop = base;
@@ -1337,7 +1307,6 @@ test "bgfx >= 0.57.0 floors the android provider at 0.11.0 and the assembler at 
 test "bgfx >= 0.58.0 floors the assembler at 0.145.0 on Android — labelle-assembler#955" {
     const base: config.ProjectConfig = .{
         .name = "g",
-        .backend = .bgfx,
         .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.58.0" },
         .core_version = "4.0.0",
         .engine_version = config.ENGINE_VERSION,
@@ -1360,7 +1329,7 @@ test "bgfx >= 0.58.0 floors the assembler at 0.145.0 on Android — labelle-asse
 
     // bgfx 0.57.0 keeps the 0.144.0 floor; a desktop project is not judged.
     var bgfx57 = old_asm;
-    bgfx57.backend_package.?.version = "0.57.0";
+    bgfx57.backend_package.version = "0.57.0";
     bgfx57.core_version = "3.2.0";
     bgfx57.engine_version = "6.2.2";
     try std.testing.expect((try configPlatformFloorViolation(bgfx57)) == null);
@@ -1372,7 +1341,6 @@ test "bgfx >= 0.58.0 floors the assembler at 0.145.0 on Android — labelle-asse
 test "core >= 4.0.0 floors bgfx at 0.58.0 on Android — labelle-assembler#955" {
     const base: config.ProjectConfig = .{
         .name = "g",
-        .backend = .bgfx,
         .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.58.0" },
         .core_version = "4.0.0",
         .engine_version = config.ENGINE_VERSION,
@@ -1384,7 +1352,7 @@ test "core >= 4.0.0 floors bgfx at 0.58.0 on Android — labelle-assembler#955" 
 
     // core 4 with bgfx 0.57.0 on Android: a compile break, refused.
     var old_bgfx = base;
-    old_bgfx.backend_package.?.version = "0.57.0";
+    old_bgfx.backend_package.version = "0.57.0";
     const v = (try configCoreBackendFloorViolation(old_bgfx)) orelse return error.TestUnexpectedResult;
     try std.testing.expectEqualStrings("0.58.0", v.floor);
     try std.testing.expectEqualStrings("bgfx", v.backend);
@@ -1413,7 +1381,7 @@ test "core >= 4.0.0 floors bgfx at 0.58.0 on Android — labelle-assembler#955" 
     local_core.core_version = "local:../labelle-core";
     try std.testing.expect((try configCoreBackendFloorViolation(local_core)) == null);
     var branch = old_bgfx;
-    branch.backend_package.?.version = "main";
+    branch.backend_package.version = "main";
     try std.testing.expect((try configCoreBackendFloorViolation(branch)) == null);
     var third_party = old_bgfx;
     third_party.backend_package = .{ .name = "bgfx", .repo = "github.com/acme/bgfx", .version = "0.1.0" };
@@ -1426,7 +1394,6 @@ test "a project with no android plugin or block, generated for android, is judge
     // landed in `cfg.platform` (main.zig).
     const desktop: config.ProjectConfig = .{
         .name = "g",
-        .backend = .bgfx,
         .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.56.0" },
         .core_version = "4.0.0",
         .engine_version = config.ENGINE_VERSION,
@@ -1446,7 +1413,7 @@ test "a project with no android plugin or block, generated for android, is judge
 
     // bgfx 0.57.0 on an old assembler (labelle-bgfx#303).
     var bgfx57 = android;
-    bgfx57.backend_package.?.version = "0.57.0";
+    bgfx57.backend_package.version = "0.57.0";
     bgfx57.core_version = "3.2.0";
     bgfx57.engine_version = "6.2.2";
     const p = (try configPlatformFloorViolation(bgfx57)) orelse return error.TestUnexpectedResult;
@@ -1485,7 +1452,7 @@ test "the resolved-config gate judges an explicit .backend_package init can neve
     // >= 2.1.0, so `base` rides the scaffold trio rather than a literal.
     const base: config.ProjectConfig = .{
         .name = "g",
-        .backend = .bgfx,
+        .backend_package = legacy_backends.lastDefault(.bgfx),
         .core_version = config.CORE_VERSION,
         .engine_version = config.ENGINE_VERSION,
         .gfx_version = config.GFX_VERSION,
@@ -1550,7 +1517,7 @@ test "the resolved-config gate judges an explicit .backend_package init can neve
     local.backend_package = .{ .name = "bgfx", .repo = "local:../labelle-bgfx", .version = "0.1.0" };
     try std.testing.expect((try configBackendCoreFloorViolation(local)) == null);
     var sdl = base;
-    sdl.backend = .sdl;
+    sdl.backend_package = legacy_backends.lastDefault(.sdl);
     sdl.core_version = "1.26.0";
     sdl.engine_version = "2.6.0";
     sdl.gfx_version = "1.28.1";
@@ -1567,8 +1534,8 @@ test "the resolved-config gate judges an explicit .backend_package init can neve
     try std.testing.expect(!(try verdict(base)).refused());
     try std.testing.expect(!(try verdict(base)).warned());
     try enforce(base, "t", null);
-    try enforce(.{ .name = "g" }, "t", null);
-    try std.testing.expect(!(try verdict(.{ .name = "g" })).warned());
+    try enforce(.{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "g" }, "t", null);
+    try std.testing.expect(!(try verdict(.{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "g" })).warned());
 }
 
 test "the resolved-config gate refuses an incoherent TRIO on a floorless backend — #739" {
@@ -1577,7 +1544,7 @@ test "the resolved-config gate refuses an incoherent TRIO on a floorless backend
     // with the 1.x line.
     const cfg: config.ProjectConfig = .{
         .name = "g",
-        .backend = .null,
+        .backend_package = legacy_backends.lastDefault(.null),
         .core_version = "2.0.0",
         .engine_version = "2.12.2",
         .gfx_version = "1.30.1",
@@ -1715,9 +1682,9 @@ fn checkBgfxProviderFloors(core_version: []const u8, bgfx_version: []const u8) !
 }
 
 test "scaffold core default pairs with the builtin bgfx provider — #731 review" {
-    // Read the REAL default from `builtinProvider`, not a copy of its version
+    // Read the REAL default from `legacy_backends`, not a copy of its version
     // string, so a provider bump that forgets the trio fails here.
-    const bgfx = config.ProjectConfig.builtinProvider(.bgfx) orelse return error.TestUnexpectedResult;
+    const bgfx = legacy_backends.lastDefault(.bgfx);
     try std.testing.expect(config.isSemverVersion(bgfx.version));
     try checkBgfxProviderFloors(config.CORE_VERSION, bgfx.version);
 }
@@ -1745,7 +1712,7 @@ test "bgfx-provider floors reject the #731 pairings" {
 }
 
 test "init refuses --backend=bgfx --core-version=1.26.0 with a named diagnostic, accepts 2.1.0 — #736 review" {
-    const bgfx = config.ProjectConfig.builtinProvider(.bgfx) orelse return error.TestUnexpectedResult;
+    const bgfx = legacy_backends.lastDefault(.bgfx);
     var buf: [512]u8 = undefined;
     var want_buf: [128]u8 = undefined;
 
@@ -1754,7 +1721,7 @@ test "init refuses --backend=bgfx --core-version=1.26.0 with a named diagnostic,
     // the floor, the requested core, and recommends the curated core. Under
     // the default provider (bgfx 0.56.0) the strictest hard floor is core
     // 3.2.0 (`video_frames`, bgfx >= 0.55.0) and every older core trips it.
-    const v = (try backendCoreFloorViolation("bgfx", "1.26.0")) orelse return error.TestUnexpectedResult;
+    const v = (try packageCoreFloorViolation(bgfx, "1.26.0")) orelse return error.TestUnexpectedResult;
     try std.testing.expectEqual(FloorSeverity.compile_break, v.severity);
     try std.testing.expectEqualStrings("3.2.0", v.core_floor);
     try std.testing.expectEqualStrings("3.2.0", v.recommended_core);
@@ -1766,12 +1733,12 @@ test "init refuses --backend=bgfx --core-version=1.26.0 with a named diagnostic,
 
     // The #736 curated core is now a compile break too (not a warning): the
     // default provider no longer compiles on it.
-    const c = (try backendCoreFloorViolation("bgfx", "1.32.0")) orelse return error.TestUnexpectedResult;
+    const c = (try packageCoreFloorViolation(bgfx, "1.32.0")) orelse return error.TestUnexpectedResult;
     try std.testing.expectEqual(FloorSeverity.compile_break, c.severity);
     try std.testing.expectEqualStrings("3.2.0", c.core_floor);
     // ...and so is the PR #733 curated core 2.0.0 under the 0.30.0 default:
     // it predates `Blend.modulate2x`.
-    const v2 = (try backendCoreFloorViolation("bgfx", "2.0.0")) orelse return error.TestUnexpectedResult;
+    const v2 = (try packageCoreFloorViolation(bgfx, "2.0.0")) orelse return error.TestUnexpectedResult;
     try std.testing.expectEqual(FloorSeverity.compile_break, v2.severity);
     try std.testing.expectEqualStrings("3.2.0", v2.core_floor);
     // The older hard floors still apply to the providers they name.
@@ -1779,7 +1746,7 @@ test "init refuses --backend=bgfx --core-version=1.26.0 with a named diagnostic,
     try std.testing.expectEqualStrings("2.1.0", m.core_floor);
     try std.testing.expect(std.mem.indexOf(u8, m.describe(&buf), "modulate2x") != null);
     // ...and core 3.1.0, the scaffold core before #954, trips the new one.
-    const v31 = (try backendCoreFloorViolation("bgfx", "3.1.0")) orelse return error.TestUnexpectedResult;
+    const v31 = (try packageCoreFloorViolation(bgfx, "3.1.0")) orelse return error.TestUnexpectedResult;
     try std.testing.expectEqual(FloorSeverity.compile_break, v31.severity);
     try std.testing.expectEqualStrings("3.2.0", v31.core_floor);
     try std.testing.expect((try providerCoreFloorViolation(.bgfx, "0.54.0", "3.1.0")) == null);
@@ -1794,19 +1761,19 @@ test "init refuses --backend=bgfx --core-version=1.26.0 with a named diagnostic,
     try std.testing.expect(std.mem.indexOf(u8, wmsg, "requires") == null);
 
     // Accepted: the curated core, the scaffold's own default, and anything newer.
-    try std.testing.expect((try backendCoreFloorViolation("bgfx", "3.2.0")) == null);
-    try std.testing.expect((try backendCoreFloorViolation("bgfx", config.CORE_VERSION)) == null);
-    try std.testing.expect((try backendCoreFloorViolation("bgfx", "3.2")) == null);
+    try std.testing.expect((try packageCoreFloorViolation(bgfx, "3.2.0")) == null);
+    try std.testing.expect((try packageCoreFloorViolation(bgfx, config.CORE_VERSION)) == null);
+    try std.testing.expect((try packageCoreFloorViolation(bgfx, "3.2")) == null);
 
     // Not this validator's business: other backends, a non-release core pin,
-    // a backend name the enum does not know (init's own parser rejects it).
-    try std.testing.expect((try backendCoreFloorViolation("sdl", "1.26.0")) == null);
-    try std.testing.expect((try backendCoreFloorViolation("null", "1.0.0")) == null);
-    try std.testing.expect((try backendCoreFloorViolation("bgfx", "local:../labelle-core")) == null);
-    try std.testing.expect((try backendCoreFloorViolation("klingon", "1.0.0")) == null);
+    // a third-party package, whatever it is called.
+    try std.testing.expect((try packageCoreFloorViolation(legacy_backends.lastDefault(.sdl), "1.26.0")) == null);
+    try std.testing.expect((try packageCoreFloorViolation(legacy_backends.lastDefault(.null), "1.0.0")) == null);
+    try std.testing.expect((try packageCoreFloorViolation(bgfx, "local:../labelle-core")) == null);
+    try std.testing.expect((try packageCoreFloorViolation(.{ .name = "bgfx", .repo = "github.com/acme/bgfx", .version = "0.61.0" }, "1.0.0")) == null);
 
     // A dotted-but-unparsable core pin surfaces as the named error, not a crash.
-    try std.testing.expectError(error.UnparsableVersionPin, backendCoreFloorViolation("bgfx", "1.2.3.4"));
+    try std.testing.expectError(error.UnparsableVersionPin, packageCoreFloorViolation(bgfx, "1.2.3.4"));
 }
 
 test "pinAtLeast normalizes the abbreviated `X.Y` pin form, and names a bad one — #683 review" {
@@ -1829,66 +1796,17 @@ test "pinAtLeast normalizes the abbreviated `X.Y` pin form, and names a bad one 
     try checkTrioFloors("1.28", "2.13", "1.30");
 }
 
-// ── absent `.backend` defaults to bgfx (2026-09-27) ──────────────────
-
-test "a project.labelle with NO .backend resolves to bgfx and the builtin bgfx 0.59.2 package" {
-    const alloc = std.testing.allocator;
-    var arena = std.heap.ArenaAllocator.init(alloc);
-    defer arena.deinit();
-
-    // Parse a real project.labelle source with the key absent, so the test
-    // covers the ZON default and not just a struct literal.
-    const src: [:0]const u8 =
-        \\.{ .name = "g", .y_axis = .down, .core_version = "3.2.0", .engine_version = "6.2.2", .gfx_version = "3.0.0" }
-    ;
-    const cfg = try zon_owned.fromSliceAlloc(config.ProjectConfig, arena.allocator(), src, null, .{});
-
-    // Mechanism: the key really is ABSENT (null), and it is
-    // `effectiveBackend`'s no-package branch that picks bgfx — not an
-    // explicit tag and not the `.backend_package` (no tag) branch.
-    try std.testing.expect(cfg.backend == null);
-    try std.testing.expect(cfg.backend_package == null);
-    try std.testing.expectEqual(config.ProjectConfig.default_backend, cfg.effectiveBackend().?);
-    try std.testing.expectEqual(config.Backend.bgfx, cfg.effectiveBackend().?);
-
-    // ...and it resolves to the builtin official bgfx provider at 0.59.2.
-    const bp = cfg.effectiveBackendPackage() orelse return error.TestUnexpectedResult;
-    try std.testing.expectEqualStrings("bgfx", bp.name);
-    try std.testing.expectEqualStrings("github.com/labelle-toolkit/labelle-bgfx", bp.repo);
-    try std.testing.expectEqualStrings("0.59.2", bp.version);
-    try std.testing.expectEqual(config.Backend.bgfx, officialBackendOf(bp).?);
-    try std.testing.expectEqualStrings("bgfx", cfg.backendName());
-    try std.testing.expect(cfg.isEnumTagBacked());
-    // The curated set passes the gate clean.
-    try std.testing.expect(!(try verdict(cfg)).refused());
-    try std.testing.expect(!(try verdict(cfg)).warned());
-
-    // Controls: an explicit `.backend = .sdl` still selects sdl, and an
-    // explicit `.backend_package` with no `.backend` has no tag at all
-    // (#941) — the default flip does not touch package-selected backends.
-    const sdl: config.ProjectConfig = .{ .name = "g", .backend = .sdl };
-    try std.testing.expectEqual(config.Backend.sdl, sdl.effectiveBackend().?);
-    try std.testing.expectEqualStrings("sdl", sdl.backendName());
-    const pkg: config.ProjectConfig = .{ .name = "g", .backend_package = .{ .name = "acme_foo", .repo = "github.com/acme/foo", .version = "0.1.0" } };
-    try std.testing.expectEqual(@as(?config.Backend, null), pkg.effectiveBackend());
-    try std.testing.expectEqualStrings("acme_foo", pkg.backendName());
-    try std.testing.expect(!pkg.isEnumTagBacked());
-}
-
-test "a project with NO .backend and a core below bgfx's floor is refused with a named diagnostic" {
-    // BREAKING for projects that relied on the implicit pre-v0.117.0 default:
-    // the same file now resolves to the builtin bgfx (0.58.0 today), whose
-    // bgfx >= 0.26.0 hard floor is core 2.1.0.
+test "a project with a core below bgfx's floor is refused with a named diagnostic" {
     // `generate`/`check` run `enforce`, which must refuse BEFORE the build
     // with a message naming bgfx, the floor, and the fix — not let the
     // project die in the backend's material switch.
     const cfg: config.ProjectConfig = .{
+        .backend_package = legacy_backends.lastDefault(.bgfx),
         .name = "g",
         .core_version = "2.0.0",
         .engine_version = "3.0.1",
         .gfx_version = "2.0.0",
     };
-    try std.testing.expect(cfg.backend == null);
     const vd = try verdict(cfg);
     try std.testing.expect(vd.refused());
     // WHICH table refused: the backend one (the 2.0.0 trio itself is coherent).
@@ -1905,10 +1823,10 @@ test "a project with NO .backend and a core below bgfx's floor is refused with a
     // (`enforce` is `verdict` + the log line; calling it here would log an
     // error, which the test runner counts as a failure.)
 
-    // The same pins with a floorless `.backend = .sdl` added pass the
+    // The same pins on the floorless sdl backend pass the
     // backend table (engine 3.0.1 is below its minimum release, #986).
     var floorless = cfg;
-    floorless.backend = .sdl;
+    floorless.backend_package = legacy_backends.lastDefault(.sdl);
     const fv = try verdict(floorless);
     try std.testing.expect(fv.minimum_engine != null);
     try std.testing.expect(!withoutMinimums(fv).refused());

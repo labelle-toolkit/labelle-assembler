@@ -5,6 +5,7 @@
 /// Both the in-process CLI import path and the standalone
 /// `labelle-assembler` binary call this through `root.zig`'s re-export.
 const std = @import("std");
+const legacy_backends = @import("legacy_backends.zig");
 const zon_owned = @import("zon_owned.zig");
 const config = @import("config.zig");
 const cache = @import("cache.zig");
@@ -372,7 +373,7 @@ fn printAvailableBridges(manifest: GuiLabelle) void {
 
 test "resolvePluginDir: malformed GuiPlugin (no field set) is rejected" {
     const alloc = std.testing.allocator;
-    const cfg: config.ProjectConfig = .{ .name = "t" };
+    const cfg: config.ProjectConfig = .{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "t" };
     const ref: config.GuiPlugin = .{};
     try std.testing.expectError(
         error.GuiPluginResolutionNotSupported,
@@ -382,7 +383,7 @@ test "resolvePluginDir: malformed GuiPlugin (no field set) is rejected" {
 
 test "resolvePluginDir: .package without .version is rejected" {
     const alloc = std.testing.allocator;
-    const cfg: config.ProjectConfig = .{ .name = "t" };
+    const cfg: config.ProjectConfig = .{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "t" };
     const ref: config.GuiPlugin = .{ .package = "github.com/labelle-toolkit/labelle-imgui" };
     try std.testing.expectError(
         error.GuiPluginMissingVersion,
@@ -405,7 +406,7 @@ test "resolvePluginDir: .package with a local: version resolves the local dir" {
     const plugin_abs = try tmp.dir.realPathFileAlloc(std.testing.io, "gui-plugin", alloc);
     defer alloc.free(plugin_abs);
 
-    const cfg: config.ProjectConfig = .{ .name = "t" };
+    const cfg: config.ProjectConfig = .{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "t" };
     const ref: config.GuiPlugin = .{
         .package = "github.com/labelle-toolkit/labelle-imgui",
         .version = "local:../gui-plugin",
@@ -650,7 +651,7 @@ test "gui.labelle: a released imgui manifest's .sokol / .raylib bridges still pa
 
 test "refersToRemovedNuklear: every reference form is caught; others are not (#917)" {
     const t = std.testing;
-    const none: config.ProjectConfig = .{ .name = "t" };
+    const none: config.ProjectConfig = .{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "t" };
     try t.expect(refersToRemovedNuklear(.{ .path = "../plugins/nuklear" }, none));
     try t.expect(refersToRemovedNuklear(.{ .path = "vendor/labelle-nuklear/" }, none));
     try t.expect(refersToRemovedNuklear(.{ .package = "github.com/labelle-toolkit/labelle-nuklear", .version = "1.0.0" }, none));
@@ -661,7 +662,7 @@ test "refersToRemovedNuklear: every reference form is caught; others are not (#9
         .{ .name = "nk2", .repo = "git+https://github.com/acme/labelle-nuklear?ref=v1" },
         .{ .name = "ui", .repo = "github.com/labelle-toolkit/labelle-assembler", .version = "0.137.0", .subdir = "plugins/imgui" },
     };
-    const cfg: config.ProjectConfig = .{ .name = "t", .plugins = &plugins };
+    const cfg: config.ProjectConfig = .{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "t", .plugins = &plugins };
     try t.expect(refersToRemovedNuklear(.{ .plugin = "nk" }, cfg));
     try t.expect(refersToRemovedNuklear(.{ .plugin = "nk2" }, cfg));
     try t.expect(!refersToRemovedNuklear(.{ .plugin = "ui" }, cfg));
@@ -671,6 +672,6 @@ test "refersToRemovedNuklear: every reference form is caught; others are not (#9
 }
 
 test "resolveGuiPlugin: a nuklear reference fails with GuiPluginRemoved before any resolve (#917)" {
-    var cfg: config.ProjectConfig = .{ .name = "t", .gui = .{ .path = "../plugins/nuklear" } };
+    var cfg: config.ProjectConfig = .{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "t", .gui = .{ .path = "../plugins/nuklear" } };
     try std.testing.expectError(error.GuiPluginRemoved, resolveGuiPlugin(std.testing.allocator, &cfg, "/nonexistent/project"));
 }

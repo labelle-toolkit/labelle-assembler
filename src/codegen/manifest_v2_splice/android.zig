@@ -11,6 +11,7 @@
 //! text golden alone is blind to the hook body (hence the hook's own gates).
 
 const std = @import("std");
+const legacy_backends = @import("../../legacy_backends.zig");
 const manifest_v2 = @import("../manifest_v2.zig");
 const common = @import("common.zig");
 
@@ -213,7 +214,7 @@ test "artifactIdent: android decl + link sites sanitize a free-form name consist
         .{ .raw = "glfw-native", .ident = "glfw_native" },
         .{ .raw = "123lib", .ident = "_123lib" },
     };
-    const cfg = ProjectConfig{ .name = "g" };
+    const cfg = ProjectConfig{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "g" };
 
     for (cases) |c| {
         const artifacts = [_]BackendManifestV2.ArtifactDecl{.{ .name = c.raw }};

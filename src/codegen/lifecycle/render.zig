@@ -28,6 +28,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const tpl = @import("../../template.zig");
 const config = @import("../../config.zig");
+const legacy_backends = @import("../../legacy_backends.zig");
 const preview = @import("../preview.zig");
 const manifest_v2 = @import("../manifest_v2.zig");
 const immersive = @import("immersive.zig");
@@ -239,16 +240,12 @@ pub fn Mixin(comptime Self: type) type {
             // dispatch below has a real shape for it. Two data signals supply one:
             //
             // WASM (bgfx-wasm epic labelle-bgfx#8): the callback `else` branch
-            // below is the GENERIC emscripten `emscripten_set_main_loop` path —
-            // it fills only backend-agnostic template holes, and the wasm shape
-            // (loop callback, `g.tick`, no module-scope runner) is shipped by the
-            // backend's OWN `templates/wasm.txt`. So any FIRST-PARTY (enum-tag-
-            // backed) external backend on wasm — bgfx, wgpu — is safe
-            // through it. What stays rejected is a genuine THIRD-PARTY callback
-            // backend named only by string (no `.backend` tag,
-            // `backendName()` != any tag): `isEnumTagBacked()` is false for
-            // it, so it never inherits the first-party wasm wiring against an
-            // unvalidated template.
+            // below is the GENERIC emscripten `emscripten_set_main_loop` path.
+            // Official labelle-bgfx and labelle-wgpu releases from before they
+            // declared `.platforms.wasm.lifecycle` (bgfx 0.62.0, wgpu 0.10.0)
+            // use it undeclared, known by repo (`legacy_backends`). Any other
+            // backend declares it, so it never inherits that wiring against
+            // an unvalidated template.
             //
             // A DECLARED callback backend (assembler#501/#461) is handled by the
             // manifest signal: its `.platforms.<p>.lifecycle` (surfaced as
@@ -260,8 +257,8 @@ pub fn Mixin(comptime Self: type) type {
             // safety property.
             const callback_dispatch_handled =
                 lifecycle_ovr != null or
-                (cfg.platform == .wasm and cfg.isEnumTagBacked());
-            if (use_callback_lifecycle and cfg.isExternal() and !callback_dispatch_handled) {
+                (cfg.platform == .wasm and legacy_backends.of(cfg.backend_package) != null);
+            if (use_callback_lifecycle and !callback_dispatch_handled) {
                 // Silenced under test (the Zig test runner fails any test that
                 // emits a `std.log.err`, even when the error is the asserted
                 // outcome — see env.zig's HOME-missing log for the same gate).

@@ -7,6 +7,7 @@
 //! `<labelle_dir>/manifest.json`. Re-exported via the `manifest.zig` barrel.
 
 const std = @import("std");
+const legacy_backends = @import("../legacy_backends.zig");
 const config = @import("../config.zig");
 const script_scanner = @import("../script_scanner.zig");
 const scan = @import("../codegen/scan.zig");
@@ -154,7 +155,7 @@ test "emitManifestSidecar: writes a parseable sidecar for an empty project" {
     const dir = try tmp.dir.realPathFileAlloc(io, ".", aa);
     defer aa.free(dir);
 
-    const cfg = ProjectConfig{ .name = "tmp" };
+    const cfg = ProjectConfig{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "tmp" };
     try emitManifestSidecar(aa, cfg, dir, dir, dir, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{});
 
     const path = try std.fs.path.join(aa, &.{ dir, MANIFEST_FILENAME });
@@ -179,7 +180,7 @@ test "emitManifestSidecar: re-emitting unchanged content leaves the file alone (
     const dir = try tmp.dir.realPathFileAlloc(io, ".", aa);
     defer aa.free(dir);
 
-    const cfg = ProjectConfig{ .name = "tmp" };
+    const cfg = ProjectConfig{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "tmp" };
     try emitManifestSidecar(aa, cfg, dir, dir, dir, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{});
     const first = try tmp.dir.readFileAlloc(io, MANIFEST_FILENAME, aa, .limited(1 << 20));
     defer aa.free(first);
@@ -232,7 +233,7 @@ test "emitManifestSidecar: AST-parses a staged pack's components" {
     };
     const packs = [_]PackInput{.{ .scan = &pack_scan, .exposes = null, .depends_on = &.{} }};
 
-    const cfg = ProjectConfig{ .name = "tmp", .plugins = &.{.{ .name = "citizens" }} };
+    const cfg = ProjectConfig{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "tmp", .plugins = &.{.{ .name = "citizens" }} };
     // game_dir and target_dir both point at the tmp dir; the pack files live
     // under `<target>/packs/citizens/`.
     try emitManifestSidecar(aa, cfg, dir, dir, dir, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &packs);

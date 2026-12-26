@@ -33,7 +33,7 @@ pub const HIDDEN_WINDOW = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .hidden = true,
         }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
@@ -46,7 +46,7 @@ pub const HIDDEN_WINDOW = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .hidden = false,
         }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
@@ -59,7 +59,7 @@ pub const HIDDEN_WINDOW = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .platform = .wasm,
             .ecs = .mock,
             .hidden = true,
@@ -76,7 +76,7 @@ pub const SUBFOLDERS = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
         }, loop_lifecycle, empty_entries, prefabs, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
@@ -107,7 +107,7 @@ pub const SUBFOLDERS = struct {
         const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
         }, loop_lifecycle, empty_entries, prefabs, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         try std.testing.expectError(error.PrefabBasenameCollision, result);
@@ -123,7 +123,7 @@ pub const SUBFOLDERS = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
         }, loop_lifecycle, entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
@@ -145,7 +145,7 @@ pub const SUBFOLDERS = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
         }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, components, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
@@ -167,7 +167,7 @@ pub const SUBFOLDERS = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
         }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, gizmos, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
@@ -181,7 +181,7 @@ pub const SUBFOLDERS = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
         }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, views, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);

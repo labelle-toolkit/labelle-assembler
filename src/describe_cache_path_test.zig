@@ -5,6 +5,7 @@
 //! error / an unsupported `describe` naming the fix. On POSIX the same path
 //! is nameable and simply not installed.
 const std = @import("std");
+const legacy_backends = @import("legacy_backends.zig");
 const builtin = @import("builtin");
 const testing = std.testing;
 const describe = @import("describe.zig");
@@ -36,8 +37,8 @@ const Fixture = struct {
 
     fn cfg(f: *Fixture) !config.ProjectConfig {
         const a = f.arena_state.allocator();
-        const v = config.ProjectConfig.builtinProvider(.bgfx).?.version;
-        const src = try std.fmt.allocPrintSentinel(a, ".{{ .name = \"g\", .backend = .bgfx, .backend_package = .{{ .name = \"bgfx\", .repo = \"{s}\", .version = \"{s}\" }} }}", .{ repo, v }, 0);
+        const v = legacy_backends.lastDefault(.bgfx).version;
+        const src = try std.fmt.allocPrintSentinel(a, ".{{ .name = \"g\", .backend_package = .{{ .name = \"bgfx\", .repo = \"{s}\", .version = \"{s}\" }} }}", .{ repo, v }, 0);
         return @import("plugin_params.zig").parseProjectConfig(a, src);
     }
 };

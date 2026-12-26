@@ -13,6 +13,7 @@ const config = @import("config.zig");
 const backend_registry = @import("backend_registry.zig");
 const manifest_v2 = @import("codegen/manifest_v2.zig");
 const version_floors = @import("version_floors.zig");
+const legacy_backends = @import("legacy_backends.zig");
 
 pub const Requires = manifest_v2.BackendManifestV2.Requires;
 
@@ -66,8 +67,7 @@ pub fn manifest(arena: std.mem.Allocator, cfg: config.ProjectConfig, project_dir
 /// a third-party package that declares none, or that is not installed.
 pub fn providerId(arena: std.mem.Allocator, cfg: config.ProjectConfig, project_dir: []const u8) Error!?[]const u8 {
     if (try manifest(arena, cfg, project_dir)) |m| if (m.id) |id| return id;
-    const bp = cfg.effectiveBackendPackage() orelse return null;
-    const official = version_floors.officialBackendOf(bp) orelse return null;
+    const official = legacy_backends.of(cfg.backend_package) orelse return null;
     return try arena.print("labelle.{s}", .{@tagName(official)});
 }
 
@@ -128,7 +128,7 @@ test "a backend that is not installed, or declares no .requires, falls back to t
     try testing.expect((try (Source{ .installed = dir }).requires(a, localCfg())) == null);
 
     var missing = localCfg();
-    missing.backend_package.?.repo = "local:nope";
+    missing.backend_package.repo = "local:nope";
     try testing.expect((try (Source{ .installed = dir }).requires(a, missing)) == null);
 }
 

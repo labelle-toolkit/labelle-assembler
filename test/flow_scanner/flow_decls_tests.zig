@@ -307,7 +307,7 @@ pub const FlowDeclsDiscovery = struct {
         const cfg: generator.ProjectConfig = .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generator.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .plugins = &.{.{ .name = "fake_box2d", .repo = repo }},
         };
@@ -387,7 +387,7 @@ pub const FlowDeclsDiscovery = struct {
 
         var decls = try generator.main_zig.discoverPluginFlowDecls(
             allocator,
-            .{ .name = "test-game", .backend = .bgfx, .ecs = .mock, .y_axis = .up },
+            .{ .name = "test-game", .backend_package = generator.legacy_backends.lastDefault(.bgfx), .ecs = .mock, .y_axis = .up },
             tmp_path,
             scripts_root,
             &entries,
@@ -458,7 +458,7 @@ pub const FlowDeclsDiscovery = struct {
         const cfg: generator.ProjectConfig = .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generator.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .plugins = &.{.{ .name = "fake_phys", .repo = repo }},
         };
@@ -506,7 +506,7 @@ pub const FlowDeclsDiscovery = struct {
         // every pre-RFC project hits unchanged.
         var decls = try generator.main_zig.discoverPluginFlowDecls(
             allocator,
-            .{ .name = "test-game", .backend = .bgfx, .ecs = .mock, .y_axis = .up },
+            .{ .name = "test-game", .backend_package = generator.legacy_backends.lastDefault(.bgfx), .ecs = .mock, .y_axis = .up },
             "/nonexistent/project",
             "/nonexistent/scripts",
             &.{},
@@ -560,7 +560,7 @@ pub const FlowDeclsDiscovery = struct {
         const cfg: generator.ProjectConfig = .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generator.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .plugins = &.{.{ .name = "fake_box2d", .repo = repo }},
         };
@@ -616,7 +616,7 @@ pub const FlowDeclsDiscovery = struct {
         defer aw.deinit();
         var ctx: generator.main_zig.Codegen = .{
             .allocator = allocator,
-            .cfg = .{ .name = "test-game", .ecs = .mock, .y_axis = .up },
+            .cfg = .{ .backend_package = generator.legacy_backends.lastDefault(.bgfx), .name = "test-game", .ecs = .mock, .y_axis = .up },
             .script_entries = &.{},
             .prefab_names = &.{},
             .jsonc_scene_names = &.{},
@@ -702,7 +702,7 @@ pub const FlowDeclsDiscovery = struct {
 
         var decls = try generator.main_zig.discoverPluginFlowDecls(
             allocator,
-            .{ .name = "test-game", .backend = .bgfx, .ecs = .mock, .y_axis = .up },
+            .{ .name = "test-game", .backend_package = generator.legacy_backends.lastDefault(.bgfx), .ecs = .mock, .y_axis = .up },
             tmp_path,
             scripts_root,
             &entries,

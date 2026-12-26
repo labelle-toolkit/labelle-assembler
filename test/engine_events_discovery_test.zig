@@ -86,7 +86,7 @@ test "discoverPluginEvents folds engine.Events under `engine` prefix" {
     const cfg: generator.ProjectConfig = .{
         .y_axis = .up,
         .name = "test-game",
-        .backend = .bgfx,
+        .backend_package = generator.legacy_backends.lastDefault(.bgfx),
         .ecs = .mock,
         .engine_version = engine_version,
         .plugins = &.{},
@@ -119,7 +119,7 @@ test "writePluginEventsBlock special-cases `engine` prefix to @import(\"labelle-
     defer alloc_writer.deinit();
     var ctx: generator.main_zig.Codegen = .{
         .allocator = allocator,
-        .cfg = .{ .name = "test-game", .ecs = .mock, .y_axis = .up },
+        .cfg = .{ .backend_package = generator.legacy_backends.lastDefault(.bgfx), .name = "test-game", .ecs = .mock, .y_axis = .up },
         .script_entries = &.{},
         .prefab_names = &.{},
         .jsonc_scene_names = &.{},
@@ -183,7 +183,7 @@ test "engine + plugin events merge under their respective prefixes" {
     const cfg: generator.ProjectConfig = .{
         .y_axis = .up,
         .name = "test-game",
-        .backend = .bgfx,
+        .backend_package = generator.legacy_backends.lastDefault(.bgfx),
         .ecs = .mock,
         .engine_version = engine_version,
         .plugins = &.{.{ .name = "fake_box2d", .repo = plugin_repo }},
@@ -219,7 +219,7 @@ fn eventsCtx(
 ) generator.main_zig.Codegen {
     return .{
         .allocator = allocator,
-        .cfg = .{ .name = "test-game", .ecs = .mock, .y_axis = .up },
+        .cfg = .{ .backend_package = generator.legacy_backends.lastDefault(.bgfx), .name = "test-game", .ecs = .mock, .y_axis = .up },
         .script_entries = &.{},
         .prefab_names = &.{},
         .jsonc_scene_names = &.{},

@@ -51,8 +51,7 @@ pub fn manifestPathEnabled(allocator: std.mem.Allocator, cfg: ProjectConfig, pro
 /// their ONLY codegen route: a manifest-less external package is a hard error,
 /// surfaced here rather than producing a broken build.zig.
 ///
-/// No-op for built-ins (`!cfg.isExternal()`). Call before the manifest-path
-/// decision in the generators.
+/// Call before the manifest-path decision in the generators.
 ///
 /// `manifest_name` is the required filename, relative to the backend package root.
 /// Null selects `backend.manifest.zon`; the v2 codegen passes the v2 filename so
@@ -60,8 +59,6 @@ pub fn manifestPathEnabled(allocator: std.mem.Allocator, cfg: ProjectConfig, pro
 /// external must not be flagged manifest-less just because it ships no legacy
 /// sibling).
 pub fn requireManifestIfExternal(allocator: std.mem.Allocator, cfg: ProjectConfig, project_dir: []const u8, manifest_name: ?[]const u8) !void {
-    if (!cfg.isExternal()) return;
-
     const name = manifest_name orelse LEGACY_MANIFEST_NAME;
 
     // Probe the manifest DIRECTLY (don't reuse `manifestExists`, which swallows
@@ -282,7 +279,6 @@ const V1Fixture = struct {
     project_abs: [:0]const u8,
     cfg: config.ProjectConfig = .{
         .name = "g",
-        .backend = .sdl,
         .backend_package = .{ .name = "sdl", .repo = "local:../v1backend" },
     },
 

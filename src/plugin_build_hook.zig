@@ -33,6 +33,7 @@
 //! `b.dependency`-style path/module access).
 
 const std = @import("std");
+const legacy_backends = @import("legacy_backends.zig");
 const write_if_changed = @import("write_if_changed.zig");
 const config = @import("config.zig");
 const cache = @import("cache.zig");
@@ -146,7 +147,7 @@ test "stagedName: derives the sibling import name from the plugin name" {
 }
 
 test "discover: returns empty for a project with no plugins" {
-    const cfg = ProjectConfig{ .name = "empty" };
+    const cfg = ProjectConfig{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "empty" };
     var list = try discover(testing.allocator, cfg, ".");
     defer freeDiscovered(testing.allocator, &list);
     try testing.expectEqual(@as(usize, 0), list.items.len);
@@ -171,6 +172,7 @@ test "discover: finds a local plugin that ships plugin.hook.zig, skips one that 
     defer testing.allocator.free(project_dir);
 
     const cfg = ProjectConfig{
+        .backend_package = legacy_backends.lastDefault(.bgfx),
         .name = "t",
         .plugins = &.{
             .{ .name = "withhook", .repo = "@withhook" },

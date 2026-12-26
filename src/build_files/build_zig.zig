@@ -1875,7 +1875,6 @@ test "generateBuildZig: a materials-only Android game defines `target` before ma
         // not run the materials backend gate (that is `material_pipeline.stage`).
         const cfg = ProjectConfig{
             .name = "materials-only",
-            .backend = .bgfx,
             .backend_package = c.pkg,
             .platform = c.platform,
             .ecs = .mock,

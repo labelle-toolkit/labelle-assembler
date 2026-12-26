@@ -90,16 +90,10 @@ pub fn Mixin(comptime Self: type) type {
         /// is not analyzed when the guard is comptime-false. This is the
         /// no-flag-day property: opting in is per-backend, per-surface.
         ///
-        /// Built-in backends emit nothing here -- they're vetted by the enum path
-        /// (and their own in-module asserts). (Post-#386 every backend resolves
-        /// to an external provider package, so this branch always runs; the
-        /// `isExternal()` gate is retained as defensive dead code.)
-        ///
         /// `backend_gfx` / `backend_window` / `backend_input` / `backend_audio`
         /// and `labelle-core` are all root module deps of the generated
         /// `main.zig`, so the imports resolve without any extra wiring.
-        pub fn writeBackendContractCheck(self: *Self, w: anytype) !void {
-            if (!self.cfg.isExternal()) return;
+        pub fn writeBackendContractCheck(_: *Self, w: anytype) !void {
             try w.writeAll(
                 \\
                 \\// --- External backend contract verification (labelle-assembler#386 Phase 6b) ---

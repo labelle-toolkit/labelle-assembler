@@ -23,6 +23,7 @@ const config = @import("config.zig");
 const escapeZonString = @import("zon_escape.zig").escapeZonString;
 const version_floors = @import("version_floors.zig");
 const removed_backends = @import("removed_backends.zig");
+const latest_release = @import("latest_release.zig");
 
 // The cross-package floors moved to `version_floors.zig` (#739) so
 // `generate`/`check` and `upgrade` run the SAME tables `init` runs instead
@@ -32,7 +33,6 @@ const removed_backends = @import("removed_backends.zig");
 pub const FloorSeverity = version_floors.FloorSeverity;
 pub const FloorViolation = version_floors.FloorViolation;
 pub const TrioViolation = version_floors.TrioViolation;
-pub const backendCoreFloorViolation = version_floors.backendCoreFloorViolation;
 pub const trioFloorViolation = version_floors.trioFloorViolation;
 
 /// Write directly to stderr without a level prefix. Matches main.zig.
@@ -40,28 +40,36 @@ fn writeStderr(io: std.Io, msg: []const u8) void {
     std.Io.File.stderr().writeStreamingAll(io, msg) catch {};
 }
 
-/// The backend a bare `labelle-assembler init <name>` scaffolds. Named so
-/// the help text, `InitOptions`, and the tests share one literal.
+/// The backend a bare `labelle-assembler init <name>` scaffolds, and the one
+/// its tests build on. Names only: the versions are looked up
+/// (`resolveBackends`), so a new project starts on the latest release and
+/// this assembler carries none (labelle-assembler#1052).
 pub const DEFAULT_BACKEND = "bgfx";
+pub const TESTS_BACKEND = "null";
 
-comptime {
-    // A typo here would scaffold a project no later command can parse.
-    if (std.meta.stringToEnum(config.Backend, DEFAULT_BACKEND) == null)
-        @compileError("init DEFAULT_BACKEND is not a config.Backend tag");
+/// Where the backend `--backend=<name>` names lives. `init` offers the
+/// labelle-toolkit backends; any other is one edit in `project.labelle`.
+fn officialRepo(arena: std.mem.Allocator, name: []const u8) ![]const u8 {
+    return arena.print("github.com/labelle-toolkit/labelle-{s}", .{name});
 }
 
 const init_usage =
     \\labelle-assembler init — scaffold a new project directory
     \\
     \\Usage:
-    \\  labelle-assembler init <name> [--backend=X] [--ecs=X] [--gui=X] [--*-version=X] [dir]
+    \\  labelle-assembler init <name> [--backend=X] [--backend-version=X] [--ecs=X] [--gui=X] [--*-version=X] [dir]
     \\
     \\Creates <dir> (defaults to <name>) with a project.labelle plus the
     \\starter scripts/, scenes/, prefabs/, assets/, components/, hooks/
     \\layout, a scenes/main.jsonc, and a .gitignore.
     \\
     \\Flags:
-    \\  --backend=X            Graphics backend (default bgfx)
+    \\  --backend=X            Graphics backend: labelle-<X> (default bgfx)
+    \\  --backend-version=X    Its version (default: the latest release,
+    \\                         looked up online)
+    \\  --tests-backend-version=X
+    \\                         Version of labelle-null, which `labelle test`
+    \\                         builds on (default: as above)
     \\  --ecs=X                ECS choice (default zig_ecs)
     \\  --gui=X                GUI plugin path (default none)
     \\  --core-version=X       Pin labelle-core version
@@ -82,10 +90,11 @@ pub const InitOptions = struct {
     dir: ?[]const u8 = null,
     /// Desktop + bgfx is the default new project (2026-09-27). Desktop is
     /// the core CLI's own host, so the default proposes no provider
-    /// (web/android); the backend resolves through
-    /// `ProjectConfig.builtinProvider(.bgfx)`. `--backend=<tag>` selects
-    /// another backend explicitly.
+    /// (web/android).
     backend: []const u8 = DEFAULT_BACKEND,
+    /// Null until `resolveBackends` looks the latest release up.
+    backend_version: ?[]const u8 = null,
+    tests_backend_version: ?[]const u8 = null,
     ecs: []const u8 = "zig_ecs",
     gui: ?[]const u8 = null,
     core_version: []const u8 = gen.CORE_VERSION,
@@ -117,6 +126,10 @@ pub fn parseArgs(args: anytype) ParseResult {
     while (args.next()) |arg| {
         if (std.mem.startsWith(u8, arg, "--backend=")) {
             opts.backend = arg["--backend=".len..];
+        } else if (std.mem.startsWith(u8, arg, "--backend-version=")) {
+            opts.backend_version = arg["--backend-version=".len..];
+        } else if (std.mem.startsWith(u8, arg, "--tests-backend-version=")) {
+            opts.tests_backend_version = arg["--tests-backend-version=".len..];
         } else if (std.mem.startsWith(u8, arg, "--ecs=")) {
             opts.ecs = arg["--ecs=".len..];
         } else if (std.mem.startsWith(u8, arg, "--gui=")) {
@@ -152,7 +165,7 @@ pub fn parseArgs(args: anytype) ParseResult {
 /// `scaffold`. Exits non-zero on a bad invocation; `scaffold` exits
 /// non-zero on a filesystem failure.
 pub fn cmdInit(allocator: std.mem.Allocator, io: std.Io, args: *std.process.Args.Iterator) !void {
-    const opts: InitOptions = switch (parseArgs(args)) {
+    var opts: InitOptions = switch (parseArgs(args)) {
         .opts => |o| o,
         .help => {
             writeStderr(io, init_usage);
@@ -174,33 +187,49 @@ pub fn cmdInit(allocator: std.mem.Allocator, io: std.Io, args: *std.process.Args
         },
     };
 
-    // #736 review (CodeRabbit): refuse a backend name the `Backend` enum does
-    // not know BEFORE anything else. `scaffold` writes the value verbatim as
-    // `.backend = .<x>`, so `--backend=bgxf` used to produce a project that
-    // only failed when a later command parsed it — and the floor check below
-    // silently treated the unknown name as "not my business".
-    if (checkBackendName(opts.backend)) |_| {} else |_| {
-        var buf: [512]u8 = undefined;
-        std.log.err("labelle-assembler init: {s}", .{unknownBackendDiagnostic(opts.backend, &buf)});
+    var arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    // A removed backend is not a typo: say so, before any lookup.
+    if (removed_backends.lookup(opts.backend)) |r| {
+        std.log.err("labelle-assembler init: the {s} backend was removed from labelle ({s}); use another one, e.g. --backend={s}", .{ r.name, r.issue, r.replacement });
         std.process.exit(2);
+    }
+    switch (try resolveBackends(arena, &opts, latest_release.lookup)) {
+        .ok => {},
+        .problem => |message| {
+            std.log.err("labelle-assembler init: {s}", .{message});
+            std.process.exit(2);
+        },
     }
 
     // #736 review: refuse a backend/core pairing that cannot compile BEFORE
-    // a single file is written. Only the hard floor is fatal; a curated
-    // floor warns and scaffolds, since the user asked for that core
-    // explicitly and it does build. The version default never trips this
-    // (the tests pin `config.CORE_VERSION` against the real provider).
-    if (backendCoreFloorViolation(opts.backend, opts.core_version) catch |err| {
-        std.log.err("labelle-assembler init: --core-version={s}: {s}", .{ opts.core_version, @errorName(err) });
-        std.process.exit(2);
-    }) |v| {
-        var buf: [512]u8 = undefined;
-        switch (v.severity) {
-            .compile_break => {
-                std.log.err("labelle-assembler init: {s}", .{v.describe(&buf)});
-                std.process.exit(2);
-            },
-            .curated => std.log.warn("labelle-assembler init: {s}", .{v.describe(&buf)}),
+    // a single file is written. The backend is not on disk yet, so only the
+    // floors this assembler carries for older releases can be judged; a
+    // newer one is judged by its own manifest at `generate`.
+    const backends = [_]config.PluginDep{
+        .{ .name = opts.backend, .repo = try officialRepo(arena, opts.backend), .version = opts.backend_version.? },
+        .{ .name = TESTS_BACKEND, .repo = try officialRepo(arena, TESTS_BACKEND), .version = opts.tests_backend_version.? },
+    };
+    for (backends) |backend| {
+        if (version_floors.packageCoreFloorViolation(backend, opts.core_version) catch |err| {
+            std.log.err("labelle-assembler init: --core-version={s}: {s}", .{ opts.core_version, @errorName(err) });
+            std.process.exit(2);
+        }) |v| {
+            var buf: [512]u8 = undefined;
+            switch (v.severity) {
+                .compile_break => {
+                    std.log.err("labelle-assembler init: {s}", .{v.describe(&buf)});
+                    std.process.exit(2);
+                },
+                .curated => std.log.warn("labelle-assembler init: {s}", .{v.describe(&buf)}),
+            }
+        }
+        if (version_floors.backendMinimumViolation(backend) catch null) |v| {
+            var buf: [512]u8 = undefined;
+            std.log.err("labelle-assembler init: {s}", .{v.describe(&buf)});
+            std.process.exit(2);
         }
     }
 
@@ -224,8 +253,7 @@ pub fn cmdInit(allocator: std.mem.Allocator, io: std.Io, args: *std.process.Args
     }
 
     // #986: an engine below its minimum supported release cannot build
-    // against this assembler. (The backend is the builtin provider's
-    // default here, which the version_floors tests keep above its minimum.)
+    // against this assembler.
     if (version_floors.engineMinimumViolation(opts.engine_version) catch |err| {
         std.log.err("labelle-assembler init: --engine-version={s}: {s}", .{ opts.engine_version, @errorName(err) });
         std.process.exit(2);
@@ -238,67 +266,109 @@ pub fn cmdInit(allocator: std.mem.Allocator, io: std.Io, args: *std.process.Args
     try scaffold(allocator, io, opts);
 }
 
-// ── backend name validation ──────────────────────────────────────────
+// ── backend versions ─────────────────────────────────────────────────
 
-/// The `--backend=` value as a `config.Backend` tag, or `error.UnknownBackend`.
-/// The enum is the single source of truth for what `init` accepts — the
-/// same tag set `project.labelle`'s `.backend` parses — so the two cannot
-/// drift.
-pub fn checkBackendName(name: []const u8) error{UnknownBackend}!config.Backend {
-    return std.meta.stringToEnum(config.Backend, name) orelse error.UnknownBackend;
+pub const LookupFn = *const fn (arena: std.mem.Allocator, repo: []const u8) latest_release.Error![]const u8;
+
+const Resolved = union(enum) { ok, problem: []const u8 };
+
+/// Fill in the backend versions the command line left out with the latest
+/// published releases. A version that was given is used as is, so an offline
+/// `init` gives both.
+pub fn resolveBackends(arena: std.mem.Allocator, opts: *InitOptions, lookup: LookupFn) !Resolved {
+    if (opts.backend.len == 0 or !isPlainName(opts.backend))
+        return .{ .problem = try arena.print("--backend='{s}' is not a backend name (e.g. bgfx, for labelle-bgfx)", .{opts.backend}) };
+    // A headless project's tests build on the same package, so on the same
+    // version: `generate` refuses two.
+    const headless = std.mem.eql(u8, opts.backend, TESTS_BACKEND);
+    if (headless) {
+        if (opts.backend_version) |b| if (opts.tests_backend_version) |t| if (!std.mem.eql(u8, b, t))
+            return .{ .problem = try arena.print("--backend-version={s} and --tests-backend-version={s} name two versions of labelle-{s}; a project uses one", .{ b, t, TESTS_BACKEND }) };
+        opts.backend_version = opts.backend_version orelse opts.tests_backend_version;
+        opts.tests_backend_version = opts.backend_version;
+    }
+    const wanted = [_]struct { name: []const u8, flag: []const u8, slot: *?[]const u8 }{
+        .{ .name = opts.backend, .flag = "--backend-version", .slot = &opts.backend_version },
+        .{ .name = TESTS_BACKEND, .flag = "--tests-backend-version", .slot = &opts.tests_backend_version },
+    };
+    for (wanted) |w| {
+        if (w.slot.*) |given| {
+            if (!config.isTagVersion(given)) return .{ .problem = try arena.print("{s}={s} is not a version (want X.Y.Z)", .{ w.flag, given }) };
+            continue;
+        }
+        const repo = try officialRepo(arena, w.name);
+        w.slot.* = lookup(arena, repo) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.LookupFailed => return .{ .problem = try arena.print(
+                "could not look up the latest release of {s} (no such backend, or no network). Pass the version yourself: --backend-version=X.Y.Z --tests-backend-version=X.Y.Z",
+                .{repo},
+            ) },
+        };
+        if (headless) opts.tests_backend_version = opts.backend_version;
+    }
+    return .ok;
 }
 
-/// The diagnostic for an unknown `--backend=` value: names the value and
-/// lists every valid backend, derived from the enum (never a literal list).
-pub fn unknownBackendDiagnostic(name: []const u8, buf: []u8) []const u8 {
-    var w: std.Io.Writer = .fixed(buf);
-    // A removed backend (sokol, raylib) is not a typo: say so.
-    if (removed_backends.lookup(name)) |r| {
-        w.print("the {s} backend was removed from labelle ({s}); valid backends: ", .{ r.name, r.issue }) catch return "unknown --backend (diagnostic too long to render)";
-    } else {
-        w.print("unknown --backend '{s}'; valid backends: ", .{name}) catch return "unknown --backend (diagnostic too long to render)";
-    }
-    inline for (@typeInfo(config.Backend).@"enum".field_names, 0..) |tag, i| {
-        w.print("{s}{s}", .{ if (i == 0) "" else ", ", tag }) catch return "unknown --backend (diagnostic too long to render)";
-    }
-    return w.buffered();
+/// Letters, digits, `-` and `_`: the value becomes part of a repo URL and a
+/// ZON string.
+fn isPlainName(name: []const u8) bool {
+    for (name) |c| if (!std.ascii.isAlphanumeric(c) and c != '-' and c != '_') return false;
+    return true;
 }
 
-test "init refuses an unknown --backend with a diagnostic listing the enum's backends — #736 review (CodeRabbit)" {
-    // The mechanism: an unknown name is an ERROR (not a silent pass-through
-    // the scaffold writes verbatim), and every real tag is accepted.
-    try std.testing.expectError(error.UnknownBackend, checkBackendName("bgxf"));
-    try std.testing.expectError(error.UnknownBackend, checkBackendName(""));
-    try std.testing.expectError(error.UnknownBackend, checkBackendName("BGFX"));
-    for (std.enums.values(config.Backend)) |tag| {
-        try std.testing.expectEqual(tag, try checkBackendName(@tagName(tag)));
-    }
-    // The diagnostic names the offending value and every valid backend.
-    var buf: [512]u8 = undefined;
-    const msg = unknownBackendDiagnostic("bgxf", &buf);
-    try std.testing.expect(std.mem.indexOf(u8, msg, "'bgxf'") != null);
-    for (std.enums.values(config.Backend)) |tag| {
-        try std.testing.expect(std.mem.indexOf(u8, msg, @tagName(tag)) != null);
-    }
-    try std.testing.expectEqualStrings("unknown --backend 'bgxf'; valid backends: sdl, bgfx, wgpu, null", msg);
+fn fakeLatest(arena: std.mem.Allocator, repo: []const u8) latest_release.Error![]const u8 {
+    if (std.mem.endsWith(u8, repo, "/labelle-bgfx")) return arena.dupe(u8, "0.62.0");
+    if (std.mem.endsWith(u8, repo, "/labelle-null")) return arena.dupe(u8, "0.6.0");
+    return error.LookupFailed;
 }
 
-test "init refuses --backend=sokol saying the backend was removed (labelle-assembler#914)" {
-    try std.testing.expectError(error.UnknownBackend, checkBackendName("sokol"));
-    var buf: [512]u8 = undefined;
-    try std.testing.expectEqualStrings(
-        "the sokol backend was removed from labelle (labelle-assembler#914); valid backends: sdl, bgfx, wgpu, null",
-        unknownBackendDiagnostic("sokol", &buf),
-    );
+fn offline(_: std.mem.Allocator, _: []const u8) latest_release.Error![]const u8 {
+    return error.LookupFailed;
 }
 
-test "init refuses --backend=raylib saying the backend was removed (labelle-assembler#941)" {
-    try std.testing.expectError(error.UnknownBackend, checkBackendName("raylib"));
-    var buf: [512]u8 = undefined;
-    try std.testing.expectEqualStrings(
-        "the raylib backend was removed from labelle (labelle-assembler#941); valid backends: sdl, bgfx, wgpu, null",
-        unknownBackendDiagnostic("raylib", &buf),
-    );
+test "resolveBackends: the latest releases, a given version kept, offline asks for both (#1052)" {
+    var ar = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer ar.deinit();
+    const a = ar.allocator();
+
+    var opts: InitOptions = .{ .name = "g" };
+    try std.testing.expect((try resolveBackends(a, &opts, fakeLatest)) == .ok);
+    try std.testing.expectEqualStrings("0.62.0", opts.backend_version.?);
+    try std.testing.expectEqualStrings("0.6.0", opts.tests_backend_version.?);
+
+    var given: InitOptions = .{ .name = "g", .backend_version = "0.61.1", .tests_backend_version = "0.5.0" };
+    try std.testing.expect((try resolveBackends(a, &given, offline)) == .ok);
+    try std.testing.expectEqualStrings("0.61.1", given.backend_version.?);
+
+    // Headless: one package, so one version, and one flag is enough offline.
+    for ([_]InitOptions{
+        .{ .name = "g", .backend = "null", .backend_version = "0.5.0" },
+        .{ .name = "g", .backend = "null", .tests_backend_version = "0.5.0" },
+    }) |headless| {
+        var o = headless;
+        try std.testing.expect((try resolveBackends(a, &o, offline)) == .ok);
+        try std.testing.expectEqualStrings("0.5.0", o.backend_version.?);
+        try std.testing.expectEqualStrings("0.5.0", o.tests_backend_version.?);
+    }
+    var looked_up: InitOptions = .{ .name = "g", .backend = "null" };
+    try std.testing.expect((try resolveBackends(a, &looked_up, fakeLatest)) == .ok);
+    try std.testing.expectEqualStrings("0.6.0", looked_up.tests_backend_version.?);
+    var apart: InitOptions = .{ .name = "g", .backend = "null", .backend_version = "0.6.0", .tests_backend_version = "0.5.0" };
+    try std.testing.expect((try resolveBackends(a, &apart, offline)) == .problem);
+
+    var no_net: InitOptions = .{ .name = "g" };
+    const p = (try resolveBackends(a, &no_net, offline)).problem;
+    try std.testing.expect(std.mem.indexOf(u8, p, "--backend-version=X.Y.Z --tests-backend-version=X.Y.Z") != null);
+
+    // Neither a typo nor a path reaches the lookup or the file as written.
+    var typo: InitOptions = .{ .name = "g", .backend = "bgxf" };
+    try std.testing.expect(std.mem.indexOf(u8, (try resolveBackends(a, &typo, fakeLatest)).problem, "labelle-bgxf") != null);
+    for ([_][]const u8{ "", "../x", "a\"b", "a b" }) |bad| {
+        var o: InitOptions = .{ .name = "g", .backend = bad };
+        try std.testing.expect((try resolveBackends(a, &o, fakeLatest)) == .problem);
+    }
+    var bad_version: InitOptions = .{ .name = "g", .backend_version = "latest" };
+    try std.testing.expect((try resolveBackends(a, &bad_version, fakeLatest)) == .problem);
 }
 
 /// Materialize a new project directory from `opts`. Exits the process
@@ -322,9 +392,9 @@ pub fn scaffold(allocator: std.mem.Allocator, io: std.Io, opts: InitOptions) !vo
 
         // Escape every value that lands inside a `"..."` ZON literal — a
         // name/path/version containing a quote or backslash would
-        // otherwise produce an unparseable project.labelle. `backend` and
-        // `ecs` are enum tags (`.{s}`, no quotes); they're validated
-        // against fixed enums downstream, so they're left unescaped.
+        // otherwise produce an unparseable project.labelle. The backend
+        // name and versions are checked by `resolveBackends`; `ecs` is an
+        // enum tag, validated downstream.
         const name_z = try escapeZonString(allocator, opts.name);
         defer allocator.free(name_z);
         const core_z = try escapeZonString(allocator, opts.core_version);
@@ -345,7 +415,10 @@ pub fn scaffold(allocator: std.mem.Allocator, io: std.Io, opts: InitOptions) !vo
             \\    .width = 800,
             \\    .height = 600,
             \\    .target_fps = 60,
-            \\    .backend = .{s},
+            \\    // The graphics backend, and the one `labelle test` builds on (a
+            \\    // stub, so tests need no graphics libraries).
+            \\    .backend_package = .{{ .name = "{s}", .repo = "github.com/labelle-toolkit/labelle-{s}", .version = "{s}" }},
+            \\    .tests_backend_package = .{{ .name = "{s}", .repo = "github.com/labelle-toolkit/labelle-{s}", .version = "{s}" }},
             \\    // Logical Y-axis convention (RFC-Y-AXIS-CONVENTION). `.down` is
             \\    // the screen-native default for new projects (y=0 at the top,
             \\    // +Y down); use `.up` for the math-/platformer-natural bottom
@@ -354,7 +427,7 @@ pub fn scaffold(allocator: std.mem.Allocator, io: std.Io, opts: InitOptions) !vo
             \\    .y_axis = .down,
             \\    .ecs = .{s},
             \\
-        , .{ name_z, name_z, opts.backend, opts.ecs });
+        , .{ name_z, name_z, opts.backend, opts.backend, opts.backend_version.?, TESTS_BACKEND, TESTS_BACKEND, opts.tests_backend_version.?, opts.ecs });
 
         // GUI plugin reference (null = no GUI, or a plugin ref)
         if (opts.gui) |gui_path| {
@@ -478,7 +551,7 @@ test "scaffold writes scenes/main.jsonc (not .zon) — #204 regression" {
     const project_dir = try tmp.dir.realPathFileAlloc(io, "init-204", alloc);
     defer alloc.free(project_dir);
 
-    try scaffold(alloc, io, .{ .name = "init-204", .dir = project_dir });
+    try scaffold(alloc, io, .{ .backend_version = "0.62.0", .tests_backend_version = "0.6.0", .name = "init-204", .dir = project_dir });
 
     // Confirm scenes/main.jsonc exists and starts with `{` (JSONC, not ZON).
     const scene_bytes = try tmp.dir.readFileAlloc(
@@ -514,6 +587,8 @@ test "scaffold writes a project.labelle with the requested fields" {
         .name = "init-fields",
         .dir = project_dir,
         .backend = "bgfx",
+        .backend_version = "0.62.0",
+        .tests_backend_version = "0.6.0",
         .ecs = "zflecs",
     });
 
@@ -526,7 +601,7 @@ test "scaffold writes a project.labelle with the requested fields" {
     defer alloc.free(labelle);
 
     try std.testing.expect(std.mem.indexOf(u8, labelle, ".name = \"init-fields\"") != null);
-    try std.testing.expect(std.mem.indexOf(u8, labelle, ".backend = .bgfx") != null);
+    try std.testing.expect(std.mem.indexOf(u8, labelle, ".backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.62.0\" }") != null);
     try std.testing.expect(std.mem.indexOf(u8, labelle, ".ecs = .zflecs") != null);
     try std.testing.expect(std.mem.indexOf(u8, labelle, ".assembler_version = ") != null);
     // RFC-Y-AXIS-CONVENTION (#370): a scaffolded project pins the explicit
@@ -550,7 +625,7 @@ test "scaffold pins real fetchable framework versions — #159 regression" {
     const project_dir = try tmp.dir.realPathFileAlloc(io, "init-159", alloc);
     defer alloc.free(project_dir);
 
-    try scaffold(alloc, io, .{ .name = "init-159", .dir = project_dir });
+    try scaffold(alloc, io, .{ .backend_version = "0.62.0", .tests_backend_version = "0.6.0", .name = "init-159", .dir = project_dir });
 
     const labelle = try tmp.dir.readFileAlloc(
         io,
@@ -604,7 +679,7 @@ test "scaffold emits flat-form scenes — RFC #594 / engine #592 regression" {
     const project_dir = try tmp.dir.realPathFileAlloc(io, "init-flat", alloc);
     defer alloc.free(project_dir);
 
-    try scaffold(alloc, io, .{ .name = "init-flat", .dir = project_dir });
+    try scaffold(alloc, io, .{ .backend_version = "0.62.0", .tests_backend_version = "0.6.0", .name = "init-flat", .dir = project_dir });
 
     const scene = try tmp.dir.readFileAlloc(
         io,
@@ -639,6 +714,8 @@ test "scaffold writes a parseable project.labelle for a name with a quote" {
     // A name containing both a double quote and a backslash — verbatim
     // interpolation would produce an unparseable project.labelle.
     try scaffold(alloc, io, .{
+        .backend_version = "0.62.0",
+        .tests_backend_version = "0.6.0",
         .name = "ev\"il\\game",
         .dir = project_dir,
         .core_version = "1.0\"0",
@@ -694,13 +771,11 @@ test "init with no --backend parses to bgfx; --backend=sdl parses to sdl" {
     try std.testing.expectEqualStrings("bgfx", bare.opts.backend);
     try std.testing.expectEqualStrings("foo", bare.opts.name);
     try std.testing.expect(bare.opts.dir == null);
-    try std.testing.expectEqual(config.Backend.bgfx, try checkBackendName(bare.opts.backend));
 
     const explicit = parseSlice(&.{ "foo", "--backend=sdl", "dir" });
     try std.testing.expect(explicit == .opts);
     try std.testing.expectEqualStrings("sdl", explicit.opts.backend);
     try std.testing.expectEqualStrings("dir", explicit.opts.dir.?);
-    try std.testing.expectEqual(config.Backend.sdl, try checkBackendName(explicit.opts.backend));
 
     // The help text advertises the same default.
     try std.testing.expect(std.mem.indexOf(u8, init_usage, "(default " ++ DEFAULT_BACKEND ++ ")") != null);
@@ -715,22 +790,19 @@ test "parseArgs reports help, unknown flags, stray args and a missing name" {
     try std.testing.expect(parseSlice(&.{"--backend=bgfx"}) == .missing_name);
 }
 
-test "the default bgfx backend passes the backend/core and trio floors with the default pins" {
-    // The builtin bgfx provider carries real core floors (compile breaks
-    // below core 2.0.0 for bgfx >= 0.21.0); the new default must clear
-    // every one of them with the scaffold's own core, or a bare `init`
-    // would refuse to run.
-    const bare = parseSlice(&.{"foo"}).opts;
-    const provider = config.ProjectConfig.builtinProvider(.bgfx) orelse return error.TestUnexpectedResult;
-    try std.testing.expect(try config.pinAtLeast(provider.version, "0.21.0")); // the floors are live, not vacuous
-    try std.testing.expectEqual(@as(?FloorViolation, null), try backendCoreFloorViolation(bare.backend, bare.core_version));
-    try std.testing.expectEqual(@as(?TrioViolation, null), try trioFloorViolation(bare.core_version, bare.engine_version, bare.gfx_version));
-    // Control: the same check DOES fire for bgfx below its hard floor.
-    const low = (try backendCoreFloorViolation(bare.backend, "1.26.0")) orelse return error.TestUnexpectedResult;
-    try std.testing.expectEqual(FloorSeverity.compile_break, low.severity);
+test "parseArgs: --backend-version and --tests-backend-version (#1052)" {
+    const o = parseSlice(&.{ "foo", "--backend-version=0.61.1", "--tests-backend-version=0.5.0" }).opts;
+    try std.testing.expectEqualStrings("0.61.1", o.backend_version.?);
+    try std.testing.expectEqualStrings("0.5.0", o.tests_backend_version.?);
+    try std.testing.expect(parseSlice(&.{"foo"}).opts.backend_version == null);
 }
 
-test "scaffold with the default options writes `.backend = .bgfx` (golden)" {
+test "the default core/engine/gfx pins are coherent" {
+    const bare = parseSlice(&.{"foo"}).opts;
+    try std.testing.expectEqual(@as(?TrioViolation, null), try trioFloorViolation(bare.core_version, bare.engine_version, bare.gfx_version));
+}
+
+test "scaffold with the default options names both backends (golden)" {
     const alloc = std.testing.allocator;
 
     var tmp = std.testing.tmpDir(.{});
@@ -742,7 +814,7 @@ test "scaffold with the default options writes `.backend = .bgfx` (golden)" {
     const project_dir = try tmp.dir.realPathFileAlloc(io, "init-default", alloc);
     defer alloc.free(project_dir);
 
-    var opts = parseSlice(&.{"init-default"}).opts;
+    var opts = parseSlice(&.{ "init-default", "--backend-version=0.62.0", "--tests-backend-version=0.6.0" }).opts;
     opts.dir = project_dir;
     try scaffold(alloc, io, opts);
 
@@ -751,8 +823,7 @@ test "scaffold with the default options writes `.backend = .bgfx` (golden)" {
 
     // Golden: the whole scaffolded project.labelle. Versions come from this
     // build's pins so a release stamp does not break it; everything else is
-    // byte-exact. Desktop + bgfx: no provider (web/android), no
-    // `.backend_package` — the tag resolves through `builtinProvider`.
+    // byte-exact. Desktop + bgfx: no provider (web/android).
     const expected = try alloc.print(
         \\.{{
         \\    .name = "init-default",
@@ -760,7 +831,10 @@ test "scaffold with the default options writes `.backend = .bgfx` (golden)" {
         \\    .width = 800,
         \\    .height = 600,
         \\    .target_fps = 60,
-        \\    .backend = .bgfx,
+        \\    // The graphics backend, and the one `labelle test` builds on (a
+        \\    // stub, so tests need no graphics libraries).
+        \\    .backend_package = .{{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.62.0" }},
+        \\    .tests_backend_package = .{{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.6.0" }},
         \\    // Logical Y-axis convention (RFC-Y-AXIS-CONVENTION). `.down` is
         \\    // the screen-native default for new projects (y=0 at the top,
         \\    // +Y down); use `.up` for the math-/platformer-natural bottom
@@ -785,19 +859,18 @@ test "scaffold with the default options writes `.backend = .bgfx` (golden)" {
     defer alloc.free(expected);
     try std.testing.expectEqualStrings(expected, labelle);
 
-    // And it parses back to the bgfx tag, which resolves to the builtin
-    // bgfx provider package (the mechanism the generator uses).
+    // And it parses back, through the same checks every command runs.
     const src = try alloc.dupeSentinel(u8, labelle, 0);
     defer alloc.free(src);
     var arena = std.heap.ArenaAllocator.init(alloc);
     defer arena.deinit();
     const cfg = try zon_owned.fromSliceAlloc(config.ProjectConfig, arena.allocator(), src, null, .{});
-    try std.testing.expectEqual(config.Backend.bgfx, cfg.backend.?);
-    try std.testing.expect(cfg.backend_package == null);
     try std.testing.expectEqualStrings("bgfx", cfg.backendName());
+    try std.testing.expectEqualStrings("null", cfg.tests_backend_package.?.name);
+    try @import("removed_backend_key.zig").check(alloc, src);
 }
 
-test "scaffold with --backend=sdl writes `.backend = .sdl`" {
+test "scaffold with --backend=sdl names labelle-sdl" {
     const alloc = std.testing.allocator;
 
     var tmp = std.testing.tmpDir(.{});
@@ -809,7 +882,7 @@ test "scaffold with --backend=sdl writes `.backend = .sdl`" {
     const project_dir = try tmp.dir.realPathFileAlloc(io, "init-sdl", alloc);
     defer alloc.free(project_dir);
 
-    var opts = parseSlice(&.{ "init-sdl", "--backend=sdl" }).opts;
+    var opts = parseSlice(&.{ "init-sdl", "--backend=sdl", "--backend-version=9.9.9", "--tests-backend-version=0.6.0" }).opts;
     opts.dir = project_dir;
     try scaffold(alloc, io, opts);
 
@@ -821,6 +894,6 @@ test "scaffold with --backend=sdl writes `.backend = .sdl`" {
     var arena = std.heap.ArenaAllocator.init(alloc);
     defer arena.deinit();
     const cfg = try zon_owned.fromSliceAlloc(config.ProjectConfig, arena.allocator(), src, null, .{});
-    try std.testing.expectEqual(config.Backend.sdl, cfg.backend.?);
-    try std.testing.expect(std.mem.indexOf(u8, labelle, ".backend = .sdl,") != null);
+    try std.testing.expectEqualStrings("github.com/labelle-toolkit/labelle-sdl", cfg.backend_package.repo);
+    try std.testing.expect(std.mem.indexOf(u8, labelle, ".backend_package = .{ .name = \"sdl\", .repo = \"github.com/labelle-toolkit/labelle-sdl\", .version = \"9.9.9\" },") != null);
 }

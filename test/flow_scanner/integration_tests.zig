@@ -261,7 +261,7 @@ pub const AllScriptsIntegration = struct {
         const main_zig = try generator.generateMainZigFromTemplate(
             allocator,
             tiny_engine_template,
-            .{ .name = "test-game", .backend = .bgfx, .ecs = .mock, .y_axis = .up },
+            .{ .name = "test-game", .backend_package = generator.legacy_backends.lastDefault(.bgfx), .ecs = .mock, .y_axis = .up },
             tiny_lifecycle,
             entries,
             empty_names, // prefab_names
@@ -316,7 +316,7 @@ pub const AllScriptsIntegration = struct {
         const main_zig = try generator.generateMainZigFromTemplate(
             allocator,
             tiny_engine_template,
-            .{ .name = "test-game", .backend = .bgfx, .ecs = .mock, .y_axis = .up },
+            .{ .name = "test-game", .backend_package = generator.legacy_backends.lastDefault(.bgfx), .ecs = .mock, .y_axis = .up },
             tiny_lifecycle,
             entries,
             empty_names, // prefab_names
@@ -365,7 +365,6 @@ pub const GameModuleBinding = struct {
             // so repoint generation at the in-tree bgfx_v2 fixture
             // (`backends/bgfx_v2`, an offline v2 manifest) via an explicit
             // package + project_dir = "." (tests run with the repo root as cwd).
-            .backend = .bgfx,
             .backend_package = .{ .name = "bgfx_v2", .repo = "local:backends/bgfx_v2" },
             .ecs = .mock,
         };
@@ -557,7 +556,6 @@ pub const GameModuleBinding = struct {
             // Post-#386 every built-in resolves to an EXTERNAL provider, so
             // repoint at the in-tree bgfx_v2 fixture (`backends/bgfx_v2`)
             // via an explicit package + project_dir = "." (repo root = cwd).
-            .backend = .bgfx,
             .backend_package = .{ .name = "bgfx_v2", .repo = "local:backends/bgfx_v2" },
             .ecs = .zig_ecs,
             .plugins = &.{.{ .name = "box2d", .repo = "local:x" }},

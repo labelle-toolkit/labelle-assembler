@@ -87,7 +87,6 @@ const Workspace = struct {
         plugins[0] = .{ .name = "fsm", .repo = try self.local("plugins/fsm") };
         return .{
             .name = "stable-game",
-            .backend = .null,
             .backend_package = .{ .name = "null", .repo = try self.local("backend") },
             .ecs = .mock,
             .plugins = plugins,

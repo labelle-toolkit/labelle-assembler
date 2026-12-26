@@ -279,7 +279,7 @@ test "removed targets: the reason names the target, why, the issue and the alter
 test "removed targets: .platform = .ios is named (#951)" {
     const srcs = [_][:0]const u8{
         ".{ .name = \"g\", .platform = .ios }",
-        ".{\n    .name = \"g\",\n    // target\n    .platform = .ios,\n    .backend = .bgfx,\n}\n",
+        ".{\n    .name = \"g\",\n    // target\n    .platform = .ios,\n    .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.59.2\" },\n}\n",
     };
     for (srcs) |src| {
         const f = (try findRemovedTarget(testing.allocator, src)) orelse return error.TestExpectedRemovedTarget;

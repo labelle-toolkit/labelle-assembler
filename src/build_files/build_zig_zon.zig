@@ -272,29 +272,16 @@ fn generateZonPathsFallback(allocator: std.mem.Allocator, cfg: ProjectConfig, ta
 
     {
         const bn = cfg.backendName();
-        // Location seam: built-in → bundled slot; external → plugin checkout.
         const bp_abs = try backend_registry.resolveBackendPackage(allocator, cfg, project_dir);
         defer allocator.free(bp_abs);
         const bp = try relativePath(allocator, abs_target, bp_abs);
         defer allocator.free(bp);
-        if (cfg.isExternal()) {
-            // External backends have no per-name `dep_<name>_path` template
-            // section — emit the dep inline (same shape as the plugin loop and
-            // the built-in template sections: `.labelle_<name> = .{ .path }`).
-            // On the v2 path the entry is keyed by `m.dep_name` so it matches
-            // `b.dependency(m.dep_name, ..)` in the generated build.zig; the
-            // v1/enum path keeps the `labelle_<name>` derivation.
-            if (v2_backend_dep_name) |dn| {
-                try w.print("        .{s} = .{{ .path = \"{s}\" }},\n", .{ dn, bp });
-            } else {
-                try w.print("        .labelle_{s} = .{{ .path = \"{s}\" }},\n", .{ bn, bp });
-            }
+        // Keyed by the manifest's `dep_name`, so it matches
+        // `b.dependency(m.dep_name, ..)` in the generated build.zig.
+        if (v2_backend_dep_name) |dn| {
+            try w.print("        .{s} = .{{ .path = \"{s}\" }},\n", .{ dn, bp });
         } else {
-            // Built-in: keep the embedded per-name template section so the
-            // generated zon stays byte-identical to before this change.
-            var sb: [64]u8 = undefined;
-            const section = std.mem.print(&sb, "dep_{s}_path", .{bn}) catch unreachable;
-            try tpl.renderSection(build_zig_zon_tmpl, section, .{ .backend_path = bp }, w);
+            try w.print("        .labelle_{s} = .{{ .path = \"{s}\" }},\n", .{ bn, bp });
         }
     }
 

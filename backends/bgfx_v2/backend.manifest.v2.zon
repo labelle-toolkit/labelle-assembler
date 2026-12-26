@@ -161,6 +161,7 @@
         .wasm = .{
             .entry = "templates/wasm.txt",
             .loop_style = .callback,
+            .lifecycle = .{ .preview = .callback_basic },
             .target = .{ .triple = "wasm32-emscripten" }, // static
             .artifacts = .{.{ .name = "bgfx" }},
             .dep_options = .{},
@@ -178,5 +179,6 @@
     // for the android residual: `resolve_target` (the ABI, design §4) + `post_wire`
     // (the bgfx-Android NDK ordering — `addLibraryPath(usr/lib/<triple>/<api>)` +
     // libc.txt — the non-declarative piece the v1 manifest flagged).
+    .game_materials = true,
     .build_hook = "backend.hook.zig",
 }

@@ -8,7 +8,8 @@
     // (assembler#498 / docs/packs.md) end-to-end — module isolation,
     // the @import("pack").Registry bridge, and the exposes/depends_on
     // surfaces. No window / GPU needed to build or run it.
-    .backend = .null,
+    .backend_package = .{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.5.0" },
+    .tests_backend_package = .{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.5.0" },
     .y_axis = .up,
     .ecs = .zig_ecs,
     .initial_prefab = "main",

@@ -509,35 +509,19 @@ pub fn validateCache(allocator: std.mem.Allocator, cfg: config.ProjectConfig) ![
         try missing.append(allocator, try allocator.print("assembler {s}", .{asm_ver}));
     }
 
-    // External backend package (#386 Phase 6a). A `backend_package` is a
-    // `PluginDep`, so a remote one is cached on the same `plugins/` path a
-    // plugin uses (`resolvePlugin` → `isPluginCached`). Local (`local:`/`@libs`)
-    // backends always report cached (the early return in `isPluginCached`), so
-    // only a non-local `.repo` ever lands here.
-    //
-    // Use `effectiveBackendPackage()`, not the raw `.backend_package` field, so
-    // a built-in tag EXTRACTED to a provider (the enum-as-shorthand flip, e.g.
-    // `.backend = .bgfx`, #386 Phase 6c) is fetched too — its package comes from
-    // `builtinProvider`, not an explicit `.backend_package`. Bundled built-ins
-    // return null here and stay accounted for by the assembler slot above.
-    if (cfg.effectiveBackendPackage()) |bp| {
-        if (!try isPluginCached(allocator, bp)) {
-            try missing.append(allocator, try allocator.print("backend {s} {s}", .{ bp.name, bp.version }));
-        }
+    // The backend package is a `PluginDep`, cached on the same `plugins/` path
+    // a plugin uses. A `local:`/`@libs` one always reports cached.
+    const bp = cfg.backend_package;
+    if (!try isPluginCached(allocator, bp)) {
+        try missing.append(allocator, try allocator.print("backend {s} {s}", .{ bp.name, bp.version }));
     }
 
-    // The tests target (#83) ALWAYS forces `.backend = .null`. Once null is an
-    // EXTRACTED external backend (#386 Phase 6c), it must be cached for that
-    // tests-target generate even when the project's own backend is bundled or a
-    // different external — so report it missing here too. No-op when null is still
-    // bundled (effectivePkg == null) or the project already IS null (same pkg,
-    // reported once via the block above). Mirrors the ensureCache fetch.
-    const tests_target_cfg = config.ProjectConfig{ .name = cfg.name, .backend = .null };
-    if (tests_target_cfg.effectiveBackendPackage()) |null_bp| {
-        const already = cfg.effectiveBackendPackage() != null and
-            std.mem.eql(u8, cfg.effectiveBackendPackage().?.name, null_bp.name);
-        if (!already and !try isPluginCached(allocator, null_bp)) {
-            try missing.append(allocator, try allocator.print("backend {s} {s}", .{ null_bp.name, null_bp.version }));
+    // The backend the tests target builds on, when the project declares one.
+    // Asked even when it is the project's own package: `isPluginCached` also
+    // looks at the `.subdir`, which can differ within one archive.
+    if (cfg.tests_backend_package) |tests_bp| {
+        if (!try isPluginCached(allocator, tests_bp)) {
+            try missing.append(allocator, try allocator.print("tests backend {s} {s}", .{ tests_bp.name, tests_bp.version }));
         }
     }
 
@@ -628,6 +612,11 @@ test "validateCache: a remote external backend with no cache entry is reported m
             .repo = "github.com/labelle-toolkit-test/labelle-nonexistent-backend-xyz",
             .version = "9.9.9",
         },
+        .tests_backend_package = .{
+            .name = "faketests",
+            .repo = "github.com/labelle-toolkit-test/labelle-nonexistent-tests-xyz",
+            .version = "8.8.8",
+        },
     };
 
     const missing = try validateCache(alloc, cfg);
@@ -637,12 +626,10 @@ test "validateCache: a remote external backend with no cache entry is reported m
     }
 
     // Framework/assembler are all `local:` (always cached) and there are no
-    // plugins. Two backends are reported missing: the project's remote
-    // `fakebackend`, AND the tests-target's external `null` (#386 — every
-    // project's `zig build test` forces null, fetched alongside the project
-    // backend), neither of which exists under the absent test cache home.
+    // plugins. The project's backend and the one its tests build on are
+    // reported missing: neither exists under the absent test cache home.
     try std.testing.expect(missingHasPrefix(missing, "backend fakebackend 9.9.9"));
-    try std.testing.expect(missingHasPrefix(missing, "backend null"));
+    try std.testing.expect(missingHasPrefix(missing, "tests backend faketests 8.8.8"));
     try std.testing.expectEqual(@as(usize, 2), missing.len);
 }
 

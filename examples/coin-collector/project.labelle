@@ -25,7 +25,8 @@
     .target_fps = 60,
     // Headless by default so CI can build AND run it with no window / GPU.
     // Swap for a graphics backend to watch the player sweep the field.
-    .backend = .null,
+    .backend_package = .{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.5.0" },
+    .tests_backend_package = .{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.5.0" },
     .y_axis = .up,
     // Real component storage: the collect script's `view(.{Coin})` /
     // `view(.{Player})` queries and `getPosition` / `setPosition` /

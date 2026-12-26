@@ -929,7 +929,7 @@ jobs:
   # trio on the cheap null backend; this job proves what a bare
   # `labelle-assembler init <name>` actually scaffolds — desktop + bgfx
   # since 2026-09-27 — generates and COMPILES on a cold runner with the
-  # curated trio and the builtin bgfx provider. No `--backend`, no version
+  # curated trio and the latest labelle-bgfx release. No `--backend`, no version
   # flags: pinning anything here would test the pin, not the default.
   curated-set-default-backend:
     name: Curated version set, default backend (init -> generate -> bgfx desktop build)
@@ -969,13 +969,13 @@ jobs:
           "$GITHUB_WORKSPACE/labelle-assembler/zig-out/bin/labelle-assembler" \
             init default-check
           echo "== stamped backend + pins =="
-          grep -E '\.backend|_version' default-check/project.labelle
-          # The default IS bgfx, and nothing names a provider package.
-          grep -qE '^    \.backend = \.bgfx,$' default-check/project.labelle \
-            || { echo "::error::a bare init did not scaffold .backend = .bgfx"; exit 1; }
-          if grep -q 'backend_package' default-check/project.labelle; then
-            echo "::error::a bare init wrote a .backend_package (desktop needs no provider)"; exit 1
-          fi
+          grep -E 'backend_package|_version' default-check/project.labelle
+          # `init` looked both versions up (labelle-assembler#1052).
+          for want in '\.backend_package = \.\{ \.name = "bgfx", .*labelle-bgfx' \
+                      '\.tests_backend_package = \.\{ \.name = "null", .*labelle-null'; do
+            grep -qE "^    ${want}\", \.version = \"[0-9]+\.[0-9]+\.[0-9]+\" }," default-check/project.labelle \
+              || { echo "::error::a bare init did not write: ${want}"; exit 1; }
+          done
 
       # Same reason as `curated-set`: test the assembler under review, not
       # an old release of it.
@@ -1000,8 +1000,8 @@ jobs:
           test -d curated/default-check/.labelle/bgfx_desktop \
             || { echo "::error::generate did not produce .labelle/bgfx_desktop/"; exit 1; }
 
-      # The resolved packages match the stamped pins AND the builtin bgfx
-      # provider version — asserted against the cache SLOTS (see
+      # The resolved packages match the stamped pins, the backend
+      # included — asserted against the cache SLOTS (see
       # `curated-set` for why not the packages' own `.version` fields).
       - name: Assert the resolved packages match the stamped pins
         run: |
@@ -1016,10 +1016,9 @@ jobs:
             [ -d ".labelle/deps/labelle-${pkg}" ] \
               || { echo "::error::${pkg} was not vendored into .labelle/deps/"; exit 1; }
           done
-          BGFX_VER=$(sed -n 's/.*\.bgfx => .*\.repo = "github\.com\/labelle-toolkit\/labelle-bgfx".*\.version = "\([^"]*\)".*/\1/p' \
-            "$GITHUB_WORKSPACE/labelle-assembler/src/config.zig")
-          test -n "$BGFX_VER" || { echo "::error::could not read the builtin bgfx provider version from src/config.zig"; exit 1; }
-          echo "bgfx: builtin provider=${BGFX_VER}"
+          BGFX_VER=$(sed -n 's/^    \.backend_package = .*\.version = "\([^"]*\)".*/\1/p' project.labelle)
+          test -n "$BGFX_VER" || { echo "::error::could not read the bgfx version from project.labelle"; exit 1; }
+          echo "bgfx: stamped=${BGFX_VER}"
           [ -d "$home/packages/plugins/github.com/labelle-toolkit/labelle-bgfx/${BGFX_VER}" ] \
             || { echo "::error::bgfx ${BGFX_VER} was never fetched"; exit 1; }
           [ -d ".labelle/deps/labelle-bgfx" ] \
@@ -1085,7 +1084,9 @@ jobs:
           $ASM init pins-probe
           for backend in bgfx wgpu; do
             cp -R "$GITHUB_WORKSPACE/labelle-assembler/examples/gamepad-plugin" "gp-$backend"
-            sed -i "s|^    \.backend = \.null,|    .backend = .${backend},|" "gp-$backend/project.labelle"
+            $ASM init "probe-$backend" --backend="$backend"
+            pkg=$(grep '^    \.backend_package = ' "probe-$backend/project.labelle")
+            sed -i "s|^    \.backend_package = .*|${pkg}|" "gp-$backend/project.labelle"
             for key in core_version engine_version gfx_version labelle_version; do
               val=$(sed -n "s/^    \.${key} = \"\([^\"]*\)\",/\1/p" pins-probe/project.labelle)
               test -n "$val" || { echo "::error::init stamped no ${key}"; exit 1; }
@@ -1093,8 +1094,8 @@ jobs:
             done
             sed -i "s|^    \.assembler_version = \".*\",|    .assembler_version = \"local:$GITHUB_WORKSPACE/labelle-assembler\",|" "gp-$backend/project.labelle"
             echo "== gp-$backend =="
-            grep -E '\.backend|_version' "gp-$backend/project.labelle"
-            grep -q "^    \.backend = \.${backend}," "gp-$backend/project.labelle" \
+            grep -E 'backend_package|_version' "gp-$backend/project.labelle"
+            grep -q "^    \.backend_package = .*labelle-${backend}\"" "gp-$backend/project.labelle" \
               || { echo "::error::could not retarget the example to ${backend}"; exit 1; }
             if grep -q 'local:\.\./' "gp-$backend/project.labelle"; then
               echo "::error::a sibling local: pin survived the retarget"; exit 1

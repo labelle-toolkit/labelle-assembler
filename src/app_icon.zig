@@ -11,6 +11,7 @@
 /// the default entirely — no behavior change for games that already
 /// ship their own icon assets.
 const std = @import("std");
+const legacy_backends = @import("legacy_backends.zig");
 const write_if_changed = @import("write_if_changed.zig");
 const config = @import("config.zig");
 const ico = @import("ico.zig");
@@ -238,18 +239,18 @@ pub fn writeDesktopIconArtifacts(allocator: std.mem.Allocator, cfg: ProjectConfi
 }
 
 test "effectiveIconPath: falls back to the bundled default when unset" {
-    const cfg = ProjectConfig{ .name = "game" };
+    const cfg = ProjectConfig{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "game" };
     try std.testing.expectEqualStrings(default_icon_rel_path, effectiveIconPath(cfg));
 }
 
 test "effectiveIconPath: uses the project's app_icon verbatim when set" {
-    const cfg = ProjectConfig{ .name = "game", .app_icon = "assets/my_icon.png" };
+    const cfg = ProjectConfig{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "game", .app_icon = "assets/my_icon.png" };
     try std.testing.expectEqualStrings("assets/my_icon.png", effectiveIconPath(cfg));
 }
 
 test "usesDefaultIcon: true only when app_icon is absent" {
-    try std.testing.expect(usesDefaultIcon(.{ .name = "game" }));
-    try std.testing.expect(!usesDefaultIcon(.{ .name = "game", .app_icon = "assets/icon.png" }));
+    try std.testing.expect(usesDefaultIcon(.{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "game" }));
+    try std.testing.expect(!usesDefaultIcon(.{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "game", .app_icon = "assets/icon.png" }));
 }
 
 test "default_icon_bytes: is a non-empty PNG" {
@@ -290,7 +291,7 @@ test "injectDefaultIcon: writes the default into a fresh target without app_icon
     const target_dir = try tmp.dir.realPathFileAlloc(io, ".", allocator);
     defer allocator.free(target_dir);
 
-    const cfg = ProjectConfig{ .name = "game" };
+    const cfg = ProjectConfig{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "game" };
     try injectDefaultIcon(allocator, cfg, target_dir);
 
     const icon_path = try std.fs.path.join(allocator, &.{ target_dir, default_icon_rel_path });
@@ -310,7 +311,7 @@ test "injectDefaultIcon: is a no-op when the project declares its own app_icon" 
     const target_dir = try tmp.dir.realPathFileAlloc(io, ".", allocator);
     defer allocator.free(target_dir);
 
-    const cfg = ProjectConfig{ .name = "game", .app_icon = "assets/custom.png" };
+    const cfg = ProjectConfig{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "game", .app_icon = "assets/custom.png" };
     try injectDefaultIcon(allocator, cfg, target_dir);
 
     // The default must NOT have been emitted — `app_icon` being set
@@ -334,19 +335,19 @@ test "injectDefaultIcon: removes a stale default after the project adopts an app
     defer allocator.free(icon_path);
 
     // First generate: no app_icon -> the default lands in the target.
-    try injectDefaultIcon(allocator, ProjectConfig{ .name = "game" }, target_dir);
+    try injectDefaultIcon(allocator, ProjectConfig{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "game" }, target_dir);
     try cwd.access(io, icon_path, .{});
 
     // Project later adopts its own icon -> the stale default is dropped.
-    const cfg = ProjectConfig{ .name = "game", .app_icon = "assets/custom.png" };
+    const cfg = ProjectConfig{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "game", .app_icon = "assets/custom.png" };
     try injectDefaultIcon(allocator, cfg, target_dir);
     try std.testing.expectError(error.FileNotFound, cwd.access(io, icon_path, .{}));
 }
 
 test "usesDefaultIcon: an empty app_icon string still gets the default" {
     // A stray `.app_icon = ""` is not a usable icon — treat it as unset.
-    try std.testing.expect(usesDefaultIcon(.{ .name = "game", .app_icon = "" }));
-    try std.testing.expectEqualStrings(default_icon_rel_path, effectiveIconPath(.{ .name = "game", .app_icon = "" }));
+    try std.testing.expect(usesDefaultIcon(.{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "game", .app_icon = "" }));
+    try std.testing.expectEqualStrings(default_icon_rel_path, effectiveIconPath(.{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "game", .app_icon = "" }));
 }
 
 test "writeDesktopIconArtifacts: an undecodable custom icon degrades to the default .ico, not a failed generate" {
@@ -378,7 +379,7 @@ test "writeDesktopIconArtifacts: an undecodable custom icon degrades to the defa
     defer allocator.free(src_icon);
     try cwd.writeFile(io, .{ .sub_path = src_icon, .data = png });
 
-    const cfg = ProjectConfig{ .name = "game", .app_icon = "icon.png" };
+    const cfg = ProjectConfig{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "game", .app_icon = "icon.png" };
     try writeDesktopIconArtifacts(allocator, cfg, game_dir, target_dir);
 
     // The .ico is the DEFAULT's four entries (256/48/32/16), not a refusal…
@@ -430,7 +431,7 @@ test "writeDesktopIconArtifacts: a palette-optimised 512 icon builds a real .ico
     defer allocator.free(src_icon);
     try cwd.writeFile(io, .{ .sub_path = src_icon, .data = png });
 
-    try writeDesktopIconArtifacts(allocator, .{ .name = "game", .app_icon = "icon.png" }, dir, dir);
+    try writeDesktopIconArtifacts(allocator, .{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "game", .app_icon = "icon.png" }, dir, dir);
 
     const ico_path = try std.fs.path.join(allocator, &.{ dir, windows_ico_rel_path });
     defer allocator.free(ico_path);
@@ -444,9 +445,9 @@ test "writeDesktopIconArtifacts: a palette-optimised 512 icon builds a real .ico
 }
 
 test "iconEmbedPath: default_icon.png when unset, the staged app_icon.png when custom" {
-    try std.testing.expectEqualStrings(default_icon_rel_path, iconEmbedPath(.{ .name = "game" }));
-    try std.testing.expectEqualStrings(default_icon_rel_path, iconEmbedPath(.{ .name = "game", .app_icon = "" }));
-    try std.testing.expectEqualStrings(custom_icon_rel_path, iconEmbedPath(.{ .name = "game", .app_icon = "icon.png" }));
+    try std.testing.expectEqualStrings(default_icon_rel_path, iconEmbedPath(.{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "game" }));
+    try std.testing.expectEqualStrings(default_icon_rel_path, iconEmbedPath(.{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "game", .app_icon = "" }));
+    try std.testing.expectEqualStrings(custom_icon_rel_path, iconEmbedPath(.{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "game", .app_icon = "icon.png" }));
 }
 
 test "writeDesktopIconArtifacts: default icon → .ico + .rc, no staged app_icon.png" {
@@ -459,7 +460,7 @@ test "writeDesktopIconArtifacts: default icon → .ico + .rc, no staged app_icon
     const target_dir = try tmp.dir.realPathFileAlloc(io, ".", allocator);
     defer allocator.free(target_dir);
 
-    try writeDesktopIconArtifacts(allocator, .{ .name = "game" }, target_dir, target_dir);
+    try writeDesktopIconArtifacts(allocator, .{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "game" }, target_dir, target_dir);
 
     const rc_path = try std.fs.path.join(allocator, &.{ target_dir, windows_rc_rel_path });
     defer allocator.free(rc_path);
@@ -503,7 +504,7 @@ test "writeDesktopIconArtifacts: a custom icon is staged as app_icon.png and its
     defer allocator.free(src_icon);
     try cwd.writeFile(io, .{ .sub_path = src_icon, .data = png });
 
-    const cfg = ProjectConfig{ .name = "game", .app_icon = "icon.png" };
+    const cfg = ProjectConfig{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "game", .app_icon = "icon.png" };
     try writeDesktopIconArtifacts(allocator, cfg, game_dir, target_dir);
 
     const staged_path = try std.fs.path.join(allocator, &.{ target_dir, custom_icon_rel_path });
@@ -521,7 +522,7 @@ test "writeDesktopIconArtifacts: a custom icon is staged as app_icon.png and its
     try std.testing.expectEqual(@as(u8, 8), ico_bytes[6]);
 
     // Project drops its icon → the staged copy is removed, the default's .ico takes over.
-    try writeDesktopIconArtifacts(allocator, .{ .name = "game" }, game_dir, target_dir);
+    try writeDesktopIconArtifacts(allocator, .{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "game" }, game_dir, target_dir);
     try std.testing.expectError(error.FileNotFound, cwd.access(io, staged_path, .{}));
 }
 
@@ -532,7 +533,7 @@ test "writeDesktopIconArtifacts: a missing custom icon fails loudly (never the d
     defer tmp.cleanup();
     const dir = try tmp.dir.realPathFileAlloc(io, ".", allocator);
     defer allocator.free(dir);
-    const cfg = ProjectConfig{ .name = "game", .app_icon = "assets/nope.png" };
+    const cfg = ProjectConfig{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "game", .app_icon = "assets/nope.png" };
     try std.testing.expectError(error.AppIconNotFound, writeDesktopIconArtifacts(allocator, cfg, dir, dir));
 }
 
@@ -545,7 +546,7 @@ test "writeDesktopIconArtifacts: non-desktop platforms write nothing" {
     const dir = try tmp.dir.realPathFileAlloc(io, ".", allocator);
     defer allocator.free(dir);
     inline for (.{ .android, .wasm }) |plat| {
-        try writeDesktopIconArtifacts(allocator, .{ .name = "game", .platform = plat }, dir, dir);
+        try writeDesktopIconArtifacts(allocator, .{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "game", .platform = plat }, dir, dir);
     }
     const rc_path = try std.fs.path.join(allocator, &.{ dir, windows_rc_rel_path });
     defer allocator.free(rc_path);

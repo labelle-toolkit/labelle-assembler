@@ -10,7 +10,8 @@
     // the emitted `SceneAssetManifests.entries` / `setSceneAssets` loop.
     // That pipeline is backend-agnostic, so the headless null backend
     // exercises it without any GPU / display dependency.
-    .backend = .null,
+    .backend_package = .{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.5.0" },
+    .tests_backend_package = .{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.5.0" },
     .y_axis = .up,
     .ecs = .zig_ecs,
     .initial_prefab = "loading",

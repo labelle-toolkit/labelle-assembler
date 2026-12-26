@@ -106,12 +106,10 @@ pub fn createDepsLinks(
         // it's a plain `defer`.
         {
             const backend_info = try backend_registry.lookup(allocator, cfg.backendName());
-            defer allocator.free(backend_info.subpath);
             errdefer allocator.free(backend_info.zon_name);
             errdefer allocator.free(backend_info.link_name);
-            // Location seam: built-in → bundled `backends/{name}` slot; external
-            // → the plugin checkout (`resolvePlugin`). The zon/link names follow
-            // the same `labelle_{name}` / `labelle-{name}` convention either way.
+            // The plugin checkout (`resolvePlugin`), under the
+            // `labelle_{name}` / `labelle-{name}` convention.
             const backend_path = try backend_registry.resolveBackendPackage(allocator, cfg, project_dir);
             errdefer allocator.free(backend_path);
             // #688 review: the backend is resolved here, not in the loop above,
@@ -119,9 +117,8 @@ pub fn createDepsLinks(
             // from a local slot is exactly as misleading as a plugin one. An
             // explicitly `local:` backend declares its locality in `.repo` and
             // is skipped, matching the plugin loop.
-            if (cfg.effectiveBackendPackage()) |bp| {
-                if (!bp.isLocal()) cache.warnIfLocallySourced(allocator, bp.name, bp.version, backend_path);
-            }
+            const bp = cfg.backend_package;
+            if (!bp.isLocal()) cache.warnIfLocallySourced(allocator, bp.name, bp.version, backend_path);
             try deps.append(allocator, .{ .zon_name = backend_info.zon_name, .link_name = backend_info.link_name, .abs_path = backend_path });
         }
     }
@@ -267,7 +264,8 @@ pub fn createDepsLinks(
         // stay pointed at the original checkout. Built-in + non-local-external
         // backends skip this (a built-in's zon has no rewritable local deps here;
         // a fetched external resolves to a self-contained cache dir).
-        if (cfg.backend_package) |bp| blk: {
+        blk: {
+            const bp = cfg.backend_package;
             if (!bp.isLocal()) break :blk;
 
             const link_name = try allocator.print("labelle-{s}", .{bp.name});
@@ -328,10 +326,8 @@ fn zonIsRewritten(cfg: ProjectConfig, link_name: []const u8) bool {
     for (cfg.plugins) |plugin| {
         if (plugin.isLocal() and std.mem.eql(u8, plugin.name, name)) return true;
     }
-    if (cfg.backend_package) |bp| {
-        if (bp.isLocal() and std.mem.eql(u8, bp.name, name)) return true;
-    }
-    return false;
+    const bp = cfg.backend_package;
+    return bp.isLocal() and std.mem.eql(u8, bp.name, name);
 }
 
 /// Sweep top-level `deps/` entries that neither this pass (`staged`) nor

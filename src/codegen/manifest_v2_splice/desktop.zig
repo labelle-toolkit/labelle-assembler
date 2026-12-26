@@ -6,6 +6,7 @@
 //! (labelle-assembler#914).
 
 const std = @import("std");
+const legacy_backends = @import("../../legacy_backends.zig");
 const config = @import("../../config.zig");
 const common = @import("common.zig");
 
@@ -242,7 +243,7 @@ test "artifactIdent: sanitizes decl + link sites to matching valid Zig identifie
         .{ .raw = "glfw-native", .ident = "glfw_native" },
         .{ .raw = "123lib", .ident = "_123lib" },
     };
-    const cfg = ProjectConfig{ .name = "g" };
+    const cfg = ProjectConfig{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "g" };
 
     for (cases) |c| {
         const artifacts = [_]BackendManifestV2.ArtifactDecl{.{ .name = c.raw }};

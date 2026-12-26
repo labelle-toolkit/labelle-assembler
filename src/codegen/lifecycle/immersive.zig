@@ -27,6 +27,7 @@
 //! the bgfx shell), so the helpers live in a local `struct`.
 
 const std = @import("std");
+const legacy_backends = @import("../../legacy_backends.zig");
 const config = @import("../../config.zig");
 
 /// Which immersive entry point a backend shape calls.
@@ -109,6 +110,7 @@ const bgfx_legacy = bgfx_comment ++
 
 fn testCfg(immersive: bool, plugins: []const config.PluginDep) config.ProjectConfig {
     return .{
+        .backend_package = legacy_backends.lastDefault(.bgfx),
         .name = "g",
         .platform = .android,
         .android = .{ .immersive_mode = immersive },

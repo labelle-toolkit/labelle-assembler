@@ -8,6 +8,7 @@
 //! consume. Re-exported from the `scan.zig` barrel.
 
 const std = @import("std");
+const legacy_backends = @import("../../legacy_backends.zig");
 const config = @import("../../config.zig");
 const cache = @import("../../cache.zig");
 const script_scanner = @import("../../script_scanner.zig");
@@ -709,7 +710,7 @@ test "discoverPluginFlowDecls: OOM propagates, never a silent partial scan" {
     const scripts_root = try tmp.dir.realPathFileAlloc(io, ".", std.testing.allocator);
     defer std.testing.allocator.free(scripts_root);
 
-    const cfg = ProjectConfig{ .name = "tmp" };
+    const cfg = ProjectConfig{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "tmp" };
     const entries = [_]ScriptEntry{.{
         .name = "hits",
         .filename = "hits.zig",

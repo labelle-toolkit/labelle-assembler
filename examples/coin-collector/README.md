@@ -36,7 +36,8 @@ fixed `dt`, frame-capped by `LABELLE_NULL_FRAMES`, clean exit — and
 renders as-is by flipping one line in `project.labelle`:
 
 ```zig
-.backend = .bgfx,   // or .wgpu
+.backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.62.0" },
+// or: .backend_package = .{ .name = "wgpu", .repo = "github.com/labelle-toolkit/labelle-wgpu", .version = "0.10.0" },
 ```
 
 ## Build & run (headless)

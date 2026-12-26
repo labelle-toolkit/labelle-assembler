@@ -86,6 +86,7 @@
 //!   and writes the sidecar file.
 
 const std = @import("std");
+const legacy_backends = @import("legacy_backends.zig");
 const config = @import("config.zig");
 const cache = @import("cache.zig");
 const script_scanner = @import("script_scanner.zig");
@@ -596,7 +597,7 @@ test "emitFlowCatalogSidecar: writes a sidecar that round-trips to a parseable f
     defer aa.free(target_dir);
 
     // Empty cfg, no plugins, no scripts → empty `plugins` array.
-    const cfg = ProjectConfig{ .name = "tmp", .engine_version = NO_ENGINE };
+    const cfg = ProjectConfig{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "tmp", .engine_version = NO_ENGINE };
     const total = try emitFlowCatalogSidecar(aa, cfg, target_dir, target_dir, target_dir, &.{});
     try std.testing.expectEqual(@as(usize, 0), total);
 
@@ -622,7 +623,7 @@ test "emitFlowCatalogSidecar: re-emitting unchanged content leaves the file alon
     const target_dir = try tmp.dir.realPathFileAlloc(io, ".", aa);
     defer aa.free(target_dir);
 
-    const cfg = ProjectConfig{ .name = "tmp", .engine_version = NO_ENGINE };
+    const cfg = ProjectConfig{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "tmp", .engine_version = NO_ENGINE };
     _ = try emitFlowCatalogSidecar(aa, cfg, target_dir, target_dir, target_dir, &.{});
     const first = try tmp.dir.readFileAlloc(io, SIDECAR_FILENAME, aa, .limited(1 << 20));
     defer aa.free(first);
@@ -671,7 +672,7 @@ test "emitFlowCatalogSidecar: no allocator leak at any failure point" {
     // keeps this sweep bounded: with a resolvable engine the success
     // path reads and parses the engine's `src/root.zig`, inflating
     // `total_allocs` and re-running the whole emission once per index.
-    const cfg = ProjectConfig{ .name = "tmp", .engine_version = NO_ENGINE };
+    const cfg = ProjectConfig{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "tmp", .engine_version = NO_ENGINE };
 
     // Count the success-path allocations.
     const total_allocs = blk: {

@@ -10,6 +10,7 @@
 //! `main_zig` emits into `main.zig`.
 
 const std = @import("std");
+const legacy_backends = @import("../legacy_backends.zig");
 const config = @import("../config.zig");
 const main_zig = @import("../main_zig.zig");
 
@@ -242,7 +243,7 @@ pub fn generateGameShim(
         // shim's blocks are bit-identical to the ones emitted into main.zig.
         var ctx: main_zig.Codegen = .{
             .allocator = allocator,
-            .cfg = .{ .name = "", .ecs = .mock },
+            .cfg = .{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "", .ecs = .mock },
             .script_entries = &.{},
             .prefab_names = &.{},
             .jsonc_scene_names = &.{},

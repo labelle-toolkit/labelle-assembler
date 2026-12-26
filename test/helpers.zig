@@ -298,7 +298,7 @@ pub fn testGuiRenderInterface(name: []const u8) generate.ResolvedGui {
 pub fn emptyCodegen(allocator: std.mem.Allocator) generate.main_zig.Codegen {
     return .{
         .allocator = allocator,
-        .cfg = .{ .name = "test-game", .ecs = .mock, .y_axis = .up },
+        .cfg = .{ .backend_package = generate.legacy_backends.lastDefault(.bgfx), .name = "test-game", .ecs = .mock, .y_axis = .up },
         .script_entries = &.{},
         .prefab_names = &.{},
         .jsonc_scene_names = &.{},
@@ -362,7 +362,6 @@ pub fn genNullV2BuildZig(
     opts_in: generate.BuildZigOptions,
 ) ![]const u8 {
     var cfg = cfg_in;
-    cfg.backend = .null;
     cfg.backend_package = null_v2_fixture_package;
     var opts = opts_in;
     opts.project_dir = ".";
@@ -378,7 +377,6 @@ pub fn genWgpuV2BuildZig(
     opts_in: generate.BuildZigOptions,
 ) ![]const u8 {
     var cfg = cfg_in;
-    cfg.backend = .wgpu;
     cfg.backend_package = wgpu_v2_fixture_package;
     var opts = opts_in;
     opts.project_dir = ".";
@@ -398,7 +396,6 @@ pub fn genWgpuV2SyslibsBuildZig(
     opts_in: generate.BuildZigOptions,
 ) ![]const u8 {
     var cfg = cfg_in;
-    cfg.backend = .wgpu;
     cfg.backend_package = wgpu_v2syslibs_fixture_package;
     var opts = opts_in;
     opts.project_dir = ".";
@@ -420,7 +417,6 @@ pub fn genWgpuV2WebBuildZig(
     opts_in: generate.BuildZigOptions,
 ) ![]const u8 {
     var cfg = cfg_in;
-    cfg.backend = .wgpu;
     cfg.backend_package = wgpu_v2web_fixture_package;
     var opts = opts_in;
     opts.project_dir = ".";
@@ -608,7 +604,6 @@ pub fn genSdlV2BuildZig(
     opts_in: generate.BuildZigOptions,
 ) ![]const u8 {
     var cfg = cfg_in;
-    cfg.backend = .sdl;
     cfg.backend_package = sdl_v2_fixture_package;
     var opts = opts_in;
     opts.project_dir = ".";
@@ -640,7 +635,6 @@ pub fn genBgfxV2BuildZig(
     opts_in: generate.BuildZigOptions,
 ) ![]const u8 {
     var cfg = cfg_in;
-    cfg.backend = .bgfx;
     cfg.backend_package = bgfx_v2_fixture_package;
     var opts = opts_in;
     opts.project_dir = ".";

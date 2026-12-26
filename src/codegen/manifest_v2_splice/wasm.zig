@@ -14,6 +14,7 @@
 //! DIFFERS from the deleted enum wasm path.
 
 const std = @import("std");
+const legacy_backends = @import("../../legacy_backends.zig");
 const manifest_v2 = @import("../manifest_v2.zig");
 const common = @import("common.zig");
 
@@ -305,7 +306,7 @@ test "artifactIdent: wasm decl + link sites sanitize a free-form name consistent
         .{ .raw = "glfw-native", .ident = "glfw_native" },
         .{ .raw = "123lib", .ident = "_123lib" },
     };
-    const cfg = ProjectConfig{ .name = "g" };
+    const cfg = ProjectConfig{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "g" };
 
     for (cases) |c| {
         const artifacts = [_]BackendManifestV2.ArtifactDecl{.{ .name = c.raw }};
@@ -365,7 +366,7 @@ test "wasm threads: off renders no thread wiring; on adds features, walk and hoo
     const markers = [_][]const u8{ "cpu_features_add", "single_threaded = false", ".wasm_threads = wasm_threads", "b.option(bool, \"wasm_threads\"" };
 
     inline for (.{ false, true }) |threads| {
-        const cfg = ProjectConfig{ .name = "g", .platform = .wasm, .wasm_threads = threads };
+        const cfg = ProjectConfig{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "g", .platform = .wasm, .wasm_threads = threads };
         var out: std.Io.Writer.Allocating = .init(testing.allocator);
         defer out.deinit();
         try renderWasmHeaderV2(m, threads, &out.writer);
@@ -396,7 +397,7 @@ test "wasm threads: the walk runs after the backend archives are linked" {
     };
     var out: std.Io.Writer.Allocating = .init(testing.allocator);
     defer out.deinit();
-    try renderWasmLinkV2(m, .{ .name = "g", .platform = .wasm, .wasm_threads = true }, &out.writer);
+    try renderWasmLinkV2(m, .{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "g", .platform = .wasm, .wasm_threads = true }, &out.writer);
     const text = out.written();
     const link = std.mem.indexOf(u8, text, "linkLibrary(bgfx)").?;
     const walk = std.mem.indexOf(u8, text, "MultiThreaded.mark(").?;

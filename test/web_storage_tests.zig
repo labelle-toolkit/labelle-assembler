@@ -70,7 +70,7 @@ test "the block reaches the generated main.zig once, at file scope" {
     const main_zig = try generate.generateMainZigFromTemplate(a, helpers.engine_template, .{
         .y_axis = .up,
         .name = "test-game",
-        .backend = .bgfx,
+        .backend_package = generate.legacy_backends.lastDefault(.bgfx),
         .ecs = .mock,
         .platform = .wasm,
     }, helpers.loop_lifecycle, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{});

@@ -50,8 +50,9 @@ shutil.copyfile(archives[url], sys.argv[sys.argv.index('-o') + 1])
         (project / 'project.labelle').write_text('''.{
     .name = "clean_home", .labelle_version = "1.61.2",
     .core_version = "3.0.0", .engine_version = "6.0.0", .gfx_version = "3.0.0",
-    .backend = .bgfx, .ecs = .mock,
+    .ecs = .mock,
     .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.54.0" },
+    .tests_backend_package = .{ .name = "null", .repo = "github.com/labelle-toolkit/labelle-null", .version = "0.5.0" },
 ''' + pin_field + '\n}\n')
         expected = [
             ('labelle-core', '3.0.0'), ('labelle-engine', '6.0.0'),

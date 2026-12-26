@@ -12,6 +12,7 @@
 //! cover the emission shape.
 
 const std = @import("std");
+const legacy_backends = @import("../../legacy_backends.zig");
 const zon_owned = @import("../../zon_owned.zig");
 const write_if_changed = @import("../../write_if_changed.zig");
 const config = @import("../../config.zig");
@@ -289,7 +290,7 @@ test "mergeDepOptions: per-platform overrides a base entry by name, no duplicate
 }
 
 test "depOptionValue: closed predicate set matches the v1 paramValue predicates" {
-    const base_cfg = ProjectConfig{ .name = "g" };
+    const base_cfg = ProjectConfig{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "g" };
     // No gui → false.
     try testing.expectEqualStrings("false", depOptionValue(.gui_is_imgui, base_cfg));
     try testing.expectEqualStrings("true", depOptionValue(.true_literal, base_cfg));

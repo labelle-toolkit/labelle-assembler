@@ -4,28 +4,17 @@ const config = @import("config.zig");
 const scanner = @import("scanner.zig");
 const version_floors = @import("version_floors.zig");
 const provider_requires = @import("provider_requires.zig");
+const legacy_backends = @import("legacy_backends.zig");
 pub const schema = @import("material_schema.zig");
-/// Whether the selected backend can consume game-owned `.sc` materials.
+/// Whether the project's backend can consume game-owned `.sc` materials: its
+/// manifest declares `.game_materials` (labelle-assembler#1052).
 ///
-/// Keyed off the `.bgfx` ENUM TAG, never `backendName()` (PR #733 review,
-/// the same reasoning as #534's tag-keyed defaults): the name is the
-/// resolved PACKAGE name, which a `.backend = .bgfx` project can override to
-/// anything (`.backend_package = .{ .name = "bgfx_v2", .. }` — the in-tree v2
-/// fixture — or a fork named `labelle-bgfx`). A literal `"bgfx"` string match
-/// rejected every such compatible provider with `UnsupportedMaterialBackend`.
-/// The tag survives the enum-as-shorthand resolution, so it is the reliable
-/// "is bgfx" signal. `.null` is accepted because the tests target
-/// (`testsTargetConfig`) force-substitutes it while the game still ships the
-/// materials module.
-///
-/// LIMITATION (documented): a third-party bgfx-shaped
-/// provider selected purely via `.backend_package` with `.backend` left unset
-/// (no tag) is rejected unless its manifest declares `.game_materials`
-/// (#1052), which is what replaces the tag; older releases need
-/// `.backend = .bgfx` alongside the package.
+/// Official labelle-bgfx and labelle-null releases from before the field do
+/// too; they are known by repo, never by the package's name, which a project
+/// chooses.
 pub fn requireBackend(cfg: config.ProjectConfig, declares_game_materials: bool) error{UnsupportedMaterialBackend}!void {
     if (declares_game_materials) return;
-    switch (cfg.effectiveBackend() orelse return error.UnsupportedMaterialBackend) {
+    switch (legacy_backends.of(cfg.backend_package) orelse return error.UnsupportedMaterialBackend) {
         .bgfx, .null => {},
         else => return error.UnsupportedMaterialBackend,
     }
@@ -42,7 +31,7 @@ pub const ContractError = error{ MaterialContractUnsupported, UnparsableVersionP
 /// Reject, at GENERATE time, a project that owns materials but pins a
 /// backend or core release that predates material contract v2 (PR #733 P1,
 /// the "reject incompatible release pins" half). With the defaults
-/// (`builtinProvider` bgfx 0.21.0 + the core 2.0.0 scaffold trio) this is
+/// (bgfx 0.21.0 + the core 2.0.0 scaffold trio) this is
 /// unreachable; an EXPLICIT `.backend_package` / `.core_version` that pins
 /// an older release used to generate successfully and always fail at the
 /// generated module's `@compileError` — a deep compile break instead of a
@@ -88,21 +77,13 @@ pub fn toolchain(cfg: config.ProjectConfig) schema.Toolchain {
 /// this assembler generates for anyway (0.52.0); this names the pin in
 /// materials terms instead of leaving the failure to the runtime.
 pub fn toolchainViolation(cfg: config.ProjectConfig) error{UnparsableVersionPin}!?[]const u8 {
-    if (notBgfxTag(cfg)) return null;
-    const bp = cfg.effectiveBackendPackage() orelse return null;
+    const bp = cfg.backend_package;
     if (!isOfficialBgfx(bp) or !config.isTagVersion(bp.version)) return null;
     return if (try config.pinAtLeast(bp.version, min_bgfx_for_material_toolchain)) null else bp.version;
 }
-/// A `.backend` tag that says this is some other backend. No tag at all (only
-/// a `.backend_package`) is not one: such a project gets here when its
-/// manifest declares `.game_materials` (#1052).
-fn notBgfxTag(cfg: config.ProjectConfig) bool {
-    const tag = cfg.effectiveBackend() orelse return false;
-    return tag != .bgfx;
-}
 pub fn contractViolation(cfg: config.ProjectConfig) error{UnparsableVersionPin}!?ContractViolation {
-    if (notBgfxTag(cfg)) return null;
-    if (cfg.effectiveBackendPackage()) |bp| {
+    {
+        const bp = cfg.backend_package;
         // The 0.21.0 floor is a fact about the OFFICIAL labelle-bgfx release
         // train only. A custom provider (`.backend_package` on another repo)
         // carries its OWN semver — comparing e.g. acme/bgfx 0.1.0 against
@@ -131,12 +112,11 @@ pub fn contractViolation(cfg: config.ProjectConfig) error{UnparsableVersionPin}!
 /// generated `MATERIAL_CONTRACT_VERSION` guard instead of at generate with
 /// the pin named.
 pub fn isOfficialBgfx(bp: config.PluginDep) bool {
-    const official = config.ProjectConfig.builtinProvider(.bgfx) orelse return false;
-    return config.sameRemote(bp.repo, official.repo);
+    return legacy_backends.of(bp) == .bgfx;
 }
 
 test "isOfficialBgfx accepts every spelling of the official repo, rejects a custom provider — #742" {
-    const official = config.ProjectConfig.builtinProvider(.bgfx) orelse return error.TestUnexpectedResult;
+    const official = legacy_backends.lastDefault(.bgfx);
     // The `https://` and `.git` spellings the fetch path accepts are the
     // OFFICIAL train, so the materials floor gate judges them.
     inline for (.{
@@ -166,7 +146,6 @@ test "contractViolation names an OLD official bgfx pinned with the `https://…/
     // `MATERIAL_CONTRACT_VERSION == 2` guard deep inside the build.
     const cfg: config.ProjectConfig = .{
         .name = "g",
-        .backend = .bgfx,
         .backend_package = .{ .name = "bgfx", .repo = "https://github.com/labelle-toolkit/labelle-bgfx.git", .version = "0.20.0" },
         .core_version = "2.0.0",
         .engine_version = "3.0.0",
@@ -193,7 +172,7 @@ test "contractViolation names an OLD official bgfx pinned with the `https://…/
 pub fn requireContract(cfg: config.ProjectConfig) ContractError!void {
     if (try contractViolation(cfg)) |_| return error.MaterialContractUnsupported;
 }
-pub fn stage(a: std.mem.Allocator, game_dir: []const u8, target_dir: []const u8, cfg: config.ProjectConfig) ![][]const u8 {
+pub fn stage(a: std.mem.Allocator, game_dir: []const u8, target_dir: []const u8, cfg: config.ProjectConfig, is_tests_target: bool) ![][]const u8 {
     const io = config.globalIo();
     const root = try std.fs.path.join(a, &.{ game_dir, "materials" });
     defer a.free(root);
@@ -263,16 +242,20 @@ pub fn stage(a: std.mem.Allocator, game_dir: []const u8, target_dir: []const u8,
         try names.append(a, name);
     }
     if (names.items.len != 0) {
-        const declared = blk: {
-            var arena = std.heap.ArenaAllocator.init(a);
-            defer arena.deinit();
-            const m = try provider_requires.manifest(arena.allocator(), cfg, game_dir) orelse break :blk false;
-            break :blk m.game_materials;
-        };
-        requireBackend(cfg, declared) catch |err| {
-            std.log.err("game-owned .sc materials need a backend that supports them: bgfx, or one whose backend.manifest.v2.zon declares `.game_materials = true` (selected backend: {s})", .{cfg.backendName()});
-            return err;
-        };
+        // The tests backend draws nothing; the game only ships its materials
+        // module there, so it is not held to supporting them.
+        if (!is_tests_target) {
+            const declared = blk: {
+                var arena = std.heap.ArenaAllocator.init(a);
+                defer arena.deinit();
+                const m = try provider_requires.manifest(arena.allocator(), cfg, game_dir) orelse break :blk false;
+                break :blk m.game_materials;
+            };
+            requireBackend(cfg, declared) catch |err| {
+                std.log.err("game-owned .sc materials need a backend that supports them: bgfx, or one whose backend.manifest.v2.zon declares `.game_materials = true` (selected backend: {s})", .{cfg.backendName()});
+                return err;
+            };
+        }
         if (try contractViolation(cfg)) |v| {
             std.log.err("materials/: game-owned materials require material contract v2 (labelle-bgfx >= {s} on labelle-core >= {s}); project pins {s} {s}. Bump the pin, or drop it to take the default.", .{ min_bgfx_for_materials, min_core_for_materials, v.what, v.pinned });
             return error.MaterialContractUnsupported;
@@ -318,10 +301,10 @@ test "materials build emission has explicit embedded descriptors and empty no-op
 }
 
 test "toolchain: one material shaderc (bgfx API 178); an official labelle-bgfx below 0.46.0 is a violation" {
-    const bgfx_repo = (config.ProjectConfig.builtinProvider(.bgfx) orelse return error.TestUnexpectedResult).repo;
+    const bgfx_repo = (legacy_backends.lastDefault(.bgfx)).repo;
     const T = struct {
         fn pinned(repo: []const u8, version: []const u8) config.ProjectConfig {
-            return .{ .name = "g", .backend = .bgfx, .backend_package = .{ .name = "bgfx", .repo = repo, .version = version } };
+            return .{ .name = "g", .backend_package = .{ .name = "bgfx", .repo = repo, .version = version } };
         }
     };
     // Below 0.46.0 the game links bgfx API 161 or older, whose runtime cannot
@@ -341,46 +324,40 @@ test "toolchain: one material shaderc (bgfx API 178); an official labelle-bgfx b
     try std.testing.expect((try toolchainViolation(T.pinned(bgfx_repo, "0.46.0"))) == null);
     try std.testing.expect((try toolchainViolation(T.pinned("https://github.com/labelle-toolkit/labelle-bgfx.git", "0.61.0"))) == null);
     // No pin: the builtin provider's default, which must read v14.
-    try std.testing.expect((try toolchainViolation(.{ .name = "g", .backend = .bgfx })) == null);
-    try std.testing.expectEqualStrings(schema.toolchain_api178.url, toolchain(.{ .name = "g", .backend = .bgfx }).url);
+    try std.testing.expect((try toolchainViolation(.{ .name = "g", .backend_package = legacy_backends.lastDefault(.bgfx) })) == null);
+    try std.testing.expectEqualStrings(schema.toolchain_api178.url, toolchain(.{ .name = "g", .backend_package = legacy_backends.lastDefault(.bgfx) }).url);
     // A custom provider or a non-semver pin cannot be judged: newest toolchain.
     try std.testing.expectEqualStrings(schema.toolchain_api178.url, toolchain(T.pinned("github.com/acme/bgfx", "0.1.0")).url);
     try std.testing.expectEqualStrings(schema.toolchain_api178.url, toolchain(T.pinned("local:../labelle-bgfx", "main")).url);
     try std.testing.expect((try toolchainViolation(T.pinned("github.com/acme/bgfx", "0.1.0"))) == null);
     try std.testing.expect((try toolchainViolation(T.pinned("local:../labelle-bgfx", "main"))) == null);
     // Not a bgfx project: nothing to judge.
-    try std.testing.expect((try toolchainViolation(.{ .name = "g", .backend = .sdl })) == null);
+    try std.testing.expect((try toolchainViolation(.{ .name = "g", .backend_package = legacy_backends.lastDefault(.sdl) })) == null);
 }
 
-test "requireBackend: keyed off the .bgfx enum tag, not the resolved package name (#733 P2)" {
-    // A `.backend = .bgfx` project whose provider package is NOT literally named
-    // "bgfx" — the in-tree v2 fixture spelling this repo itself uses — must be
-    // accepted: the tag is the identity, the name is configurable.
-    try requireBackend(.{
-        .name = "g",
-        .backend = .bgfx,
-        .backend_package = .{ .name = "bgfx_v2", .repo = "local:backends/bgfx_v2" },
-    }, false);
-    // Plain enum-as-shorthand default and the tests-target `.null` substitution.
-    try requireBackend(.{ .name = "g", .backend = .bgfx }, false);
-    try requireBackend(.{ .name = "g", .backend = .null }, false);
-    // A non-bgfx backend is still rejected — including one whose PACKAGE is
-    // named "bgfx" (the name must not be the signal in either direction).
-    try std.testing.expectError(error.UnsupportedMaterialBackend, requireBackend(.{ .name = "g", .backend = .sdl }, false));
-    try std.testing.expectError(error.UnsupportedMaterialBackend, requireBackend(.{
-        .name = "g",
-        .backend = .sdl,
-        .backend_package = .{ .name = "bgfx", .repo = "local:backends/bgfx_v2" },
-    }, false));
+test "requireBackend: an official release is known by its repo, never by its name; a local checkout declares it (#733 P2, #1052)" {
+    // Releases from before `.game_materials`, whatever the project calls them.
+    try requireBackend(.{ .name = "g", .backend_package = .{ .name = "bgfx_v2", .repo = "https://github.com/labelle-toolkit/labelle-bgfx.git", .version = "0.59.2" } }, false);
+    try requireBackend(.{ .name = "g", .backend_package = legacy_backends.lastDefault(.null) }, false);
+    // Another backend, a third party or a checkout has to say so, even one
+    // NAMED "bgfx".
+    for ([_]config.PluginDep{
+        legacy_backends.lastDefault(.sdl),
+        .{ .name = "bgfx", .repo = "github.com/acme/bgfx", .version = "1.0.0" },
+        .{ .name = "bgfx", .repo = "local:../labelle-bgfx" },
+    }) |bp| {
+        try std.testing.expectError(error.UnsupportedMaterialBackend, requireBackend(.{ .name = "g", .backend_package = bp }, false));
+        try requireBackend(.{ .name = "g", .backend_package = bp }, true);
+    }
 }
 
-test "requireBackend: a backend whose manifest declares .game_materials needs no tag (#1052)" {
+test "requireBackend: any backend whose manifest declares .game_materials (#1052)" {
     const cfg: config.ProjectConfig = .{ .name = "g", .backend_package = .{ .name = "acme", .repo = "github.com/acme/render", .version = "1.0.0" } };
     try std.testing.expectError(error.UnsupportedMaterialBackend, requireBackend(cfg, false));
     try requireBackend(cfg, true);
 }
 
-test "an official bgfx pin with no `.backend` tag is still held to the materials floors (#1052)" {
+test "an official bgfx pin is held to the materials floors (#1052)" {
     var cfg: config.ProjectConfig = .{
         .name = "g",
         .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.20.0" },
@@ -388,20 +365,19 @@ test "an official bgfx pin with no `.backend` tag is still held to the materials
     };
     try std.testing.expectEqualStrings("labelle-bgfx", (try contractViolation(cfg)).?.what);
     try std.testing.expectEqualStrings("0.20.0", (try toolchainViolation(cfg)).?);
-    cfg.backend_package.?.version = "0.61.0";
+    cfg.backend_package.version = "0.61.0";
     try std.testing.expect((try contractViolation(cfg)) == null);
     try std.testing.expect((try toolchainViolation(cfg)) == null);
 }
 
 test "contractViolation: an explicit pre-contract-v2 bgfx or core pin is rejected at generate time; defaults and local pins pass (#733 P1)" {
-    // The defaults: builtinProvider bgfx + the scaffold core — unreachable.
-    try std.testing.expect((try contractViolation(.{ .name = "g", .backend = .bgfx })) == null);
-    try requireContract(.{ .name = "g", .backend = .bgfx });
+    // A current bgfx and the scaffold core: unreachable.
+    try std.testing.expect((try contractViolation(.{ .name = "g", .backend_package = legacy_backends.lastDefault(.bgfx) })) == null);
+    try requireContract(.{ .name = "g", .backend_package = legacy_backends.lastDefault(.bgfx) });
     // An explicit OLD backend pin (what material-demo / pack-city carry) with
     // materials/ → named, not a deep @compileError.
     const old_bgfx = try contractViolation(.{
         .name = "g",
-        .backend = .bgfx,
         .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.20.0" },
         .core_version = "2.0.0",
     }) orelse return error.TestUnexpectedResult;
@@ -411,33 +387,30 @@ test "contractViolation: an explicit pre-contract-v2 bgfx or core pin is rejecte
     // An explicit OLD core under a new backend.
     const old_core = try contractViolation(.{
         .name = "g",
-        .backend = .bgfx,
         .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.21.0" },
         .core_version = "1.32.0",
     }) orelse return error.TestUnexpectedResult;
     try std.testing.expectEqualStrings("labelle-core", old_core.what);
     try std.testing.expectEqualStrings("1.32.0", old_core.pinned);
-    try std.testing.expectError(error.MaterialContractUnsupported, requireContract(.{ .name = "g", .backend = .bgfx, .core_version = "1.32.0" }));
+    try std.testing.expectError(error.MaterialContractUnsupported, requireContract(.{ .name = "g", .backend_package = legacy_backends.lastDefault(.bgfx), .core_version = "1.32.0" }));
     // The released pair, and anything newer, passes; an abbreviated pin too.
     try requireContract(.{
         .name = "g",
-        .backend = .bgfx,
         .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.21.0" },
         .core_version = "2.0.0",
     });
-    try requireContract(.{ .name = "g", .backend = .bgfx, .core_version = "2.1" });
+    try requireContract(.{ .name = "g", .backend_package = legacy_backends.lastDefault(.bgfx), .core_version = "2.1" });
     // Non-release pins are resolved elsewhere — not judged here.
     try requireContract(.{
         .name = "g",
-        .backend = .bgfx,
         .backend_package = .{ .name = "bgfx", .repo = "local:../labelle-bgfx", .version = "local:../labelle-bgfx" },
         .core_version = "local:../labelle-core",
     });
-    // The tests target substitutes `.null`; other backends are `requireBackend`'s business.
-    try requireContract(.{ .name = "g", .backend = .null, .core_version = "1.26.0" });
-    try requireContract(.{ .name = "g", .backend = .sdl, .core_version = "1.26.0" });
+    // The core floor holds whatever the backend is: the materials module
+    // itself needs contract v2.
+    try std.testing.expectError(error.MaterialContractUnsupported, requireContract(.{ .name = "g", .backend_package = legacy_backends.lastDefault(.null), .core_version = "1.26.0" }));
     // A dotted-but-unparsable pin surfaces as the named error, not a crash.
-    try std.testing.expectError(error.UnparsableVersionPin, requireContract(.{ .name = "g", .backend = .bgfx, .core_version = "1.2.3.4" }));
+    try std.testing.expectError(error.UnparsableVersionPin, requireContract(.{ .name = "g", .backend_package = legacy_backends.lastDefault(.bgfx), .core_version = "1.2.3.4" }));
 }
 
 test "contractViolation: the 0.21.0 floor applies to the OFFICIAL labelle-bgfx only — a custom provider's own semver is not judged (#733 round 3)" {
@@ -446,17 +419,15 @@ test "contractViolation: the 0.21.0 floor applies to the OFFICIAL labelle-bgfx o
     // MATERIAL_CONTRACT_VERSION guard validates it instead).
     try requireContract(.{
         .name = "g",
-        .backend = .bgfx,
         .backend_package = .{ .name = "bgfx_v2", .repo = "github.com/acme/bgfx", .version = "0.1.0" },
         .core_version = "2.0.0",
     });
     try std.testing.expect(!isOfficialBgfx(.{ .name = "bgfx_v2", .repo = "github.com/acme/bgfx", .version = "0.1.0" }));
     // The official train, pinned explicitly or via the default, is judged:
     // 0.20.0 still rejected, whatever the package is CALLED.
-    try std.testing.expect(isOfficialBgfx(config.ProjectConfig.builtinProvider(.bgfx).?));
+    try std.testing.expect(isOfficialBgfx(legacy_backends.lastDefault(.bgfx)));
     const v = (try contractViolation(.{
         .name = "g",
-        .backend = .bgfx,
         .backend_package = .{ .name = "bgfx_v2", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.20.0" },
         .core_version = "2.0.0",
     })) orelse return error.TestUnexpectedResult;
@@ -466,7 +437,6 @@ test "contractViolation: the 0.21.0 floor applies to the OFFICIAL labelle-bgfx o
     // custom provider.
     try std.testing.expectError(error.MaterialContractUnsupported, requireContract(.{
         .name = "g",
-        .backend = .bgfx,
         .backend_package = .{ .name = "bgfx_v2", .repo = "github.com/acme/bgfx", .version = "0.1.0" },
         .core_version = "1.32.0",
     }));
@@ -489,8 +459,8 @@ test "stage: materials on an official labelle-bgfx below 0.46.0 (bgfx API 161 or
             defer a.free(game);
             const out = try std.fs.path.join(a, &.{ root, "out" });
             defer a.free(out);
-            const official = config.ProjectConfig.builtinProvider(.bgfx).?;
-            return stage(a, game, out, .{ .name = "g", .backend = .bgfx, .backend_package = .{ .name = "bgfx", .repo = official.repo, .version = bgfx_version } });
+            const official = legacy_backends.lastDefault(.bgfx);
+            return stage(a, game, out, .{ .name = "g", .backend_package = .{ .name = "bgfx", .repo = official.repo, .version = bgfx_version } }, false);
         }
     };
     // 0.21.0-0.45.x pass the material contract floor but cannot read v14.
@@ -521,7 +491,7 @@ test "stage: an Android material needs essl AND spv at generate time; wasm essl-
             defer std.testing.allocator.free(game);
             const out = try std.fs.path.join(std.testing.allocator, &.{ root, "out" });
             defer std.testing.allocator.free(out);
-            return stage(std.testing.allocator, game, out, .{ .name = "g", .backend = .bgfx, .platform = platform });
+            return stage(std.testing.allocator, game, out, .{ .name = "g", .backend_package = legacy_backends.lastDefault(.bgfx), .platform = platform }, false);
         }
     };
     try std.testing.expectError(error.MissingMaterialShaderTargets, T.run("[\"essl\"]", .android));

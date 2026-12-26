@@ -39,7 +39,7 @@ pub const RESOURCES = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .resources = &.{
                 .{ .name = "characters", .json = "assets/characters.json", .texture = "assets/characters.png", .lazy = false },
@@ -61,7 +61,7 @@ pub const RESOURCES = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
         }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
         defer std.testing.allocator.free(main_zig);
@@ -73,7 +73,7 @@ pub const RESOURCES = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .resources = &.{
                 .{ .name = "characters", .json = "assets/characters.json", .texture = "assets/characters.png", .lazy = true },
@@ -96,7 +96,7 @@ pub const RESOURCES = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .resources = &.{
                 .{ .name = "characters", .json = "assets/characters.json", .texture = "assets/characters.png" },
@@ -134,7 +134,7 @@ pub const WEB_ASTC_FALLBACK = struct {
         return generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .platform = .wasm,
             .ecs = .mock,
             .resources = resources,
@@ -206,7 +206,7 @@ pub const RESOURCE_EMISSION = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .resources = &.{
                 .{ .name = "world", .json = "atlases/world.json", .texture = "atlases/world.png", .lazy = false },
@@ -229,7 +229,7 @@ pub const RESOURCE_EMISSION = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .resources = &.{
                 .{ .name = "portrait", .image = "assets/portrait.png", .lazy = false },
@@ -247,7 +247,7 @@ pub const RESOURCE_EMISSION = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .resources = &.{
                 .{ .name = "banner", .image = "assets/banner.png", .lazy = true },
@@ -287,7 +287,7 @@ pub const RESOURCE_EMISSION = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .resources = &.{
                 .{ .name = "sky", .image = "assets/sky.astc", .lazy = true },
@@ -304,7 +304,7 @@ pub const RESOURCE_EMISSION = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .resources = &.{
                 .{ .name = "world", .json = "atlases/world.json", .texture = "atlases/world.png", .lazy = false },
@@ -325,7 +325,7 @@ pub const RESOURCE_EMISSION = struct {
         const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .resources = &.{
                 .{ .name = "bad", .image = "assets/portrait.wav", .lazy = false },
@@ -342,7 +342,7 @@ pub const RESOURCE_EMISSION = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .resources = &.{
                 .{ .name = "logo", .image = "assets/Logo.PNG", .lazy = true },
@@ -364,7 +364,7 @@ pub const RESOURCE_EMISSION = struct {
         const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .resources = &.{
                 .{ .name = "logo", .image = "assets/logo.png", .lazy = false },
@@ -382,7 +382,7 @@ pub const RESOURCE_EMISSION = struct {
         const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .resources = &.{
                 .{ .name = "hero", .json = "assets/hero.json", .texture = "assets/hero.png", .lazy = false },
@@ -399,7 +399,7 @@ pub const RESOURCE_EMISSION = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .resources = &.{
                 .{ .name = "logo", .image = "assets/logo.png", .lazy = true },
@@ -416,7 +416,7 @@ pub const RESOURCE_EMISSION = struct {
         const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .resources = &.{
                 .{ .name = "mixed", .image = "assets/tiles.png", .json = "assets/tiles.json" },
@@ -434,7 +434,7 @@ pub const RESOURCE_EMISSION = struct {
         const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .resources = &.{
                 .{ .name = "tiles", .image = "assets/tiles.png", .grid = .{ .tile_width = 16, .tile_height = 16 } },
@@ -447,7 +447,7 @@ pub const RESOURCE_EMISSION = struct {
         const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .resources = &.{
                 .{ .name = "sfx", .sound = "audio/click.wav", .grid = .{ .tile_width = 16, .tile_height = 16 } },
@@ -464,7 +464,7 @@ pub const RESOURCE_EMISSION = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .resources = &.{
                 .{ .name = "tiles", .json = "__grid_tiles.json", .texture = "assets/overworld.png", .lazy = false },
@@ -479,7 +479,7 @@ pub const RESOURCE_EMISSION = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .resources = &.{
                 .{ .name = "boss_theme", .sound = "audio/boss.ogg", .lazy = false },
@@ -496,7 +496,7 @@ pub const RESOURCE_EMISSION = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .resources = &.{
                 .{ .name = "sfx_click", .sound = "audio/click.wav", .lazy = true },
@@ -515,7 +515,7 @@ pub const RESOURCE_EMISSION = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .resources = &.{
                 .{
@@ -545,7 +545,7 @@ pub const RESOURCE_EMISSION = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .resources = &.{
                 // No font_params — defaults pulled from FontBakeParams{}.
@@ -572,7 +572,7 @@ pub const RESOURCE_EMISSION = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .resources = &.{
                 .{ .name = "track", .sound = "audio/Track.WAV", .lazy = false },
@@ -597,7 +597,7 @@ pub const RESOURCE_EMISSION = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .resources = &.{
                 .{ .name = "ui_font", .font = "fonts/Font.TTF", .lazy = false },
@@ -616,7 +616,7 @@ pub const RESOURCE_EMISSION = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .resources = &.{
                 .{ .name = "world", .json = "atlases/world.json", .texture = "atlases/world.png", .lazy = false },
@@ -640,7 +640,7 @@ pub const RESOURCE_EMISSION = struct {
         const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .resources = &.{
                 .{ .name = "bad", .sound = "audio/song.mp3", .lazy = false },
@@ -653,7 +653,7 @@ pub const RESOURCE_EMISSION = struct {
         const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .resources = &.{
                 .{ .name = "bad", .font = "fonts/wrong.png", .lazy = false },
@@ -666,7 +666,7 @@ pub const RESOURCE_EMISSION = struct {
         const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .resources = &.{
                 .{ .name = "empty" },
@@ -679,7 +679,7 @@ pub const RESOURCE_EMISSION = struct {
         const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .resources = &.{
                 .{ .name = "half", .texture = "atlas.png" }, // missing .json
@@ -692,7 +692,7 @@ pub const RESOURCE_EMISSION = struct {
         const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .resources = &.{
                 .{ .name = "tangle", .sound = "x.wav", .font = "y.ttf" },
@@ -711,7 +711,7 @@ pub const RESOURCE_EMISSION = struct {
         const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .resources = &.{
                 .{ .name = "ui-font", .font = "fonts/ui.ttf" },
@@ -724,7 +724,7 @@ pub const RESOURCE_EMISSION = struct {
         const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .resources = &.{
                 .{ .name = "8bit_font", .font = "fonts/8bit.ttf" },
@@ -737,7 +737,7 @@ pub const RESOURCE_EMISSION = struct {
         const result = generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .resources = &.{
                 .{ .name = "display.regular", .font = "fonts/display.ttf" },
@@ -754,7 +754,7 @@ pub const RESOURCE_EMISSION = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .resources = &.{
                 .{ .name = "boss-theme", .sound = "audio/boss.ogg" },
@@ -773,7 +773,7 @@ pub const GATED_ADAPTER_WIRING = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .resources = &.{
                 .{ .name = "world", .json = "atlases/world.json", .texture = "atlases/world.png" },
@@ -790,7 +790,7 @@ pub const GATED_ADAPTER_WIRING = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .resources = &.{
                 .{ .name = "boss_theme", .sound = "audio/boss.ogg" },
@@ -808,7 +808,7 @@ pub const GATED_ADAPTER_WIRING = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .resources = &.{
                 .{ .name = "ui_font", .font = "fonts/ui.ttf" },
@@ -826,7 +826,7 @@ pub const GATED_ADAPTER_WIRING = struct {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .resources = &.{
                 .{ .name = "world", .json = "atlases/world.json", .texture = "atlases/world.png" },

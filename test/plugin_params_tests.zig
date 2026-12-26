@@ -193,7 +193,7 @@ pub const DELIVERY = struct {
 
         const source: [:0]const u8 =
             \\.{
-            \\    .name = "params-game",
+            \\    .name = "params-game", .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.59.2" },
             \\    .plugins = .{
             \\        .{ .name = "acme", .repo = "local:plugins/acme", .params = .{
             \\            .grid_size = 64,
@@ -415,7 +415,7 @@ pub const BYTE_IDENTITY = struct {
         // a readable message rather than as a 400-line golden diff.
         const cfg = generate.ProjectConfig{
             .name = "test-game",
-            .backend = .bgfx,
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .plugins = &.{
                 .{ .name = "physics", .repo = "github:x/physics", .version = "1.0.0" },

@@ -131,7 +131,7 @@ test "check: .gamepad and .gamepad_hidapi fail with GamepadConfigRemoved, whatev
         \\.{
         \\    .name = "game",
         \\    // input
-        \\    .backend = .bgfx,
+        \\    .backend_package = .{ .name = "bgfx", .repo = "github.com/labelle-toolkit/labelle-bgfx", .version = "0.59.2" },
         \\    .gamepad = .none,
         \\}
         ,
@@ -180,10 +180,4 @@ test "the predates-labelle-gamepad message names the first gamepad-free release"
     try writeManifestMessage(&w, "wgpu", "backend.manifest.v2.zon", "/pkgs/wgpu/0.8.1");
     try testing.expect(std.mem.indexOf(u8, w.buffered(), "backend 'wgpu'") != null);
     try testing.expect(std.mem.indexOf(u8, w.buffered(), "Pin labelle-wgpu >= 0.9.0") != null);
-    // The defaults this assembler pins are at least the gamepad-free ones.
-    const config = @import("config.zig");
-    for (first_gamepad_free) |f| {
-        const bp = config.ProjectConfig.builtinProvider(std.meta.stringToEnum(config.Backend, f.backend).?).?;
-        try testing.expect(try config.pinAtLeast(bp.version, f.version));
-    }
 }

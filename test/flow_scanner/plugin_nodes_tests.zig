@@ -249,7 +249,7 @@ pub const PluginFlowNodesAndPinStyles = struct {
         const main_zig = try generator.generateMainZigFromTemplate(
             allocator,
             tiny_template_phase2,
-            .{ .name = "test-game", .backend = .bgfx, .ecs = .mock, .y_axis = .up },
+            .{ .name = "test-game", .backend_package = generator.legacy_backends.lastDefault(.bgfx), .ecs = .mock, .y_axis = .up },
             tiny_lifecycle_phase2,
             &.{},
             &.{},
@@ -321,7 +321,7 @@ pub const PluginFlowNodesAndPinStyles = struct {
         const main_zig = try generator.generateMainZigFromTemplate(
             allocator,
             tiny_template_phase2,
-            .{ .name = "test-game", .backend = .bgfx, .ecs = .mock, .y_axis = .up },
+            .{ .name = "test-game", .backend_package = generator.legacy_backends.lastDefault(.bgfx), .ecs = .mock, .y_axis = .up },
             tiny_lifecycle_phase2,
             &.{},
             &.{},
@@ -382,7 +382,7 @@ pub const PluginFlowNodesAndPinStyles = struct {
         const main_zig = try generator.generateMainZigFromTemplate(
             allocator,
             tiny_template_phase2,
-            .{ .name = "test-game", .backend = .bgfx, .ecs = .mock, .y_axis = .up },
+            .{ .name = "test-game", .backend_package = generator.legacy_backends.lastDefault(.bgfx), .ecs = .mock, .y_axis = .up },
             tiny_lifecycle_phase2,
             &.{},
             &.{},
@@ -447,7 +447,7 @@ pub const PluginFlowNodesAndPinStyles = struct {
         const main_zig = try generator.generateMainZigFromTemplate(
             allocator,
             tiny_template_phase2,
-            .{ .name = "test-game", .backend = .bgfx, .ecs = .mock, .y_axis = .up },
+            .{ .name = "test-game", .backend_package = generator.legacy_backends.lastDefault(.bgfx), .ecs = .mock, .y_axis = .up },
             tiny_lifecycle_phase2,
             &.{},
             &.{},
@@ -501,7 +501,7 @@ pub const PluginFlowNodesAndPinStyles = struct {
         const main_zig = try generator.generateMainZigFromTemplate(
             allocator,
             tiny_template_phase2,
-            .{ .name = "test-game", .backend = .bgfx, .ecs = .mock, .y_axis = .up },
+            .{ .name = "test-game", .backend_package = generator.legacy_backends.lastDefault(.bgfx), .ecs = .mock, .y_axis = .up },
             tiny_lifecycle_phase2,
             &.{},
             &.{},
@@ -544,7 +544,7 @@ pub const PluginFlowNodesAndPinStyles = struct {
         const main_zig = try generator.generateMainZigFromTemplate(
             allocator,
             tiny_template_phase2,
-            .{ .name = "test-game", .backend = .bgfx, .ecs = .mock, .y_axis = .up },
+            .{ .name = "test-game", .backend_package = generator.legacy_backends.lastDefault(.bgfx), .ecs = .mock, .y_axis = .up },
             tiny_lifecycle_phase2,
             &.{},
             &.{},
@@ -610,7 +610,7 @@ pub const PluginFlowNodesAndPinStyles = struct {
         const main_zig = try generator.generateMainZigFromTemplate(
             allocator,
             tiny_template_phase2,
-            .{ .name = "test-game", .backend = .bgfx, .ecs = .mock, .y_axis = .up },
+            .{ .name = "test-game", .backend_package = generator.legacy_backends.lastDefault(.bgfx), .ecs = .mock, .y_axis = .up },
             tiny_lifecycle_phase2,
             &.{},
             &.{},
@@ -678,7 +678,7 @@ pub const PluginFlowNodesAndPinStyles = struct {
         const main_zig = try generator.generateMainZigFromTemplate(
             allocator,
             tiny_template_phase2,
-            .{ .name = "test-game", .backend = .bgfx, .ecs = .mock, .y_axis = .up },
+            .{ .name = "test-game", .backend_package = generator.legacy_backends.lastDefault(.bgfx), .ecs = .mock, .y_axis = .up },
             tiny_lifecycle_phase2,
             &.{},
             &.{},
