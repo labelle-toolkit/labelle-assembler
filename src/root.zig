@@ -2213,6 +2213,7 @@ pub fn generateTestsTarget(
     output_dir: []const u8,
     game_dir: []const u8,
 ) !void {
+    try checkTestsBackend(cfg_in);
     const cfg = testsTargetConfig(cfg_in) orelse return error.TestsBackendPackageMissing;
     try generate(allocator, cfg, output_dir, game_dir, .{
         .target_name_override = "tests",
@@ -2245,14 +2246,18 @@ pub fn dropTestsTarget(allocator: std.mem.Allocator, output_dir: []const u8) !vo
     };
 }
 
-/// Refuse a tests backend with the game backend's name that is another
-/// package. Both targets take their packages from `.labelle/deps/`, one
-/// directory per name, so the game would build on the tests' version.
+/// Refuse a tests backend with a plugin's name, or with the game backend's
+/// name that is another package. All are taken from `.labelle/deps/`, one
+/// directory per name, so the game would build on the tests' package.
 fn checkTestsBackend(cfg: ProjectConfig) error{TestsBackendConflict}!void {
     const game = cfg.backend_package;
     const tests_bp = cfg.tests_backend_package orelse return;
+    for (cfg.plugins) |plugin| if (std.mem.eql(u8, plugin.name, tests_bp.name)) {
+        std.log.warn("labelle-assembler: `.tests_backend_package` and a plugin are both named '{s}'. Rename one of them", .{plugin.name});
+        return error.TestsBackendConflict;
+    };
     if (!std.mem.eql(u8, game.name, tests_bp.name)) return;
-    if (config.sameRemote(game.repo, tests_bp.repo) and std.mem.eql(u8, game.version, tests_bp.version) and std.mem.eql(u8, game.subdir, tests_bp.subdir)) return;
+    if (game.samePackage(tests_bp) and std.mem.eql(u8, game.version, tests_bp.version)) return;
     std.log.warn("labelle-assembler: `.backend_package` and `.tests_backend_package` are both named '{s}' but are not the same package ({s} {s} and {s} {s}). Give both the same `.repo`, `.version` and `.subdir`, or name them differently", .{ game.name, game.repo, game.version, tests_bp.repo, tests_bp.version });
     return error.TestsBackendConflict;
 }
@@ -2270,8 +2275,11 @@ test "a tests backend named like the game's has to be the same package (#1056 re
     cfg.tests_backend_package.?.version = "0.6.0";
     cfg.tests_backend_package.?.subdir = "x";
     try std.testing.expectError(error.TestsBackendConflict, checkTestsBackend(cfg));
+    try std.testing.expectError(error.TestsBackendConflict, generateTestsTarget(std.testing.allocator, cfg, "/nonexistent/out", "/nonexistent"));
     cfg.backend_package = legacy_backends.lastDefault(.bgfx);
     try checkTestsBackend(cfg);
+    cfg.plugins = &.{.{ .name = "null", .repo = "github.com/me/null" }};
+    try std.testing.expectError(error.TestsBackendConflict, checkTestsBackend(cfg));
 }
 
 /// The project config as seen by the `.labelle/tests/` target — the exe

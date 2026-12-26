@@ -91,7 +91,7 @@ pub fn planWith(a: std.mem.Allocator, content: []const u8, requested: ?[]const u
     const cfg = try parse(a, base);
     const bp = cfg.backend_package;
     const tests_bp = cfg.tests_backend_package orelse return out;
-    if (bp.isLocal() or !std.mem.eql(u8, bp.name, tests_bp.name) or !config.sameRemote(bp.repo, tests_bp.repo) or std.mem.eql(u8, bp.version, tests_bp.version)) return out;
+    if (bp.isLocal() or !bp.samePackage(tests_bp) or std.mem.eql(u8, bp.version, tests_bp.version)) return out;
     const synced = (try rewritePackageVersion(a, base, "tests_backend_package", bp.version)) orelse
         return refuse(a, 1, "could not locate `.tests_backend_package` in project.labelle to rewrite — set its `.version` to \"{s}\" by hand", .{bp.version});
     const after = parse(a, synced) catch null;
@@ -129,7 +129,13 @@ fn planBackend(a: std.mem.Allocator, content: []const u8, requested: ?[]const u8
     }
 
     const cfg = try parse(a, content);
-    var out = try planPackage(a, content, cfg, requested, env);
+    // As in a migration: a bare run that has a field to add only adds it, so
+    // it moves no version and needs no network.
+    const only_tests = requested == null and env.has_tests and cfg.tests_backend_package == null;
+    var out = if (only_tests)
+        try noop(a, "left backend package '{s}' as it was (run it again to move to the latest release)", .{cfg.backendName()})
+    else
+        try planPackage(a, content, cfg, requested, env);
     if (env.has_tests and out.kind != .refuse) {
         const base = if (out.kind == .rewrite) out.content else content;
         const with_tests = addTestsBackendIfMissing(a, base) catch |err| switch (err) {
@@ -902,6 +908,28 @@ test "upgrade backend moves a tests backend that is the same package with it (#1
     // Another package stays where it is.
     const mixed = try planWith(ar.a(), ".{ .name = \"g\", .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.59.2\" }, .tests_backend_package = " ++ pkg ++ " }", "0.62.0", .{});
     try testing.expectEqualStrings("0.5.0", (try parse(ar.a(), mixed.content)).tests_backend_package.?.version);
+}
+
+test "a bare upgrade backend that adds the tests backend moves no version and needs no network (#1056 review)" {
+    var ar = Arena.init();
+    defer ar.deinit();
+    const src = ".{ .name = \"g\", .backend_package = .{ .name = \"bgfx\", .repo = \"github.com/labelle-toolkit/labelle-bgfx\", .version = \"0.59.2\" } }";
+    const bare = try planWith(ar.a(), src, null, .{ .has_tests = true });
+    try testing.expectEqual(Outcome.Kind.rewrite, bare.kind);
+    const cfg = try parse(ar.a(), bare.content);
+    try testing.expectEqualStrings("0.59.2", cfg.backend_package.version);
+    try testing.expectEqualStrings("null", cfg.tests_backend_package.?.name);
+    // With a version, both.
+    const both = try parse(ar.a(), (try planWith(ar.a(), src, "0.62.0", .{ .has_tests = true })).content);
+    try testing.expectEqualStrings("0.62.0", both.backend_package.version);
+    try testing.expect(both.tests_backend_package != null);
+}
+
+test "packages in different subdirs of one repo keep their own versions (#1056 review)" {
+    var ar = Arena.init();
+    defer ar.deinit();
+    const out = try planWith(ar.a(), ".{ .name = \"g\", .backend_package = .{ .name = \"b\", .repo = \"github.com/me/b\", .version = \"1.0.0\", .subdir = \"x\" }, .tests_backend_package = .{ .name = \"b\", .repo = \"github.com/me/b\", .version = \"1.0.0\", .subdir = \"y\" } }", "2.0.0", .{});
+    try testing.expectEqualStrings("1.0.0", (try parse(ar.a(), out.content)).tests_backend_package.?.version);
 }
 
 test "migrate keeps the comment after a last .backend with no comma (#1056 review)" {

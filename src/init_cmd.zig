@@ -278,6 +278,15 @@ const Resolved = union(enum) { ok, problem: []const u8 };
 pub fn resolveBackends(arena: std.mem.Allocator, opts: *InitOptions, lookup: LookupFn) !Resolved {
     if (opts.backend.len == 0 or !isPlainName(opts.backend))
         return .{ .problem = try arena.print("--backend='{s}' is not a backend name (e.g. bgfx, for labelle-bgfx)", .{opts.backend}) };
+    // A headless project's tests build on the same package, so on the same
+    // version: `generate` refuses two.
+    const headless = std.mem.eql(u8, opts.backend, TESTS_BACKEND);
+    if (headless) {
+        if (opts.backend_version) |b| if (opts.tests_backend_version) |t| if (!std.mem.eql(u8, b, t))
+            return .{ .problem = try arena.print("--backend-version={s} and --tests-backend-version={s} name two versions of labelle-{s}; a project uses one", .{ b, t, TESTS_BACKEND }) };
+        opts.backend_version = opts.backend_version orelse opts.tests_backend_version;
+        opts.tests_backend_version = opts.backend_version;
+    }
     const wanted = [_]struct { name: []const u8, flag: []const u8, slot: *?[]const u8 }{
         .{ .name = opts.backend, .flag = "--backend-version", .slot = &opts.backend_version },
         .{ .name = TESTS_BACKEND, .flag = "--tests-backend-version", .slot = &opts.tests_backend_version },
@@ -295,6 +304,7 @@ pub fn resolveBackends(arena: std.mem.Allocator, opts: *InitOptions, lookup: Loo
                 .{repo},
             ) },
         };
+        if (headless) opts.tests_backend_version = opts.backend_version;
     }
     return .ok;
 }
@@ -329,6 +339,22 @@ test "resolveBackends: the latest releases, a given version kept, offline asks f
     var given: InitOptions = .{ .name = "g", .backend_version = "0.61.1", .tests_backend_version = "0.5.0" };
     try std.testing.expect((try resolveBackends(a, &given, offline)) == .ok);
     try std.testing.expectEqualStrings("0.61.1", given.backend_version.?);
+
+    // Headless: one package, so one version, and one flag is enough offline.
+    for ([_]InitOptions{
+        .{ .name = "g", .backend = "null", .backend_version = "0.5.0" },
+        .{ .name = "g", .backend = "null", .tests_backend_version = "0.5.0" },
+    }) |headless| {
+        var o = headless;
+        try std.testing.expect((try resolveBackends(a, &o, offline)) == .ok);
+        try std.testing.expectEqualStrings("0.5.0", o.backend_version.?);
+        try std.testing.expectEqualStrings("0.5.0", o.tests_backend_version.?);
+    }
+    var looked_up: InitOptions = .{ .name = "g", .backend = "null" };
+    try std.testing.expect((try resolveBackends(a, &looked_up, fakeLatest)) == .ok);
+    try std.testing.expectEqualStrings("0.6.0", looked_up.tests_backend_version.?);
+    var apart: InitOptions = .{ .name = "g", .backend = "null", .backend_version = "0.6.0", .tests_backend_version = "0.5.0" };
+    try std.testing.expect((try resolveBackends(a, &apart, offline)) == .problem);
 
     var no_net: InitOptions = .{ .name = "g" };
     const p = (try resolveBackends(a, &no_net, offline)).problem;

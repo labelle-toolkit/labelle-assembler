@@ -227,14 +227,17 @@ a reason naming the backend and the target.
 
 `upgrade backend [version]` bumps the backend pin in `project.labelle`
 (labelle-cli RFC #471, D2). Without a version it looks the latest published
-release up online; offline, pass one. The release's own requirements
+release up online; offline, pass one. A first run that has a line to write (the table
+below, or a missing `.tests_backend_package`) writes only that and keeps the
+version; run it again to move. The release's own requirements
 (`docs/backend-requirements.md`) are known only once it is installed, so a
 latest release that needs a newer core or assembler is refused by the next
 `generate`, not here. The same goes for `init`.
 
 In a project with a `tests/` dir, this and every other `upgrade` also add a
 missing `.tests_backend_package`: the project's own labelle-null when it is
-headless, else the labelle-null release the assembler used to pick.
+headless, else the labelle-null release the assembler used to pick. To move a
+tests backend that is not also the project's backend, edit its `.version`.
 
 The edit is minimal. Only the version string changes, or the one field that
 is added; comments, ordering and spacing are kept. Each rewrite is parsed
@@ -243,7 +246,7 @@ backend at the requested version is refused, not written.
 
 | Project has | No version given | A version given |
 |---|---|---|
-| The removed `.backend` key, or no backend at all | Rewritten to name the package it stood for, at the version it already used, plus a `.tests_backend_package`. The build does not change. Every other `upgrade` does this too | Rewritten, and `.version` set to it |
+| The removed `.backend` key, or no backend at all | Rewritten to name the package it stood for, at the version it already used, plus a `.tests_backend_package`. The game build does not change; in a project that also had an explicit `.backend_package`, the tests used to build on that package and now build on labelle-null. Every other `upgrade` does this too | Rewritten, and `.version` set to it |
 | A `.backend_package` from a repo | `.version` set to the latest release. A pin already newer is left alone (never downgraded) | `.version` set to it |
 | A `local:` / `@` `.backend_package` | No-op: it builds from its checkout | Refused (exit 2) |
 

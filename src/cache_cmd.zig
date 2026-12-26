@@ -772,6 +772,10 @@ pub fn cmdUpgrade(allocator: std.mem.Allocator, io: std.Io, args: *std.process.A
                 std.log.err("labelle-assembler upgrade: {s} — project.labelle left unchanged", .{@errorName(err)});
                 std.process.exit(2);
             };
+            if (try testsBackendProblem(arena_alloc, prospective, .{ .installed = std.fs.path.dirname(labelle_path) orelse "." })) |message| {
+                std.log.err("labelle-assembler upgrade: the tests backend: {s} Change `.tests_backend_package` first — project.labelle left unchanged", .{message});
+                std.process.exit(2);
+            }
         } else {
             const v = version_floors.verdictWith(prospective, requires) catch |err| {
                 std.log.err("labelle-assembler upgrade: version pins: {s}", .{@errorName(err)});
@@ -823,6 +827,36 @@ pub fn cmdUpgrade(allocator: std.mem.Allocator, io: std.Io, args: *std.process.A
     if (added_tests_backend) std.log.info("labelle-assembler upgrade: added `.tests_backend_package`, which `labelle test` needs", .{});
     std.log.info("labelle-assembler: project.labelle updated", .{});
     std.log.info("  run 'labelle generate' to regenerate build files", .{});
+}
+
+/// Why the project's tests backend cannot build at `cfg`'s pins, or null. The
+/// tests target shares core, engine and gfx with the game, and `generate`
+/// holds it to the same floors.
+fn testsBackendProblem(a: std.mem.Allocator, cfg: config.ProjectConfig, src: provider_requires.Source) !?[]const u8 {
+    var tests_cfg = cfg;
+    tests_cfg.backend_package = cfg.tests_backend_package orelse return null;
+    tests_cfg.platform = .desktop;
+    const requires = src.requires(a, tests_cfg) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.BackendManifestParseError => null, // `generate` reports it
+    };
+    const v = version_floors.verdictWith(tests_cfg, requires) catch return null; // the game's own check reports a bad pin
+    var buf: [512]u8 = undefined;
+    if (v.backend) |b| if (b.severity == .compile_break) return try a.dupe(u8, b.describe(&buf));
+    if (v.core_backend) |c| return try a.dupe(u8, c.describe(&buf));
+    return null;
+}
+
+test "testsBackendProblem: the tests backend's core floor holds for the game's pins (#1056 review)" {
+    var ar = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer ar.deinit();
+    const legacy = @import("legacy_backends.zig");
+    var cfg: config.ProjectConfig = .{ .name = "g", .backend_package = legacy.lastDefault(.null), .tests_backend_package = legacy.lastDefault(.bgfx), .core_version = "4.0.0" };
+    try std.testing.expect((try testsBackendProblem(ar.allocator(), cfg, .tables)) == null);
+    cfg.core_version = "3.1.0";
+    try std.testing.expect(std.mem.indexOf(u8, (try testsBackendProblem(ar.allocator(), cfg, .tables)).?, "bgfx") != null);
+    cfg.tests_backend_package = null;
+    try std.testing.expect((try testsBackendProblem(ar.allocator(), cfg, .tables)) == null);
 }
 
 /// Rewrite a ZON version field to `new_value`.
