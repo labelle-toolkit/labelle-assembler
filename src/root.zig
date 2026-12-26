@@ -26,8 +26,6 @@ pub const asset_validator = @import("asset_validator.zig");
 pub const lazy_inference = @import("lazy_inference.zig");
 pub const main_zig = @import("main_zig.zig");
 pub const script_scanner = @import("script_scanner.zig");
-pub const flow_scanner = @import("flow_scanner.zig");
-pub const flow_catalog = @import("flow_catalog.zig");
 pub const pack_manifest = @import("manifest.zig");
 const build_files = @import("build_files.zig");
 const constants_phase = @import("constants_phase.zig");
@@ -124,7 +122,8 @@ test {
     _ = @import("backend_registry.zig");
     _ = @import("app_icon.zig");
     _ = @import("ico.zig");
-    _ = @import("flow_catalog.zig");
+    _ = @import("removed_flows.zig");
+    _ = @import("json_string.zig");
     _ = @import("manifest.zig");
     // Hook-route inspection (#724) — the barrel's `refAllDecls` pulls in
     // model/build/render, none of which is reached by a compiled function
@@ -231,7 +230,6 @@ pub const deps_linker = build_files.deps_linker;
 // docs (PR #466 Finding 3).
 pub const stageBackendBuildHook = manifest_v2_splice.stageBackendBuildHook;
 pub const backend_build_hook_name = manifest_v2_splice.hook_import_name;
-pub const PromotedScript = @import("codegen/scan.zig").PromotedScript;
 /// Per-pack module generation (#498 PR 2): `__pack_root.zig` renderer +
 /// the `PackModule` build-wiring record. Exposed for tests.
 pub const pack_root = @import("codegen/pack_root.zig");
@@ -369,6 +367,7 @@ pub fn generate(
     cfg.resources = mutable_resources;
 
     try checkTestsBackend(cfg);
+    try @import("removed_flows.zig").check(allocator, game_dir);
 
     // Refuse an authored `.texture_fallback` (labelle-bgfx#134) before ANY
     // phase can write to the target — grid expansion writes `__grid_*.json`
@@ -853,27 +852,10 @@ pub fn generate(
     // does its own richer walk (state-directory binding, numeric
     // prefix ordering, etc.). `linkDir` gives the same layout as
     // `linkAndScan` without the redundant name collection.
-    //
-    // Prune stale generated flow sidecars (#632) FIRST — against the
-    // SOURCE tree, before `linkDir` stages `scripts/`. A removed/renamed
-    // flow leaves an orphan `scripts/flows/<name>.zig`; if a project also
-    // declares a state named `flows`, `script_scan.scanDir` below would
-    // bind that orphan as a `flows`-state script and the generated game
-    // would import a file the later `flow_scanner.scanAndEmit` pass
-    // deletes. Pruning here — before staging — is the single correct
-    // point: on the symlink path the staged `scripts/` is a symlink back
-    // to the source so the delete is visible either way, but on the
-    // Windows / no-symlink fallback `linkDir` COPIES the tree
-    // (`scanner.copyDirRecursiveAbs`), so the orphan must be gone from the
-    // source before the copy or it survives in the staged target (codex
-    // #639 review).
-    try flow_scanner.pruneStaleSidecars(allocator, game_dir);
-
     // Reject static asset-catalog keys (`.catalog = "<key>"` literals and
     // component fields listed in `catalog_keys`) that no resource
     // registers; otherwise the typo only surfaces on the device as
     // `AssetNotRegistered` (#738). Same merged game + pack resource list.
-    // After the sidecar prune, so a stale flow sidecar can't fail it.
     // Every pack's source tree is checked too (#803).
     {
         const catalog_key_check = @import("catalog_key_check.zig");
@@ -1161,8 +1143,8 @@ pub fn generate(
     // Build a filtered plugin list and run the module-emitting phase against
     // a `cfg` copy whose `.plugins` excludes light packs (`cfg_modules`). The
     // scan/copy loops that need the FULL declared list already ran above, and
-    // the project-description sidecars (flow catalog, feature manifest) keep
-    // the original `cfg` so they still describe every declared plugin/pack.
+    // the project-description sidecar (feature manifest) keeps
+    // the original `cfg` so it still describes every declared plugin/pack.
     var pack_names_for_filter: std.ArrayList([]const u8) = .empty;
     defer pack_names_for_filter.deinit(allocator);
     try pack_names_for_filter.ensureTotalCapacity(allocator, pack_entries.items.len);
@@ -1174,68 +1156,6 @@ pub fn generate(
     // site that emits a Zig-module import or a build-file module dependency.
     var cfg_modules = cfg;
     cfg_modules.plugins = module_plugins;
-
-    // ── Flow-node discovery (RFC-FLOW-VOCABULARY phase 2) ──────────────
-    //
-    // Discover `pub const FlowNodes` + `pub const PinStyles` +
-    // `pub const Coercions` decls across plugins AND game-script modules
-    // (RFC §5). Hoisted ABOVE the flow scan below because flow codegen
-    // needs the FlowNode list to build the `CustomNodeRegistry` it
-    // consults to lower `CustomNode` nodes — without it every
-    // `CustomNode` reference errors as `UnknownFlowNode`
-    // (labelle-assembler#238). The same discovery result is reused for
-    // the `main.zig` emission later (no second walk).
-    //
-    // Discovery runs on the *real* script entries (`getEntries()`), not
-    // the merged list that includes the synthetic flow-derived entries:
-    // the generated `scripts/flows/*.zig` files don't declare
-    // `FlowNodes`, so they contribute zero flow nodes and feeding them
-    // in would be pointless (and they don't exist yet at this point in
-    // the pipeline anyway). By here every game + plugin-shipped script
-    // has already been fed to the scanner (the plugin-scripts loop above
-    // runs first), so `getEntries()` is the complete real-script set.
-    //
-    // Game-script entries resolve against the copied source under
-    // `<target>/scripts/<rel_path>` so the discovery walks the exact
-    // files the generated `main.zig` will `@import`. Plugin-shipped
-    // scripts are skipped here — they're covered by their containing
-    // plugin's `src/root.zig` walk in the same pass.
-    const scripts_target_for_flow = try std.fs.path.join(allocator, &.{ target_dir, "scripts" });
-    defer allocator.free(scripts_target_for_flow);
-    var plugin_flow_decls = try main_zig.discoverPluginFlowDecls(
-        allocator,
-        // Light packs contribute no decl-module `FlowNodes` (they have no
-        // `src/root.zig`); walk only the decl-module plugins (#481).
-        cfg_modules,
-        game_dir,
-        scripts_target_for_flow,
-        script_scan.getEntries(),
-    );
-    defer plugin_flow_decls.deinit();
-
-    // ── Flow codegen (#94, Part B) ─────────────────────────────────────
-    //
-    // Recursively walk `<game>/scripts/flows/**` for `*.flow.jsonc`,
-    // emit a sibling `.zig` per file via the `flow_codegen` sub-package
-    // (shipped from labelle-gui), and append a synthetic `ScriptEntry`
-    // for each so
-    // the existing AllScripts block picks them up naturally on the
-    // next emit pass. The tests target shares this codepath — flows
-    // are global (state-less) scripts and contribute to both exe and
-    // tests builds. Empty `scripts/flows/` is a silent no-op.
-    // flow_scanner already wrote a per-file `flows/<rel>: <err>`
-    // diagnostic to stderr; propagate the typed error so `generate`
-    // exits non-zero. The discovered FlowNode list is threaded in so the
-    // scanner can build the `CustomNodeRegistry` for `CustomNode`
-    // lowering (#238).
-    // The declared plugin names let flow-codegen reject a node whose
-    // plugin is missing with a clear error instead of a "no module
-    // named" at game compile (#1001).
-    const flow_plugin_names = try allocator.alloc([]const u8, cfg.plugins.len);
-    defer allocator.free(flow_plugin_names);
-    for (cfg.plugins, flow_plugin_names) |p, *n| n.* = p.name;
-    var flow_result = try flow_scanner.scanAndEmitFor(allocator, game_dir, target_dir, plugin_flow_decls.flow_nodes, flow_plugin_names);
-    defer flow_result.deinit();
 
     const material_names = try material_pipeline.stage(allocator, game_dir, target_dir, cfg, is_tests_target);
     defer scanner.freeNames(allocator, material_names);
@@ -1278,14 +1198,6 @@ pub fn generate(
     try component_collisions.check(allocator, component_names, pack_scans.items);
     const tilemap_registrations = try tilemap_phase.collectRegistrations(allocator, target_dir, scene_manifests, component_names, prefab_names, pack_scans.items, cfg.engine_version);
     defer tilemap_scan.freeRegistrations(allocator, tilemap_registrations);
-
-    // labelle-assembler#240 Gap 2 — game scripts exporting `FlowNodes`
-    // must be promoted to named build modules so the same file isn't a
-    // member of both the root (main.zig `AllScripts`) and `game` (shim
-    // `PluginFlowNodes`) modules. Derive the dedup'd set from the same
-    // discovered FlowNode list the shim + main.zig consume.
-    const promoted_scripts = try main_zig.collectPromotedScripts(allocator, plugin_flow_decls.flow_nodes);
-    defer main_zig.freePromotedScripts(allocator, promoted_scripts);
 
     // Pack-module wiring info for the generated build.zig (#498 PR 2):
     // one `pack__<prefix>_mod` per pack, rooted at the `__pack_root.zig`
@@ -1559,7 +1471,6 @@ pub fn generate(
         .constants = has_constants,
         .i18n = has_i18n,
         .lib_plugin_names = lib_plugin_names.items,
-        .promoted_scripts = promoted_scripts,
         .pack_modules = pack_modules.items,
         .plugin_hooks = plugin_hooks,
         // Platform provider (#996): configure/inject/wire. Null → byte-identical.
@@ -1654,9 +1565,7 @@ pub fn generate(
     // collision gate above (which must keep seeing the FULL discovery
     // list so error behavior is consumption-independent) and BEFORE the
     // shim + main.zig emission below (both consume the same filtered
-    // list). Scan roots: the game dir (hooks, scripts, flows — both the
-    // `.flow.jsonc` sources' dotted refs and any committed generated
-    // sidecars' qualified tags), plus the staged `<target>/scripts`
+    // list). Scan roots: the game dir (hooks, scripts, data files), plus the staged `<target>/scripts`
     // (plugin-shipped scripts, copied above — a symlink to the game's
     // `scripts/` on POSIX, a real copy on Windows) and `<target>/packs`
     // (staged pack hooks/components from published packs that don't
@@ -1882,19 +1791,12 @@ pub fn generate(
     defer event_consumption.deinit();
 
     // Emit the `game.zig` shim — a tiny re-export module that surfaces
-    // `Game` and `EntityId` so generated flow files at
-    // `scripts/flows/*.zig` can `@import("game")`. See
-    // labelle-assembler#116. When at least one plugin declares events,
-    // the shim also re-exports `PluginEvents` so new-form `OnEvent`
-    // flow handlers (RFC-PLUGIN-EVENTS phase 3) can reflect payload
-    // signatures through the same `@import("game")` they already use.
-    // The matching `addImport("game", game_mod)` and per-plugin
-    // `overrideImport(game_mod, "<plugin>", plugin_mod)` calls live in
-    // `build_files.generateBuildZig`.
-    // `plugin_flow_decls.flow_nodes` was discovered ABOVE the flow scan
-    // (root.zig §flow discovery). Thread it in so the shim's
-    // `PluginFlowNodes` block (Gap 1) matches the one main.zig emits.
-    const game_shim = try generateGameShim(allocator, event_consumption.kept, plugin_flow_decls.flow_nodes, .{
+    // `Game`, `EntityId` and, when a plugin declares events,
+    // `PluginEvents` as `@import("game")` for hooks, scripts and tests.
+    // See labelle-assembler#116. The matching `addImport("game", game_mod)`
+    // and per-plugin `overrideImport(game_mod, "<plugin>", plugin_mod)`
+    // calls live in `build_files.generateBuildZig`.
+    const game_shim = try generateGameShim(allocator, event_consumption.kept, .{
         .is_tests_target = is_tests_target,
         .ecs = cfg.ecs,
         .plugin_events_elided = event_consumption.elided,
@@ -1912,67 +1814,18 @@ pub fn generate(
     // The tests target has no exe and therefore no main.zig — its build.zig
     // only emits a `test` step rooted at `__tests_root.zig`.
     if (!is_tests_target) {
-        const scanned_entries = script_scan.getEntries();
-        // Merge in the synthetic flow entries so AllScripts sees both
-        // hand-authored scripts and `.flow.jsonc`-derived ones. Flows
-        // sort after every real script in the game block today (no
-        // numeric prefix, alphabetical fallback), matching the file
-        // layout on disk where `scripts/flows/*.zig` sits below
-        // `scripts/*.zig` lexicographically. A future RFC can revisit
-        // ordering — none of v1's flows depend on it.
-        const merged_entries = try allocator.alloc(script_scanner.ScriptScanner.ScriptEntry, scanned_entries.len + flow_result.entries.len);
-        defer allocator.free(merged_entries);
-        @memcpy(merged_entries[0..scanned_entries.len], scanned_entries);
-        @memcpy(merged_entries[scanned_entries.len..], flow_result.entries);
+        const entries = script_scan.getEntries();
 
-        // `plugin_flow_decls` + `scripts_target_for_flow` were discovered
-        // ABOVE the flow scan (the registry the scanner needs is built
-        // from the same FlowNode list). Reuse them here rather than
-        // walking the source tree twice — the synthetic flow entries the
-        // merge adds declare no `FlowNodes`, so re-running discovery on
-        // `merged_entries` would produce an identical FlowNode set.
-
-        // RFC-FLOW-VOCABULARY phase 4 follow-up: emit a per-project
-        // `flow_catalog.json` sidecar so the labelle-gui flow editor
-        // can read its palette from the project instead of carrying a
-        // hand-maintained mirror of every plugin's `FlowNodes` block.
-        // The discovery walks the same source files
-        // `discoverPluginFlowDecls` does (plugins' `src/root.zig` +
-        // game-script modules); the extra pass is independent and
-        // does NOT block codegen — a parse failure here is logged via
-        // the `flow_catalog` internals' graceful degradation and the
-        // resulting sidecar simply omits the affected module.
-        // The sidecar is **project-level**, not per-backend — a flow's
-        // catalog (plugin verbs, events, pin types) is backend-independent.
-        // Wave-4's per-backend layout (`<project>/.labelle/<backend>/...`)
-        // forced the editor to pick a backend it had no business knowing
-        // about and emitted N identical copies.
         const labelle_dir = try std.fs.path.join(allocator, &.{ game_dir, ".labelle" });
         defer allocator.free(labelle_dir);
-        _ = flow_catalog.emitFlowCatalogSidecar(
-            allocator,
-            cfg,
-            game_dir,
-            labelle_dir,
-            scripts_target_for_flow,
-            merged_entries,
-        ) catch |err| {
-            // Don't fail the whole `generate` over a sidecar that's
-            // additive. Log it and move on; the gui's static fallback
-            // covers the editor regardless.
-            std.debug.print("labelle-assembler: flow_catalog sidecar emission failed: {s}\n", .{@errorName(err)});
-        };
-
-        // Pack/feature manifest sidecar (#442, Packs RFC §7). Sits next to
-        // `flow_catalog.json` and answers the "I'm adding a feature — which
+        // Pack/feature manifest sidecar (#442, Packs RFC §7). It answers the "I'm adding a feature — which
         // realm owns this, what shapes do I touch, what already exists, what
         // may I call cross-pack" questions for an agent or a human. Built
         // from the same scanned data the codegen already has (component /
-        // prefab / event / enum / hook names + script entries + discovered
-        // FlowNodes + plugin events), plus a light AST pass over the game
+        // prefab / event / enum / hook names + script entries + plugin
+        // events), plus a light AST pass over the game
         // root's `components/` + `events/` for field schemas. Additive and
-        // best-effort — a failure here is logged, never fatal, exactly like
-        // the flow catalog above.
+        // best-effort — a failure here is logged, never fatal.
         // Zip the pack scans (`pack_scans`, name + staged import prefix +
         // scanned stems) with the already-parsed `pack.labelle` surfaces
         // (`pack_entries`, `exposes` + `depends_on`) into the manifest input.
@@ -2001,8 +1854,7 @@ pub fn generate(
             enum_names,
             event_names,
             hook_names,
-            merged_entries,
-            plugin_flow_decls.flow_nodes,
+            entries,
             // FULL discovery list, not the #630-filtered subset: the
             // sidecar is a discoverability catalog ("what exists to
             // subscribe to") — an agent adding the FIRST consumer of an
@@ -2104,7 +1956,7 @@ pub fn generate(
             // via `main_template.pack_scans` above, not a module import (#481).
             cfg_modules,
             backend_tmpl,
-            merged_entries,
+            entries,
             prefab_names,
             jsonc_scene_names,
             scene_manifests,
@@ -2119,9 +1971,6 @@ pub fn generate(
             // Consumed subset only (#630) — the full discovery list stays
             // with the collision gate + manifest sidecar above.
             event_consumption.kept,
-            plugin_flow_decls.flow_nodes,
-            plugin_flow_decls.pin_styles,
-            plugin_flow_decls.coercions,
         );
         defer allocator.free(main_zig_content);
         try scanner.writeFile(target_dir, "main.zig", main_zig_content);
@@ -2147,15 +1996,15 @@ pub fn generate(
         //
         // Emitted HERE, after main.zig, on purpose. It is built from the
         // SAME `buildReceiverPlan` inputs the emitter just used
-        // (`hook_names` / `pack_scans` / `merged_entries` / `cfg`), so
+        // (`hook_names` / `pack_scans` / `entries` / `cfg`), so
         // the reported order is the emitted order by construction rather
         // than by two derivations agreeing. Running after the emission
         // also means a bad `.hooks.order` has already failed the
         // generate with ONE diagnostic, instead of the sidecar printing
         // a duplicate of it first.
         //
-        // Additive and best-effort, exactly like the manifest and flow
-        // catalog above: a missing inspection artifact must never fail a
+        // Additive and best-effort, exactly like the manifest
+        // above: a missing inspection artifact must never fail a
         // build that would otherwise succeed.
         const routes_engine_dir = cache.resolveFrameworkPackage(
             allocator,
@@ -2170,7 +2019,7 @@ pub fn generate(
             .target_dir = target_dir,
             .hook_names = hook_names,
             .pack_scans = pack_scans.items,
-            .script_entries = merged_entries,
+            .script_entries = entries,
             .event_names = event_names,
             // The CONSUMED subset plus the two annotated remainders, so
             // "elided" and "no listener" stay distinguishable (#630).

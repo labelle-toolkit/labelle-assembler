@@ -29,7 +29,7 @@ draw features from, but they are deliberately minimal, not "games":
 | `null`                        | `.null`        | headless generate→build→run, frame-cap, clean exit  |
 | `external-null`               | `nullfixture`  | out-of-tree `.backend_package` fetch→stage→build     |
 | `asset-streaming-smoke`       | `.null`        | lazy atlas inference, `SceneAssetManifests`         |
-| `flows-smoke`                 | `.null`        | `.flow.jsonc` → flow_codegen → generated scripts    |
+| `game-module`                 | `.null`        | a hook and tests on the generated `game` module     |
 | `packs-demo`                  | `.null`        | pack module wall (isolation, Registry, exposes)     |
 | `plugin-controllers`          | `.null`        | plugin `Controller` setup/tick/deinit lifecycle     |
 | `camera-builtin`              | `.null`        | engine built-in `Camera` component pass-through     |
@@ -38,7 +38,7 @@ draw features from, but they are deliberately minimal, not "games":
 Grounded feature surfaces available today (from these fixtures + the
 sibling packages): sprites + `AnimationDef` cycling, camera-layer stack
 (`labelle-gfx/src/layer.zig`: `world` / `screen` / `screen_fill`), packs
-(`docs/packs.md`), flows, asset streaming, tilemaps (`.tmx` embedding,
+(`docs/packs.md`), asset streaming, tilemaps (`.tmx` embedding,
 T2 Phase 4 / #560). Materials are gated on gfx#305 and are therefore a
 *deferred* showcase entry, not a launch one.
 

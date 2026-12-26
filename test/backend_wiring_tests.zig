@@ -13,12 +13,6 @@ const SceneManifest = h.SceneManifest;
 const empty_scene_manifests = h.empty_scene_manifests;
 const PluginEvent = h.PluginEvent;
 const empty_plugin_events = h.empty_plugin_events;
-const PluginFlowNode = h.PluginFlowNode;
-const empty_plugin_flow_nodes = h.empty_plugin_flow_nodes;
-const PluginPinStyle = h.PluginPinStyle;
-const empty_plugin_pin_styles = h.empty_plugin_pin_styles;
-const PluginCoercion = h.PluginCoercion;
-const empty_plugin_coercions = h.empty_plugin_coercions;
 const GlobalEntries = h.GlobalEntries;
 const globalEntries = h.globalEntries;
 const testGuiRenderInterface = h.testGuiRenderInterface;
@@ -71,7 +65,7 @@ pub const IMAGE_BACKEND_WIRING = struct {
             .name = "test-game",
             .backend_package = generate.legacy_backends.lastDefault(.null),
             .ecs = .mock,
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try expectImageBackendWiring(main_zig);
@@ -85,7 +79,7 @@ pub const IMAGE_BACKEND_WIRING = struct {
             .name = "test-game",
             .backend_package = h.acme_callback_fixture_package,
             .ecs = .mock,
-        }, h.acme_callback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, h.acme_callback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try expectImageBackendWiring(main_zig);
@@ -102,7 +96,7 @@ pub const IMAGE_BACKEND_WIRING = struct {
             .name = "test-game",
             .backend_package = generate.legacy_backends.lastDefault(.sdl),
             .ecs = .mock,
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try expectImageBackendWiring(main_zig);
@@ -114,7 +108,7 @@ pub const IMAGE_BACKEND_WIRING = struct {
             .name = "test-game",
             .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try expectImageBackendWiring(main_zig);
@@ -126,7 +120,7 @@ pub const IMAGE_BACKEND_WIRING = struct {
             .name = "test-game",
             .backend_package = generate.legacy_backends.lastDefault(.wgpu),
             .ecs = .mock,
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try expectImageBackendWiring(main_zig);
@@ -145,7 +139,7 @@ pub const IMAGE_BACKEND_WIRING = struct {
             .resources = &.{
                 .{ .name = "sprites", .json = "assets/sprites.json", .texture = "assets/sprites.png" },
             },
-        }, loop_lifecycle, empty_entries, empty_names, jsonc_scenes, &manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, jsonc_scenes, &manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         // The rule: `setBackend` populates the hook BEFORE any
@@ -176,7 +170,7 @@ pub const IMAGE_BACKEND_WIRING = struct {
             .resources = &.{
                 .{ .name = "sprites", .json = "assets/sprites.json", .texture = "assets/sprites.png" },
             },
-        }, h.acme_callback_lifecycle, empty_entries, empty_names, jsonc_scenes, &manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, h.acme_callback_lifecycle, empty_entries, empty_names, jsonc_scenes, &manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         const set_backend_idx = std.mem.indexOf(u8, main_zig, "engine.ImageLoader.setBackend(.{") orelse return error.SetBackendMissing;
@@ -193,7 +187,7 @@ pub const IMAGE_BACKEND_WIRING = struct {
             .name = "test-game",
             .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         // The side-table is the load-bearing bit — without it we'd
@@ -244,7 +238,7 @@ pub const IMAGE_BACKEND_WIRING = struct {
             .name = "test-game",
             .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         // Assert the field-for-field copy shape — a mismatch here

@@ -12,12 +12,6 @@ const SceneManifest = h.SceneManifest;
 const empty_scene_manifests = h.empty_scene_manifests;
 const PluginEvent = h.PluginEvent;
 const empty_plugin_events = h.empty_plugin_events;
-const PluginFlowNode = h.PluginFlowNode;
-const empty_plugin_flow_nodes = h.empty_plugin_flow_nodes;
-const PluginPinStyle = h.PluginPinStyle;
-const empty_plugin_pin_styles = h.empty_plugin_pin_styles;
-const PluginCoercion = h.PluginCoercion;
-const empty_plugin_coercions = h.empty_plugin_coercions;
 const GlobalEntries = h.GlobalEntries;
 const globalEntries = h.globalEntries;
 const testGuiRenderInterface = h.testGuiRenderInterface;
@@ -104,7 +98,7 @@ pub const PREVIEW_MODE = struct {
             .name = "test-game",
             .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
-        }, preview_loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, preview_loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         // Argv parser is wired through the engine's re-export.
@@ -203,7 +197,7 @@ pub const PREVIEW_MODE = struct {
             .name = "test-game",
             .backend_package = generate.legacy_backends.lastDefault(.sdl),
             .ecs = .mock,
-        }, preview_readback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, preview_readback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "_gl_read_pixels") == null);
@@ -235,7 +229,7 @@ pub const PREVIEW_MODE = struct {
             // No `.backend` tag on purpose; the package makes it external.
             .backend_package = .{ .name = "nullfixture", .repo = "local:../nullfixture" },
             .ecs = .mock,
-        }, preview_readback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, preview_readback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         // No PBO readback surface — this is what broke the e2e build.
@@ -258,7 +252,7 @@ pub const PREVIEW_MODE = struct {
                 .name = "test-game",
                 .backend_package = generate.legacy_backends.lastDefault(backend),
                 .ecs = .mock,
-            }, preview_readback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+            }, preview_readback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
             defer std.testing.allocator.free(main_zig);
 
             try std.testing.expect(std.mem.indexOf(u8, main_zig, "_p.beginFrameStream(") == null);
@@ -288,7 +282,7 @@ pub const PREVIEW_MODE = struct {
             .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .platform = .desktop,
             .ecs = .mock,
-        }, preview_readback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, preview_readback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
     }
 
     test "bgfx desktop with a declared window readback emits the preview_pbo blocks (#943)" {
@@ -350,7 +344,7 @@ pub const PREVIEW_MODE = struct {
             .platform = .desktop,
             .backend_package = .{ .name = "raylib", .repo = "local:../acme-renderer" },
             .ecs = .mock,
-        }, preview_readback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, preview_readback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "preview_pbo") == null);
@@ -385,7 +379,7 @@ pub const PREVIEW_MODE = struct {
             .y_axis = .up,
             .name = "test-game",
             .ecs = .mock,
-        }, preview_callback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, preview_callback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         // hideWindow is referenced in the generated source.
@@ -440,7 +434,7 @@ pub const PREVIEW_MODE = struct {
             .name = "test-game",
             .backend_package = generate.legacy_backends.lastDefault(.sdl),
             .ecs = .mock,
-        }, preview_readback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, preview_readback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "window.hideWindow") == null);

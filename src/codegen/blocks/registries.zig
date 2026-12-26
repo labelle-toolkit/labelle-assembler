@@ -6,7 +6,7 @@
 //! file-size refactor) following the `blocks/*.zig` mixin pattern. Each
 //! writer consumes the scan slices already borrowed onto `Codegen`
 //! (`component_names`, `view_names`, `gizmo_names`, `animation_names`,
-//! `script_entries`, `plugin_flow_nodes`) and the project `cfg`, then
+//! `script_entries`) and the project `cfg`, then
 //! writes its block into the caller's writer — byte-identical to the
 //! inline regions it replaces. The system-registry writer delegates the
 //! plugin-controllers scaffold to `PluginRegistriesMixin` via `self`.
@@ -18,27 +18,10 @@ const pack_root = @import("../pack_root.zig");
 
 const pathToIdent = scan.pathToIdent;
 const pathToPascal = idents.pathToPascal;
-const PluginFlowNode = scan.PluginFlowNode;
-
-/// True iff `ident` (a game script's `pathToIdent(rel_path)`) names a
-/// game-script module that contributed at least one FlowNode and is
-/// therefore promoted to a named build module (labelle-assembler#240
-/// Gap 2). `module_sanitized` of an `is_script` flow node equals
-/// `pathToIdent(rel_path)`, so the comparison is a direct string match.
-/// Used by the `AllScripts` emitter — and the flow-handler sites in
-/// `blocks/hooks.zig` — to switch promoted scripts to the
-/// `@import("script__<ident>")` form.
-pub fn isFlowNodeScript(flow_nodes: []const PluginFlowNode, ident: []const u8) bool {
-    for (flow_nodes) |fn_| {
-        if (!fn_.is_script) continue;
-        if (std.mem.eql(u8, fn_.module_sanitized, ident)) return true;
-    }
-    return false;
-}
 
 /// Mixin factory for `Codegen`. Reads `cfg`, `component_names`,
-/// `view_names`, `gizmo_names`, `animation_names`, `script_entries`,
-/// `plugin_flow_nodes` from `self`.
+/// `view_names`, `gizmo_names`, `animation_names`, `script_entries`
+/// from `self`.
 pub fn Mixin(comptime Self: type) type {
     return struct {
         /// Prefab registry block — JSONC prefabs are loaded at runtime via
@@ -211,7 +194,6 @@ pub fn Mixin(comptime Self: type) type {
         /// game script under a stable identifier.
         pub fn writeAllScriptsBlock(self: *Self, w: anytype, ident_buf: *[256]u8) !void {
             const script_entries = self.script_entries;
-            const plugin_flow_nodes = self.plugin_flow_nodes;
             try w.writeAll("const AllScripts = struct {\n");
             for (script_entries) |entry| {
                 // Skip the GAME's own `context` script — it's imported
@@ -221,22 +203,7 @@ pub fn Mixin(comptime Self: type) type {
                 // silently dropped (labelle-assembler#496, codex review).
                 if (entry.plugin_name == null and std.mem.eql(u8, entry.name, "context")) continue;
                 const ident = pathToIdent(entry.rel_path, ident_buf);
-                // labelle-assembler#240 Gap 2 — a game script that exports
-                // `pub const FlowNodes` is promoted to a NAMED build module
-                // (it's also reached by the `game` shim's `PluginFlowNodes`).
-                // It MUST be `@import("script__<sanitized>")` here, not
-                // `@import("scripts/<rel>")`, or the file lands in both the
-                // root module (this block) and the `game` module → the
-                // "file exists in modules 'root' and 'game'" error. The
-                // sanitized prefix is byte-identical to `ident` because both
-                // are `pathToIdent(rel_path)`, matching
-                // `scan.promotedScriptModuleName`. Scripts without FlowNodes
-                // keep the path import.
-                const is_promoted = isFlowNodeScript(plugin_flow_nodes, ident);
-                // Resolve the entry's full import EXPRESSION. Three shapes:
-                //   - FlowNodes-promoted game script → its named module
-                //     (`@import("script__<ident>")`, #240 Gap 2 — see the
-                //     dual-module rationale above).
+                // Resolve the entry's full import EXPRESSION. Two shapes:
                 //   - pack script (`import_base == ""`, the pack marker from
                 //     `scanPackScriptsDir`) → the pack MODULE's re-export,
                 //     `@import("pack__<pfx>").scripts.<rel_ident>` (#498
@@ -252,9 +219,7 @@ pub fn Mixin(comptime Self: type) type {
                 //     (`"scripts/"` — rel_path is relative to the generated
                 //     scripts/ dir).
                 var expr_buf: [640]u8 = undefined;
-                const import_expr: []const u8 = if (is_promoted)
-                    std.mem.print(&expr_buf, "@import(\"script__{s}\")", .{ident}) catch return error.NameTooLong
-                else if (entry.import_base.len == 0) blk: {
+                const import_expr: []const u8 = if (entry.import_base.len == 0) blk: {
                     // `""` import_base is only ever set by
                     // `scanPackScriptsDir`, which always stamps the owning
                     // pack — a null here is scanner-invariant breakage.

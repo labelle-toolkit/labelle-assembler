@@ -249,12 +249,6 @@ pub const SceneManifest = generate.scene_manifest.SceneManifest;
 pub const empty_scene_manifests: []const SceneManifest = &.{};
 pub const PluginEvent = generate.main_zig.PluginEvent;
 pub const empty_plugin_events: []const PluginEvent = &.{};
-pub const PluginFlowNode = generate.main_zig.PluginFlowNode;
-pub const empty_plugin_flow_nodes: []const PluginFlowNode = &.{};
-pub const PluginPinStyle = generate.main_zig.PluginPinStyle;
-pub const empty_plugin_pin_styles: []const PluginPinStyle = &.{};
-pub const PluginCoercion = generate.main_zig.PluginCoercion;
-pub const empty_plugin_coercions: []const PluginCoercion = &.{};
 
 /// Helper: create global ScriptEntry values from a list of names (for testing).
 /// Names are treated as filenames like "foo.zig" (no prefix, no state).
@@ -311,9 +305,6 @@ pub fn emptyCodegen(allocator: std.mem.Allocator) generate.main_zig.Codegen {
         .gizmo_names = &.{},
         .animation_names = &.{},
         .plugin_events = &.{},
-        .plugin_flow_nodes = &.{},
-        .plugin_pin_styles = &.{},
-        .plugin_coercions = &.{},
     };
 }
 

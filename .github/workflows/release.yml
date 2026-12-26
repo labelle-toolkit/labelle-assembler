@@ -93,9 +93,7 @@ jobs:
     timeout-minutes: 15
 
     # The checkout lives in a named subdir and the build runs from inside it
-    # (the upload step's path below relies on that). flow_codegen is a
-    # URL-pinned dependency in build.zig.zon, so no labelle-gui sibling is
-    # needed (#968).
+    # (the upload step's path below relies on that).
     defaults:
       run:
         working-directory: labelle-assembler

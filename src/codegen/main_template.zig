@@ -128,9 +128,6 @@ const SceneManifest = scene_manifest.SceneManifest;
 
 // Scan types (function-parameter slice element types).
 const PluginEvent = scan.PluginEvent;
-const PluginFlowNode = scan.PluginFlowNode;
-const PluginPinStyle = scan.PluginPinStyle;
-const PluginCoercion = scan.PluginCoercion;
 
 // Validation (pure helpers — not mixin-converted; see codegen/context.zig).
 const checkBasenameCollisions = validate.checkBasenameCollisions;
@@ -195,21 +192,8 @@ pub fn generateMainZigFromTemplate(
     gizmo_names: []const []const u8,
     animation_names: []const []const u8,
     plugin_events: []const PluginEvent,
-    // RFC-FLOW-VOCABULARY phase 2 — discovered FlowNodes/PinStyles from
-    // plugin AND game-script modules. Both lists may be empty; the
-    // emitter writes a `PluginFlowNodes = struct {}` / `PluginPinStyles
-    // = struct {}` shell either way so downstream code paths
-    // (flow-codegen phase 3, labelle-gui phase 4) can reflect uniformly.
-    plugin_flow_nodes: []const PluginFlowNode,
-    plugin_pin_styles: []const PluginPinStyle,
-    /// RFC-FLOW-VOCABULARY §2 / O4 — plugin-declared coercions. Same
-    /// shape contract as `plugin_flow_nodes` / `plugin_pin_styles`:
-    /// emitter writes a `PluginCoercions = struct {}` shell when this
-    /// slice is empty so downstream comptime reflection (flow-codegen
-    /// edge wrap, labelle-gui wire-fit check) stays uniform.
-    plugin_coercions: []const PluginCoercion,
 ) ![]const u8 {
-    return generateMainZigWithAnimations(allocator, engine_template, cfg, lifecycle_tmpl, script_entries, prefab_names, jsonc_scene_names, scene_manifests, component_names, hook_names, event_names, enum_names, view_names, gizmo_names, animation_names, &.{}, plugin_events, plugin_flow_nodes, plugin_pin_styles, plugin_coercions);
+    return generateMainZigWithAnimations(allocator, engine_template, cfg, lifecycle_tmpl, script_entries, prefab_names, jsonc_scene_names, scene_manifests, component_names, hook_names, event_names, enum_names, view_names, gizmo_names, animation_names, &.{}, plugin_events);
 }
 
 pub fn generateMainZigWithAnimations(
@@ -230,19 +214,6 @@ pub fn generateMainZigWithAnimations(
     animation_names: []const []const u8,
     animation_jsonc_names: []const []const u8,
     plugin_events: []const PluginEvent,
-    // RFC-FLOW-VOCABULARY phase 2 — discovered FlowNodes/PinStyles from
-    // plugin AND game-script modules. Both lists may be empty; the
-    // emitter writes a `PluginFlowNodes = struct {}` / `PluginPinStyles
-    // = struct {}` shell either way so downstream code paths
-    // (flow-codegen phase 3, labelle-gui phase 4) can reflect uniformly.
-    plugin_flow_nodes: []const PluginFlowNode,
-    plugin_pin_styles: []const PluginPinStyle,
-    /// RFC-FLOW-VOCABULARY §2 / O4 — plugin-declared coercions. Same
-    /// shape contract as `plugin_flow_nodes` / `plugin_pin_styles`:
-    /// emitter writes a `PluginCoercions = struct {}` shell when this
-    /// slice is empty so downstream comptime reflection (flow-codegen
-    /// edge wrap, labelle-gui wire-fit check) stays uniform.
-    plugin_coercions: []const PluginCoercion,
 ) ![]const u8 {
     // Surface basename collisions at generate time, before any
     // code emission — otherwise two prefabs with the same filename
@@ -290,9 +261,6 @@ pub fn generateMainZigWithAnimations(
         .animation_names = animation_names,
         .animation_jsonc_names = animation_jsonc_names,
         .plugin_events = plugin_events,
-        .plugin_flow_nodes = plugin_flow_nodes,
-        .plugin_pin_styles = plugin_pin_styles,
-        .plugin_coercions = plugin_coercions,
         // Elided plugin events (#630) — read from the module-level var
         // set by root.zig. Empty for every caller that never filters, so
         // those emit no elision comments (byte-identical output).
@@ -432,8 +400,7 @@ pub fn generateMainZigWithAnimations(
     // Resolved hook dispatch order (labelle-assembler#723 — THE ordering
     // contract, `docs/design/hook-handler-ordering.md`). One producer for
     // the whole receiver tuple: the baseline sequence (game-root hooks →
-    // pack hooks → the RFC-PLUGIN-EVENTS phase 4/7 priority-shaped flow
-    // tail) with `project.labelle`'s opt-in `.hooks.order` ranks applied
+    // pack hooks) with `project.labelle`'s opt-in `.hooks.order` ranks applied
     // over it. A project that declares nothing sorts to the identity, so
     // the emitted tuple is byte-identical to the pre-#723 assembler.
     //
@@ -448,7 +415,6 @@ pub fn generateMainZigWithAnimations(
         cfg,
         hook_names,
         pack_scans,
-        script_entries,
     );
     defer receiver_plan.deinit(allocator);
     ctx.receiver_plan = receiver_plan.receivers;
@@ -475,8 +441,8 @@ pub fn generateMainZigWithAnimations(
 
     // Game events + Plugin events block (codegen/blocks/events.zig).
     // Composes the game-side `events/*.zig` scan with plugin-side
-    // discovery (events/flow-nodes/pin-styles/coercions); see that file
-    // for the RFC-PLUGIN-EVENTS / RFC-FLOW-VOCABULARY rationale.
+    // event discovery; see that file for the RFC-PLUGIN-EVENTS
+    // rationale.
     {
         const b = try block(allocator, &allocs, struct {
             fn emit(c: *Codegen, w: anytype, _: *[256]u8) !void {

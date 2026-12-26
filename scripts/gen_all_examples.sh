@@ -10,7 +10,7 @@ mkdir -p "$OUT"
 EXAMPLES=(
   null
   plugin-controllers
-  flows-smoke
+  game-module
   asset-streaming-smoke
   bgfx
   wgpu

@@ -44,8 +44,7 @@ time. None of it survives the build.
 ### 2.1 A generate-time sidecar, not a re-scan
 
 `generate` writes `<game>/.labelle/hook_routes.json`, alongside the
-existing `manifest.json` (#442) and `flow_catalog.json` (RFC#178)
-sidecars. `labelle-assembler routes` reads that file and renders it.
+existing `manifest.json` (#442) sidecar. `labelle-assembler routes` reads that file and renders it.
 
 This split is the load-bearing decision.
 
@@ -68,8 +67,7 @@ Three consequences fall out, all of them wanted:
 
 The sidecar is **project-level**, not per-target: the receiver tuple and
 the event universe derive from `project.labelle` plus the convention
-dirs, neither of which varies by graphics backend. (Same reasoning
-`flow_catalog.json` records for itself.) It is emitted only for the exe
+dirs, neither of which varies by graphics backend. It is emitted only for the exe
 target, never for the `.labelle/tests/` target, which has no `main.zig`.
 
 Emission runs **after** `main.zig` is written. Both call
@@ -125,7 +123,7 @@ there is no hand-written writer that can fall behind a field.
     {
       "order": 0,                     // index in the MergeHooks tuple
       "id": "packs/citizens/hooks/needs_hooks",   // the join key (#723 §2.2)
-      "kind": "pack_hook",            // root_hook | pack_hook | flow_handler
+      "kind": "pack_hook",            // root_hook | pack_hook
       "pack": "citizens",
       "source": "packs/citizens/hooks/needs_hooks.zig",
       "zig_type": "NeedsHooks",
@@ -220,8 +218,7 @@ by the fixture: parameter counting must go through `Ast.full.FnProto`'s
 with a type-expression node — `anytype` is a bare token and is absent from
 it. Counting the slice reads
 `pub fn on_hit(self: *Hooks, ev: anytype) void` as a one-parameter
-function, and `anytype` is the dominant shape in generated flow handlers
-and in hooks written against pack events. Every handler in such a file
+function, and `anytype` is the dominant shape in hooks written against pack events. Every handler in such a file
 would have vanished from the report while the receiver still appeared:
 confidently empty, the exact failure mode this feature exists to remove.
 
@@ -329,10 +326,8 @@ keep, so the schema does not offer a place to put one.
   The issue asks for exactly this honesty: *"label dynamic/unknown call
   sites honestly rather than claiming complete whole-program
   inference."*
-- **Plugin event payload schemas.** Reported as `resolved: false` with a
-  pointer to `flow_catalog.json`, which already publishes them per plugin.
-  Re-walking every plugin's `Events` block to duplicate that would be a
-  second copy to keep in sync.
+- **Plugin event payload schemas.** Reported as `resolved: false`, with a
+  pointer to the plugin's `pub const Events` block.
 - **Lint semantics.** See §3. An `unknown_event` handler is reported and
   explained (the generated game will not build — `MergeHooks`
   compile-errors on it), but `routes` does not fail on it.

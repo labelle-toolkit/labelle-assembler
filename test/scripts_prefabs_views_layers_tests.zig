@@ -13,12 +13,6 @@ const SceneManifest = h.SceneManifest;
 const empty_scene_manifests = h.empty_scene_manifests;
 const PluginEvent = h.PluginEvent;
 const empty_plugin_events = h.empty_plugin_events;
-const PluginFlowNode = h.PluginFlowNode;
-const empty_plugin_flow_nodes = h.empty_plugin_flow_nodes;
-const PluginPinStyle = h.PluginPinStyle;
-const empty_plugin_pin_styles = h.empty_plugin_pin_styles;
-const PluginCoercion = h.PluginCoercion;
-const empty_plugin_coercions = h.empty_plugin_coercions;
 const GlobalEntries = h.GlobalEntries;
 const globalEntries = h.globalEntries;
 const testGuiRenderInterface = h.testGuiRenderInterface;
@@ -36,7 +30,7 @@ pub const SCRIPTS = struct {
             .name = "test-game",
             .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
-        }, loop_lifecycle, entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "const AllScripts = struct {") != null);
@@ -56,7 +50,7 @@ pub const SCRIPTS = struct {
             .name = "test-game",
             .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
-        }, loop_lifecycle, entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         // Global script: direct import, no wrapper
@@ -79,7 +73,7 @@ pub const SCRIPTS = struct {
             .name = "test-game",
             .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
-        }, loop_lifecycle, entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         // `playing+paused/camera.zig`: `+` -> `_p_`, `/` -> `_s_` (injective — issue #172).
@@ -95,7 +89,7 @@ pub const SCRIPTS = struct {
             .name = "test-game",
             .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
-        }, loop_lifecycle, entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "const Runner = engine.ScriptRunner(AllScripts, GameContext, EcsBackend)") != null);
@@ -112,7 +106,7 @@ pub const SCRIPTS = struct {
             .name = "test-game",
             .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
-        }, loop_lifecycle, entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "const GameContext = @import(\"scripts/context.zig\").GameContext(EcsBackend)") != null);
@@ -126,7 +120,7 @@ pub const SCRIPTS = struct {
             .name = "test-game",
             .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
-        }, loop_lifecycle, entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "const GameContext = struct {}") != null);
@@ -141,7 +135,7 @@ pub const PREFABS_AND_SCENES = struct {
             .name = "test-game",
             .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
-        }, loop_lifecycle, empty_entries, prefabs, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, prefabs, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         // Prefabs are embedded at runtime, not compiled via PrefabRegistry
@@ -161,7 +155,7 @@ pub const VIEWS = struct {
             .name = "test-game",
             .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, views, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, views, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "const Views = engine.ViewRegistry(.{") != null);
@@ -177,7 +171,7 @@ pub const VIEWS = struct {
             .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .resolved_gui = testGuiRenderInterface("clay"),
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, views, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, views, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "g.guiBegin()") != null);
@@ -191,7 +185,7 @@ pub const VIEWS = struct {
             .name = "test-game",
             .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "const Views = engine.EmptyViewRegistry") != null);
@@ -210,7 +204,7 @@ pub const LAYERS = struct {
                 .{ .name = "world", .order = 1, .space = .world },
                 .{ .name = "hud", .order = 2, .space = .screen },
             },
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "const GameLayers = enum(u8)") != null);

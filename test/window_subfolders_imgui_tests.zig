@@ -13,12 +13,6 @@ const SceneManifest = h.SceneManifest;
 const empty_scene_manifests = h.empty_scene_manifests;
 const PluginEvent = h.PluginEvent;
 const empty_plugin_events = h.empty_plugin_events;
-const PluginFlowNode = h.PluginFlowNode;
-const empty_plugin_flow_nodes = h.empty_plugin_flow_nodes;
-const PluginPinStyle = h.PluginPinStyle;
-const empty_plugin_pin_styles = h.empty_plugin_pin_styles;
-const PluginCoercion = h.PluginCoercion;
-const empty_plugin_coercions = h.empty_plugin_coercions;
 const GlobalEntries = h.GlobalEntries;
 const globalEntries = h.globalEntries;
 const testGuiRenderInterface = h.testGuiRenderInterface;
@@ -36,7 +30,7 @@ pub const HIDDEN_WINDOW = struct {
             .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .hidden = true,
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "window.setConfigFlags(.{ .window_hidden = true })") != null);
@@ -49,7 +43,7 @@ pub const HIDDEN_WINDOW = struct {
             .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
             .hidden = false,
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "window_hidden") == null);
@@ -63,7 +57,7 @@ pub const HIDDEN_WINDOW = struct {
             .platform = .wasm,
             .ecs = .mock,
             .hidden = true,
-        }, h.bgfx_wasm_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, h.bgfx_wasm_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "window.setConfigFlags(.{ .window_hidden = true })") != null);
@@ -78,7 +72,7 @@ pub const SUBFOLDERS = struct {
             .name = "test-game",
             .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
-        }, loop_lifecycle, empty_entries, prefabs, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, prefabs, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         // Registered name is the basename only — every `spawnPrefab`
@@ -109,7 +103,7 @@ pub const SUBFOLDERS = struct {
             .name = "test-game",
             .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
-        }, loop_lifecycle, empty_entries, prefabs, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, prefabs, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         try std.testing.expectError(error.PrefabBasenameCollision, result);
     }
 
@@ -125,7 +119,7 @@ pub const SUBFOLDERS = struct {
             .name = "test-game",
             .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
-        }, loop_lifecycle, entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         // State-scoped scripts: identifier derived from rel_path (each `/`
@@ -147,7 +141,7 @@ pub const SUBFOLDERS = struct {
             .name = "test-game",
             .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, components, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, components, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         // The component type name is the natural PascalCase of the path
@@ -169,7 +163,7 @@ pub const SUBFOLDERS = struct {
             .name = "test-game",
             .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, gizmos, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, gizmos, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, ".debug_s_collision = @import(\"gizmos/debug/collision.zon\")") != null);
@@ -183,7 +177,7 @@ pub const SUBFOLDERS = struct {
             .name = "test-game",
             .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, views, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, views, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, ".panels_s_inventory = @import(\"views/panels/inventory.zon\")") != null);

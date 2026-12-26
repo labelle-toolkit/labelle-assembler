@@ -57,7 +57,7 @@ const std = @import("std");
 pub const SCHEMA = "labelle.hook-routes/v1";
 
 /// Sidecar filename, written into `<game>/.labelle/` next to
-/// `manifest.json` and `flow_catalog.json`. Project-level rather than
+/// `manifest.json`. Project-level rather than
 /// per-target: the receiver tuple and the event universe are derived from
 /// `project.labelle` + the convention dirs, neither of which varies by
 /// graphics backend.
@@ -67,7 +67,7 @@ pub const ROUTES_FILENAME = "hook_routes.json";
 /// `codegen/blocks/hooks.zig:ReceiverKind` one-for-one — it is a separate
 /// declaration only so the JSON model does not drag the codegen module
 /// into every consumer.
-pub const ReceiverKind = enum { root_hook, pack_hook, flow_handler };
+pub const ReceiverKind = enum { root_hook, pack_hook };
 
 /// Where an event's declaration lives.
 ///
@@ -125,9 +125,8 @@ pub const PayloadField = struct {
 /// An event's payload struct, where the assembler can see it.
 ///
 /// `resolved = false` is a first-class answer, not a failure: a plugin
-/// event's payload lives inside the plugin's `Events` block and is
-/// already published per-plugin in `flow_catalog.json`, so this report
-/// names the type and points there rather than re-walking it.
+/// event's payload lives inside the plugin's `Events` block, so this
+/// report names the type and points there rather than re-walking it.
 pub const Payload = struct {
     /// The Zig type the generated union variant refers to, when known.
     zig_type: ?[]const u8 = null,
@@ -190,8 +189,7 @@ pub const Receiver = struct {
     /// Target-relative source path — `id` + `.zig`. Spelled out so a
     /// consumer never has to know that relationship.
     source: []const u8,
-    /// The Zig type placed in the receiver tuple (`AnimationHooks`,
-    /// `FlowEventHandler`, …).
+    /// The Zig type placed in the receiver tuple (`AnimationHooks`, …).
     zig_type: []const u8,
     /// Resolved dispatch rank; higher runs earlier, `0` is the
     /// undeclared bucket.

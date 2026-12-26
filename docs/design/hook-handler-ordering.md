@@ -47,17 +47,18 @@ scoped to a subgroup. The epic names this directly: *"Native hooks follow
 generated receiver order; flow handlers have a separately ordered priority
 tail."*
 
+Flow handlers were removed later, with node flows (labelle-assembler#1065), and
+`event_priority` with them. The rest of this document describes what is left.
+
 Two facts shaped the design:
 
 - **`MergeHooks` takes one tuple for all events.** There is no per-event
   receiver list. Any ordering contract the assembler can offer today is
   therefore **per receiver and global across events**, not per event. Promising
   per-event ordering would be a lie the generated code cannot keep.
-- **Flow `event_priority` is currently unreachable from disk.** Post
+- **Flow `event_priority` was unreachable from disk.** Post
   RFC-FLOW-VOCABULARY phase 6 the `event:` header that carried `priority` is
-  gone, and `flow_scanner.zig` reads `null` for every parsed flow (see the
-  comment at `src/flow_scanner.zig:328`). The field and its sort survive for
-  forward compatibility. That means folding it into a new scheme could not
+  gone, and every parsed flow read `null`. That meant folding it into a new scheme could not
   regress any real project — but it also means it is not a currency worth
   building the new contract *on*.
 
@@ -86,7 +87,6 @@ target root, without the `.zig` extension.
 | --- | --- | --- |
 | Game-root hook | `hooks/<stem>` | `hooks/animation_hooks`, `hooks/ui/toolbar` |
 | Pack hook | `<pack import prefix>/hooks/<stem>` | `packs/citizens/hooks/needs_hooks` |
-| Flow handler | `<import base><rel path>` minus `.zig` | `scripts/flows/hit_counter` |
 
 Properties that make this the right key for #724 and #858:
 
@@ -106,10 +106,10 @@ Properties that make this the right key for #724 and #858:
 The exported Zig surface is `codegen/blocks/hooks.zig`:
 
 ```zig
-pub const ReceiverKind = enum { root_hook, pack_hook, flow_handler };
+pub const ReceiverKind = enum { root_hook, pack_hook };
 pub const Receiver = struct { kind, id, index, pack_index, rank, declared, baseline };
 pub const ReceiverPlan = struct { receivers: []Receiver, … };
-pub fn buildReceiverPlan(allocator, cfg, hook_names, pack_scans, script_entries) !ReceiverPlan
+pub fn buildReceiverPlan(allocator, cfg, hook_names, pack_scans) !ReceiverPlan
 ```
 
 `buildReceiverPlan` is the **single** producer of dispatch order. Both the
@@ -129,9 +129,6 @@ before this change:
    path (`scanner.linkAndScan` sorts them).
 2. **Pack hooks** — packs in the order their pack dirs are scanned, and within a
    pack, stems ascending lexicographic.
-3. **Flow handlers** — entries with `event_priority` set first, descending by
-   priority; then the remainder in scanner order (numeric prefix, then
-   alphabetical). Ties inside either bucket keep scanner order.
 
 This sequence is the **baseline**. Everything in §4 is a stable perturbation of
 it.
@@ -226,48 +223,18 @@ byte-identical to what the previous assembler produced.
 sort key = (rank descending, baseline index ascending)   — stable sort
 ```
 
-That is: the baseline (§2.3) is resolved *first*, in full, including the flow
-tail's `event_priority` bucketing. Ranks are then applied over the resolved
+That is: the baseline (§2.3) is resolved *first*, in full. Ranks are then applied over the resolved
 baseline as the outer key. Concretely:
 
 - A rank `> 0` promotes a receiver ahead of every rank-`0` receiver, including
   ones in an earlier group. A pack hook can be made to run before a game-root
-  hook; a flow handler can be made to run before both.
+  hook.
 - A rank `< 0` demotes a receiver behind every rank-`0` receiver.
 - Two receivers with the same rank keep their baseline order.
 - Receivers nobody declared keep their baseline order relative to each other,
   always.
 
-### 4.3 How native ordering composes with the flow priority tail
-
-They compose as **baseline shaping** and **ranking**, and the two levels are not
-interchangeable:
-
-| | Flow `event_priority` | `.hooks.order` rank |
-| --- | --- | --- |
-| Declared in | `.flow.jsonc` (currently unreachable — §1) | `project.labelle` |
-| Scope | Flow handlers only, among themselves | Every receiver, all three groups |
-| Level | Shapes the **baseline** sequence | Outer sort key **over** the baseline |
-| Applies to | Group 3 only | Groups 1, 2 and 3 |
-
-So a flow with `priority = 100` sorts ahead of other flows but still after every
-game-root and pack hook — because it shapes the baseline, and the baseline puts
-the flow tail last. To move that flow ahead of a native hook, name it in
-`.hooks.order`; flow handlers have ids like any other receiver and are
-first-class there.
-
-This is the deliberate answer to *"do not silently promise a global priority
-while sorting only a subgroup"*: `event_priority` is documented as subgroup
-scoped and stays that way, and the one mechanism that *is* global is the one
-that says so. When both apply to the same flow handler, the rank is the outer
-key and the priority still orders it against equally-ranked flows.
-
-Migration: none is required, and none is forced. `event_priority` keeps working
-exactly as before. When a graph-form expression for flow priority returns, the
-recommendation is to keep it subgroup-scoped and point cross-group cases at
-`.hooks.order`, so there stays exactly one global mechanism.
-
-### 4.4 What the generated file shows
+### 4.3 What the generated file shows
 
 When — and only when — `.hooks.order` is non-empty, the emitter writes a
 rendered order comment immediately above `const GameHooks`:
@@ -279,7 +246,6 @@ rendered order comment immediately above `const GameHooks`:
 // receiver that returns `true` stops the walk.
 //   [0] rank  100 * packs/citizens/hooks/status_overlay_hooks
 //   [1] rank    0   hooks/animation_hooks
-//   [2] rank    0   scripts/flows/hit_counter
 // (* = rank declared in project.labelle `.hooks.order`)
 const GameHooks = engine.MergeHooks(AllHookPayloads, .{ … });
 ```
@@ -335,12 +301,9 @@ the build, not quietly revert to discovery order.
 
 - `test/hook_ordering_tests.zig` — default order preserved (including a proof
   that a *declared but rank-0* order emits the same sequence as no declaration
-  at all), cross-group promotion and demotion, mixed root/pack/flow groups, tie
+  at all), cross-group promotion and demotion, mixed root and pack groups, tie
   stability, type-tuple/instance-tuple agreement, the order comment's presence
   and absence, and both diagnostics.
-- `test/flow_scanner/handler_wiring_tests.zig` — the pre-existing flow-tail
-  priority and tie tests are unchanged and still pass, which is the regression
-  proof that the baseline was not disturbed.
 - `examples/hook-order` — a headless `.null`-backend example with two root hooks
   whose log lines make the execution sequence directly observable, and a
   `.hooks.order` that inverts the lexicographic default.

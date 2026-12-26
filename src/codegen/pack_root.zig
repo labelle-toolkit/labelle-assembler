@@ -12,8 +12,7 @@
 //! generated `main.zig` then reaches pack contents EXCLUSIVELY through
 //! `@import("pack__<prefix>")` — path-importing a pack file from the
 //! root module after this would be the "file exists in modules 'root'
-//! and 'pack__<prefix>'" compile error (the same dual-membership error
-//! the FlowNodes script promotion documents in `registries.zig`).
+//! and 'pack__<prefix>'" compile error.
 //!
 //! What the module's import table deliberately EXCLUDES is the wall:
 //! no `game` shim, no sibling packs. It INCLUDES the shared substrate —

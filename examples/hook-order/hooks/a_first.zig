@@ -1,7 +1,7 @@
 //! Receiver id: `hooks/a_first`.
 //!
 //! By the DEFAULT ordering contract this hook runs FIRST: game-root
-//! hooks come before pack hooks and flow handlers, and within the root
+//! hooks come before pack hooks, and within the root
 //! group stems are ordered lexicographically — `a_first` < `z_second`.
 //! That default is discovery-driven, which is exactly the problem
 //! labelle-assembler#723 addresses: nothing about "a" makes this hook

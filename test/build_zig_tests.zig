@@ -13,12 +13,6 @@ const SceneManifest = h.SceneManifest;
 const empty_scene_manifests = h.empty_scene_manifests;
 const PluginEvent = h.PluginEvent;
 const empty_plugin_events = h.empty_plugin_events;
-const PluginFlowNode = h.PluginFlowNode;
-const empty_plugin_flow_nodes = h.empty_plugin_flow_nodes;
-const PluginPinStyle = h.PluginPinStyle;
-const empty_plugin_pin_styles = h.empty_plugin_pin_styles;
-const PluginCoercion = h.PluginCoercion;
-const empty_plugin_coercions = h.empty_plugin_coercions;
 const GlobalEntries = h.GlobalEntries;
 const globalEntries = h.globalEntries;
 const testGuiRenderInterface = h.testGuiRenderInterface;
@@ -40,43 +34,6 @@ test "materials are one shared core module in desktop game and test imports" {
         "test_root.root_module.addImport(\"materials\", materials_mod)",
     }) |expected| try std.testing.expect(std.mem.indexOf(u8, out, expected) != null);
 }
-
-// ── PR #466 Finding 1: promoted scripts must not leave `target` undefined ──
-// The `android_target_alias` section (`const target =
-// <platform>_target;`) was emitted only under `plugins|ecs|gui`, but
-// `emitPromotedScriptModules` unconditionally emits `.target = target,`. A game
-// with promoted (FlowNodes-bearing) scripts and NO plugins/ECS/GUI therefore
-// referenced an UNDEFINED `target`. The guard now also fires on promoted scripts.
-// This shared guard covers BOTH the v2 and enum android routes.
-pub const PR466_FINDING1_TARGET_ALIAS = struct {
-    const promoted = [_]generate.PromotedScript{
-        .{ .module_name = "script__demo", .rel_path = "demo.zig" },
-    };
-
-    fn expectDefinesTarget(out: []const u8) !void {
-        // The promoted-script module decl references `target`…
-        try std.testing.expect(std.mem.indexOf(u8, out, ".target = target,") != null);
-        // …and the alias that DEFINES it must now be present.
-        try std.testing.expect(std.mem.indexOf(u8, out, "const target = android_target;") != null);
-        // Sanity: the generated build.zig still parses.
-        const dup = try std.testing.allocator.dupeSentinel(u8, out, 0);
-        defer std.testing.allocator.free(dup);
-        var ast = try std.zig.Ast.parse(std.testing.allocator, dup, .{});
-        defer ast.deinit(std.testing.allocator);
-        try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
-    }
-
-    test "v2 android: promoted scripts + no plugins/ecs/gui still defines `target`" {
-        const out = try h.genBgfxV2BuildZig(std.testing.allocator, .{
-            .name = "anchor-game",
-            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
-            .platform = .android,
-            .ecs = .mock,
-        }, .{ .promoted_scripts = &promoted });
-        defer std.testing.allocator.free(out);
-        try expectDefinesTarget(out);
-    }
-};
 
 // ── PR #466 Finding 3: the v2 backend build hook is staged as a sibling ──
 // The generated v2 android build.zig `@import`s `backend_build_hook.zig`; the

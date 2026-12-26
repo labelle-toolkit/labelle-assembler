@@ -177,8 +177,6 @@ pub fn build(b: *std.Build) void {
     const assembler_version: []const u8 = b.option([]const u8, "assembler_version", "Assembler release version for scaffolding and bundled packages") orelse "0.0.0-dev";
 
     const zspec_dep = b.dependency("zspec", .{ .target = target, .optimize = optimize });
-    const flow_codegen_dep = b.dependency("flow_codegen", .{ .target = target, .optimize = optimize });
-    const flow_codegen_module = flow_codegen_dep.module("flow_codegen");
 
     const options = b.addOptions();
     options.addOption([]const u8, "cli_version", cli_version);
@@ -207,7 +205,6 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
     generator_module.addOptions("build_options", options);
-    generator_module.addImport("flow_codegen", flow_codegen_module);
 
     // ── Assembler binary ───────────────────────────────────────────────
     const assembler_exe = b.addExecutable(.{
@@ -219,7 +216,6 @@ pub fn build(b: *std.Build) void {
         }),
     });
     assembler_exe.root_module.addOptions("build_options", options);
-    assembler_exe.root_module.addImport("flow_codegen", flow_codegen_module);
     // Originally added for the sidecars' `generated_at` timestamp
     // (`clock_gettime` through libc). That field is gone (#859), but libc
     // stays linked: dropping it would change how the release binaries link
@@ -251,7 +247,6 @@ pub fn build(b: *std.Build) void {
         }),
     });
     src_tests.root_module.addOptions("build_options", options);
-    src_tests.root_module.addImport("flow_codegen", flow_codegen_module);
     src_tests.root_module.link_libc = true; // see assembler_exe comment above
     test_step.dependOn(&b.addRunArtifact(src_tests).step);
     const provider_settings_tests = b.addTest(.{ .root_module = src_tests.root_module, .filters = &.{ "provider settings:", "parseProjectConfig:", "loadFromDir:", "loadPack" } });
@@ -268,7 +263,6 @@ pub fn build(b: *std.Build) void {
         }),
     });
     bin_tests.root_module.addOptions("build_options", options);
-    bin_tests.root_module.addImport("flow_codegen", flow_codegen_module);
     bin_tests.root_module.link_libc = true; // see assembler_exe comment above
     test_step.dependOn(&b.addRunArtifact(bin_tests).step);
 
@@ -299,7 +293,6 @@ pub fn build(b: *std.Build) void {
     assertMaterialTestRootCoverage(b);
     const material_tests = b.addTest(.{ .root_module = b.createModule(.{ .root_source_file = b.path("src/material_test_root.zig"), .target = target, .optimize = optimize }) });
     material_tests.root_module.addOptions("build_options", options);
-    material_tests.root_module.addImport("flow_codegen", flow_codegen_module);
     material_tests.root_module.link_libc = true;
     const material_test_run = b.addRunArtifact(material_tests);
     const material_test_step = b.step("test-materials", "Validate material JSON, descriptor generation and build wiring");
@@ -349,7 +342,6 @@ pub fn build(b: *std.Build) void {
         .filters = &cache_filters,
     });
     cache_src_tests.root_module.addOptions("build_options", options);
-    cache_src_tests.root_module.addImport("flow_codegen", flow_codegen_module);
     cache_src_tests.root_module.link_libc = true;
     test_cache_step.dependOn(&b.addRunArtifact(cache_src_tests).step);
 
@@ -363,7 +355,6 @@ pub fn build(b: *std.Build) void {
         .filters = &cache_filters,
     });
     cache_bin_tests.root_module.addOptions("build_options", options);
-    cache_bin_tests.root_module.addImport("flow_codegen", flow_codegen_module);
     cache_bin_tests.root_module.link_libc = true;
     test_cache_step.dependOn(&b.addRunArtifact(cache_bin_tests).step);
 
@@ -381,7 +372,6 @@ pub fn build(b: *std.Build) void {
             .imports = &.{
                 .{ .name = "generator", .module = generator_module },
                 .{ .name = "zspec", .module = zspec_dep.module("zspec") },
-                .{ .name = "flow_codegen", .module = flow_codegen_module },
                 .{ .name = "test_options", .module = test_options_module },
             },
         }),
@@ -389,11 +379,8 @@ pub fn build(b: *std.Build) void {
     scanner_link_tests.root_module.link_libc = true;
     test_cache_step.dependOn(&b.addRunArtifact(scanner_link_tests).step);
 
-    // BDD-style tests from test/. Each test target gets `generator`,
-    // `zspec`, and `flow_codegen` so any future test file can reach
-    // them without further build.zig churn. flow_codegen is cheap to
-    // attach (pure-Zig sub-package, no native deps) so the blanket
-    // import isn't an unwanted runtime cost.
+    // BDD-style tests from test/. Each test target gets `generator`
+    // and `zspec`.
     const apk_abi_target = b.resolveTargetQuery(.{ .cpu_arch = .aarch64, .os_tag = .linux, .abi = .android });
     const apk_abi_module = b.createModule(.{
         .root_source_file = b.path("test/fixtures/apk_runtime_compile.zig"),
@@ -461,10 +448,10 @@ pub fn build(b: *std.Build) void {
         // + emission assertions that pack components/events/prefabs reach the
         // generated registries.
         "test/pack_scan_tests.zig",
-        // flow_scanner test shim — re-exports per-domain test sections
-        // from `test/flow_scanner/*.zig` so a single zspec dispatcher
-        // walks them all. The split was issue #185 (was 2445 lines).
-        "test/flow_scanner_tests.zig",
+        // The generated `game.zig` module (`@import("game")`) and its wiring.
+        "test/game_shim_tests.zig",
+        // `PluginEvents` / `GameEvents` / `AllHookPayloads` emission.
+        "test/plugin_events_tests.zig",
         // labelle-engine#578 — engine-side extension to
         // `discoverPluginEvents` (engine pass walks
         // `labelle-engine/src/root.zig` for `pub const Events`).
@@ -484,7 +471,7 @@ pub fn build(b: *std.Build) void {
         // docs/design/hook-handler-ordering.md): the default sequence is
         // preserved (including a byte-identical proof that a rank-0
         // declaration is a no-op), `.hooks.order` ranks cross the
-        // root/pack/flow group boundary, undeclared receivers keep their
+        // root/pack group boundary, undeclared receivers keep their
         // relative order, the type tuple and the instance tuple stay
         // index-aligned, and a bad declaration is a hard error.
         "test/hook_ordering_tests.zig",
@@ -527,7 +514,6 @@ pub fn build(b: *std.Build) void {
                 .imports = &.{
                     .{ .name = "generator", .module = generator_module },
                     .{ .name = "zspec", .module = zspec_dep.module("zspec") },
-                    .{ .name = "flow_codegen", .module = flow_codegen_module },
                     .{ .name = "test_options", .module = test_options_module },
                 },
             }),

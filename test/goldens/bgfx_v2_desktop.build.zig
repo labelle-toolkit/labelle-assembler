@@ -14,8 +14,7 @@ pub fn build(b: *std.Build) void {
     const engine_mod = engine_dep.module("engine");
 
     // `game` module — local shim (game.zig) re-exporting engine's `Game`
-    // and `EntityId` so generated flow files at `scripts/flows/*.zig`
-    // can `@import("game")`. See labelle-assembler#116.
+    // and `EntityId` as `@import("game")`. See labelle-assembler#116.
     const game_mod = b.createModule(.{
         .root_source_file = b.path("game.zig"),
         .target = target,

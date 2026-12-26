@@ -94,84 +94,6 @@ pub fn sanitizeExeName(allocator: std.mem.Allocator, name: []const u8) ![]const 
     return buf.toOwnedSlice(allocator);
 }
 
-/// Emit one `const <named>_mod = b.createModule(...)` per FlowNodes-bearing
-/// game script (labelle-assembler#240 Gap 2), plus an
-/// `overrideImport(game_mod, "<named>", <named>_mod)` so the shim's
-/// `PluginFlowNodes` can `@import("<named>")`.
-///
-/// The promoted module's `.imports` table mirrors a game script's import
-/// surface as seen from the root module: `labelle-core`, `labelle-gfx`,
-/// `labelle-engine`, the four backend modules, every plugin (each by its
-/// project.labelle `.name`, since game scripts `@import("<plugin>")` by
-/// that name), and — when present — `ecs_backend` / `gui_backend`. This is
-/// the exact set the exe/root module exposes, so a script's own
-/// `@import("labelle-engine")` / `@import("box2d")` resolves identically
-/// whether the file is path-imported by the root module or rooted in its
-/// own named module.
-///
-/// Must be called AFTER the deps/backend/ecs/gui/plugin module variables
-/// (`core_mod`, `engine_mod`, `backend_gfx`, `ecs_mod`, `gui_mod`,
-/// `plugin_<name>_mod`) and `game_mod` are all in scope, and BEFORE the
-/// exe/tests modules that import the named modules are created.
-fn emitPromotedScriptModules(
-    w: anytype,
-    cfg: ProjectConfig,
-    promoted_scripts: []const scan.PromotedScript,
-    constants: bool,
-    i18n: bool,
-) !void {
-    if (promoted_scripts.len == 0) return;
-    try w.writeByte('\n');
-    try w.writeAll("    // Named modules for FlowNodes-bearing game scripts (#240 Gap 2).\n");
-    for (promoted_scripts) |s| {
-        try w.print("    const {s}_mod = b.createModule(.{{\n", .{s.module_name});
-        try w.print("        .root_source_file = b.path(\"scripts/{s}\"),\n", .{s.rel_path});
-        try w.writeAll("        .target = target,\n");
-        try w.writeAll("        .optimize = optimize,\n");
-        try w.writeAll("        .imports = &.{\n");
-        try w.writeAll("            .{ .name = \"labelle-core\", .module = core_mod },\n");
-        try w.writeAll("            .{ .name = \"labelle-gfx\", .module = gfx_mod },\n");
-        try w.writeAll("            .{ .name = \"labelle-engine\", .module = engine_mod },\n");
-        try w.writeAll("            .{ .name = \"backend_gfx\", .module = backend_gfx },\n");
-        try w.writeAll("            .{ .name = \"backend_input\", .module = backend_input },\n");
-        try w.writeAll("            .{ .name = \"backend_audio\", .module = backend_audio },\n");
-        try w.writeAll("            .{ .name = \"backend_window\", .module = backend_window },\n");
-        if (cfg.ecs != .mock) {
-            try w.writeAll("            .{ .name = \"ecs_backend\", .module = ecs_mod },\n");
-        }
-        if (cfg.hasGui()) {
-            try w.writeAll("            .{ .name = \"gui_backend\", .module = gui_mod },\n");
-        }
-        for (cfg.plugins) |plugin| {
-            try w.print("            .{{ .name = \"{s}\", .module = plugin_{s}_mod }},\n", .{ plugin.name, plugin.name });
-        }
-        if (constants) try w.writeAll("            .{ .name = \"constants\", .module = constants_mod },\n");
-        if (i18n) try w.writeAll("            .{ .name = \"i18n\", .module = i18n_mod },\n");
-        try w.writeAll("        },\n");
-        try w.writeAll("    });\n");
-        // The `game` module (shim) reaches the script via the named import
-        // too. `overrideImport` rather than `addImport` keeps the GPA-leak
-        // avoidance consistent with the plugin wiring above; it's a no-op
-        // if the shim doesn't reference this particular module.
-        try w.print("    overrideImport(game_mod, \"{s}\", {s}_mod);\n", .{ s.module_name, s.module_name });
-    }
-}
-
-/// Emit `<artifact>.root_module.addImport("<named>", <named>_mod)` for
-/// every promoted game-script module (labelle-assembler#240 Gap 2), so
-/// the exe/wasm/lib/test root module can `@import("<named>")` from
-/// main.zig's `AllScripts` + `PluginFlowNodes`. `artifact` is the build
-/// variable name (`exe`, `wasm`, `lib`, or `test_root`).
-fn emitPromotedScriptImports(
-    w: anytype,
-    artifact: []const u8,
-    promoted_scripts: []const scan.PromotedScript,
-) !void {
-    for (promoted_scripts) |s| {
-        try w.print("    {s}.root_module.addImport(\"{s}\", {s}_mod);\n", .{ artifact, s.module_name, s.module_name });
-    }
-}
-
 /// Emit the `constants` module (RFC-CONSTANTS phase 1): a pure-data module
 /// rooted at the generated `constants.zig`. No imports of its own -- it is
 /// nested `pub const` declarations and nothing else -- which is why this is
@@ -252,7 +174,7 @@ fn emitLibPluginDataImports(w: anytype, lib_plugin_names: []const []const u8, co
 /// `packs/<name>/__pack_root.zig`.
 ///
 /// The import table is the pack isolation contract. It mirrors
-/// `emitPromotedScriptModules`' surface — engine/core/gfx, the four backend
+/// a game script's surface — engine/core/gfx, the four backend
 /// modules, `ecs_backend`/`gui_backend` when wired, and every decl-module
 /// plugin (plugins are the sanctioned inter-domain surface; FP's packs route
 /// worker access through `worker_controller`'s citizens surface by design) —
@@ -829,14 +751,6 @@ pub const BuildZigOptions = struct {
     /// without constants/i18n, which is when root.zig even computes this)
     /// keep a byte-identical build.zig.
     lib_plugin_names: []const []const u8 = &.{},
-    /// Game scripts promoted to NAMED build-system modules because they
-    /// export `pub const FlowNodes` (labelle-assembler#240 Gap 2). Each
-    /// gets a `b.createModule` decl wired into BOTH the exe/root and
-    /// `game` modules so `@import("<named>")` resolves from either side
-    /// without the file landing in two modules at once. Defaults to
-    /// empty — projects with no FlowNodes-bearing scripts (the common
-    /// case) emit nothing here and keep their byte-identical build.zig.
-    promoted_scripts: []const scan.PromotedScript = &.{},
     /// Light packs promoted to per-pack build modules (assembler#498
     /// PR 2, "wire the wall"). One `pack__<prefix>_mod` createModule per
     /// entry (rooted at the generated `packs/<name>/__pack_root.zig`,
@@ -939,7 +853,7 @@ fn androidNeedsAppImport(m: manifest_v2.BackendManifestV2, cfg: ProjectConfig) b
 /// alias can never go missing for one of them (PR #466 Finding 1, PR #733
 /// review: a materials-only game passes `target` to `material_build.zig`).
 fn needsTargetAlias(cfg: ProjectConfig, opts: BuildZigOptions) bool {
-    return cfg.plugins.len > 0 or cfg.ecs != .mock or cfg.hasGui() or opts.promoted_scripts.len > 0 or
+    return cfg.plugins.len > 0 or cfg.ecs != .mock or cfg.hasGui() or
         opts.constants or opts.i18n or opts.pack_modules.len > 0 or opts.materials.len != 0;
 }
 
@@ -1035,11 +949,8 @@ pub fn generateBuildZig(allocator: std.mem.Allocator, cfg: ProjectConfig, opts: 
 
     if (cfg.platform == .android) {
         // `target` (the alias for `android_target`) is consumed by the deps/plugin
-        // decls AND by `emitPromotedScriptModules` (`.target = target`). Include the
-        // promoted-scripts condition so `target` is defined whenever any consumer
-        // needs it — a promoted-scripts + no-plugin/ECS/GUI android game previously
-        // emitted an undefined `target` (PR #466 Finding 1); a materials-only game
-        // likewise (PR #733 review).
+        // decls. Define it whenever any consumer needs it: a materials-only game
+        // would otherwise emit an undefined `target` (PR #733 review).
         if (needsTargetAlias(cfg, opts)) {
             try tpl.writeSection(build_zig_tmpl, "android_target_alias", w);
         }
@@ -1172,26 +1083,9 @@ pub fn generateBuildZig(allocator: std.mem.Allocator, cfg: ProjectConfig, opts: 
         }
     }
 
-    // ── Named-module promotion for FlowNodes-bearing game scripts ──
-    // (labelle-assembler#240 Gap 2). A game script that exports
-    // `pub const FlowNodes` is referenced from BOTH the root module
-    // (main.zig's `AllScripts` for hook registration) AND the `game`
-    // module (the shim's `PluginFlowNodes`). Path-importing the same
-    // file from two module roots is a hard Zig error
-    // ("file exists in modules 'root' and 'game'"). Promoting it to a
-    // standalone NAMED module sidesteps that: the file is the root of
-    // its own module, and every consumer reaches it via
-    // `@import("<named>")`. Here we declare the module and wire it into
-    // `game_mod`; the exe/tests root modules pick it up via the
-    // `addImport` calls emitted after their creation below. The module
-    // mirrors a game script's import surface (engine + every plugin +
-    // ecs/gui backends) so the script's own `@import("labelle-engine")`
-    // / `@import("<plugin>")` resolve exactly as they do when the file
-    // is path-imported by the root module.
-    // Generated data modules FIRST: promoted-script and pack modules import
-    // them, so `constants_mod` / `i18n_mod` must already be in scope. A
-    // FlowNodes-bearing script or a pack script reading its own constants
-    // compiles under its own module, whose import table does not inherit
+    // Generated data modules FIRST: pack modules import them, so
+    // `constants_mod` / `i18n_mod` must already be in scope. A pack script
+    // reading its own constants compiles under its own module, whose import table does not inherit
     // game_mod's -- without these entries, valid `@import("constants")` in
     // exactly the sources the usage scanner covers failed to resolve.
     try materials.emit(w, opts.materials, if (opts.is_tests_target or std.mem.eql(u8, cfg.backendName(), "null")) "tests" else @tagName(cfg.platform), opts.material_toolchain orelse materials.toolchain(cfg));
@@ -1200,13 +1094,11 @@ pub fn generateBuildZig(allocator: std.mem.Allocator, cfg: ProjectConfig, opts: 
     // In-project lib plugin modules pick the data modules up here — after
     // the decls above, before any artifact builds the plugins (#786 friction 1).
     try emitLibPluginDataImports(w, opts.lib_plugin_names, opts.constants, opts.i18n);
-    try emitPromotedScriptModules(w, cfg, opts.promoted_scripts, opts.constants, opts.i18n);
 
-    // Per-pack modules (assembler#498 PR 2) — declared beside the promoted
-    // script modules, before any target artifact that imports them.
+    // Per-pack modules (assembler#498 PR 2) — declared before any
+    // target artifact that imports them.
     try emitPackModules(w, cfg, opts.pack_modules, opts.constants, opts.i18n);
     if (opts.materials.len != 0) {
-        for (opts.promoted_scripts) |script| try w.print("    {s}_mod.addImport(\"materials\", materials_mod);\n", .{script.module_name});
         for (opts.pack_modules) |pack| try w.print("    pack__{s}_mod.addImport(\"materials\", materials_mod);\n", .{pack.prefix});
     }
 
@@ -1233,8 +1125,6 @@ pub fn generateBuildZig(allocator: std.mem.Allocator, cfg: ProjectConfig, opts: 
 
         try tpl.writeSection(build_zig_tmpl, "wasm_exe_end", w);
 
-        // Promoted game-script modules → wasm root module (#240 Gap 2).
-        try emitPromotedScriptImports(w, "wasm", opts.promoted_scripts);
         try emitConstantsImport(w, "wasm", opts.constants);
         try materials.emitImport(w, opts.materials, "wasm");
         try emitI18nImport(w, "wasm", opts.i18n);
@@ -1317,8 +1207,6 @@ pub fn generateBuildZig(allocator: std.mem.Allocator, cfg: ProjectConfig, opts: 
 
         try tpl.writeSection(build_zig_tmpl, "android_exe_end", w);
 
-        // Promoted game-script modules → Android lib root module (#240 Gap 2).
-        try emitPromotedScriptImports(w, "lib", opts.promoted_scripts);
         try emitConstantsImport(w, "lib", opts.constants);
         try materials.emitImport(w, opts.materials, "lib");
         try emitI18nImport(w, "lib", opts.i18n);
@@ -1392,10 +1280,6 @@ pub fn generateBuildZig(allocator: std.mem.Allocator, cfg: ProjectConfig, opts: 
             // resource compiler handles the .rc from any host.
             try w.writeAll(windows_icon_resource_block);
 
-            // Wire each promoted game-script module into the exe's root
-            // module so main.zig's `AllScripts` + `PluginFlowNodes` can
-            // `@import("<named>")` (labelle-assembler#240 Gap 2).
-            try emitPromotedScriptImports(w, "exe", opts.promoted_scripts);
             try emitConstantsImport(w, "exe", opts.constants);
             try materials.emitImport(w, opts.materials, "exe");
             try emitI18nImport(w, "exe", opts.i18n);
@@ -1441,12 +1325,6 @@ pub fn generateBuildZig(allocator: std.mem.Allocator, cfg: ProjectConfig, opts: 
         try tpl.writeSection(build_zig_tmpl, "tests_game_import", w);
         try tpl.writeSection(build_zig_tmpl, "tests_end", w);
 
-        // Wire promoted game-script modules into the test root module too
-        // — the merged `AllScripts` block compiles into the test binary
-        // exactly as it does the exe (labelle-assembler#240 Gap 2). The
-        // tests target (issue #83) shares this codepath, so its
-        // `__tests_root.zig` reaches the same named modules.
-        try emitPromotedScriptImports(w, "test_root", opts.promoted_scripts);
         try emitConstantsImport(w, "test_root", opts.constants);
         try materials.emitImport(w, opts.materials, "test_root");
         try emitI18nImport(w, "test_root", opts.i18n);
@@ -1861,7 +1739,7 @@ test "emitPluginBuildSteps: the per-OS shape — artifact-less chaining, library
 test "generateBuildZig: a materials-only Android game defines `target` before material_build.zig consumes it (#733 review)" {
     // The cross-compile header defines only `android_target`; the
     // bare `target` name exists solely via the guarded alias section. A game
-    // with NO plugins/ECS/GUI/promoted scripts but a `materials/` directory
+    // with NO plugins/ECS/GUI but a `materials/` directory
     // emits `material_build.zig".create(b, target, ...)` — so the alias must be
     // emitted for it. Assert the MECHANISM: the alias line is present exactly
     // when materials are, and every `target` use is preceded by its definition.

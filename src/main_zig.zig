@@ -55,11 +55,6 @@ const preview = @import("codegen/preview.zig");
 // ── Scan: plugin discovery types + helpers (codegen/scan.zig) ────
 pub const PluginEvent = scan.PluginEvent;
 pub const PluginEvents = scan.PluginEvents;
-pub const PluginFlowNode = scan.PluginFlowNode;
-pub const PluginPinStyle = scan.PluginPinStyle;
-pub const PluginCoercion = scan.PluginCoercion;
-pub const PluginFlowDecls = scan.PluginFlowDecls;
-pub const PromotedScript = scan.PromotedScript;
 /// Pack dir-scan result (Packs RFC §4, #439). Threaded into codegen via
 /// `main_template.pack_scans` so the registry block-writers can register a
 /// pack's components/events/prefabs into the unified game-root registries.
@@ -80,10 +75,6 @@ pub const detectUngatedEmits = scan.detectUngatedEmits;
 /// `plugin.labelle` `.consumes_events` entry to its discovered event so
 /// the qualified tag can join the `force_consumed` set.
 pub const resolveDeclaredConsume = scan.resolveDeclaredConsume;
-pub const discoverPluginFlowDecls = scan.discoverPluginFlowDecls;
-pub const collectPromotedScripts = scan.collectPromotedScripts;
-pub const freePromotedScripts = scan.freePromotedScripts;
-pub const dedupePinStyles = scan.dedupePinStyles;
 
 // ── Resource loader: `LoadStyle` is part of the standalone helper's
 //    public surface (passed to `emitResourceLoad` by lifecycle siblings

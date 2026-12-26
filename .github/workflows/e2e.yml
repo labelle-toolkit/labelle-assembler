@@ -233,7 +233,7 @@ jobs:
           # generator is pinned to an older release that predates the
           # `.null` Backend variant, so `labelle generate` would fail at
           # the project.labelle parse step. Same recipe as the null /
-          # flows-smoke / plugin-controllers steps below.
+          # game-module / plugin-controllers steps below.
           $ASM generate --project-root .
 
           # Codegen assertions — fail loudly if lazy-inference regresses
@@ -468,72 +468,34 @@ jobs:
           fi
           echo "PASS: null headless example ran 5 frames and exited cleanly"
 
-      # Smoke test for the Flows end-to-end compile loop
-      # (labelle-gui#96). Exercises the full pipeline shipped by
-      # labelle-gui#94/#101/#102 + labelle-engine#541 + labelle-assembler
-      # #115/#117:
+      # The generated `game` module (labelle-assembler#1025): a hook casts its
+      # `game_ptr` to `@import("game").Game`, which has to be the project's own
+      # AssembledGame. With the default `engine.Game` its reads land on the
+      # wrong offsets and fault. Headless on labelle-null.
       #
-      #   .flow.zon (4-node graph) → flow_scanner → flow_codegen.renderFlowZig
-      #     → emitted scripts/flows/tick.zig → "game" module re-export
-      #     → Game.getComponent / Game.setField / game.preview.emitNodeEntered
-      #     → linked into the generated game binary
-      #
-      # Invokes the assembler binary directly (same recipe as the null
-      # step above) — labelle-cli's bundled generator module is pinned
-      # to an older release and routing through `labelle generate` is
-      # unnecessary friction here.
-      #
-      # Backend: `.null` (labelle-assembler#520). This fixture tests FLOW
-      # CODEGEN, not rendering, so it targets the backend-agnostic
-      # headless backend — generate + build need no display / GL context.
-      # The binary also RUNS headless: the `tick` flow reads the game
-      # through its `game_ptr` (`game.getComponent` on the entity_created
-      # payload). That used to fault in the ecs (`alive.contains`) because
-      # the `game` shim typed the pointer as the default `engine.Game`
-      # instead of the project's AssembledGame (labelle-assembler#1025).
-      # The `.labelle/tests/` target compiles `tests/game_shim_test.zig`,
-      # which instantiates the tests shim's `Game` against this engine, so
-      # a drift in `engine.GameConfig`'s parameters fails here.
-      - name: Generate + build + run the flows-smoke example
+      # The `.labelle/tests/` target compiles `tests/game_module_test.zig`,
+      # which instantiates the tests module's `Game` against this engine, so a
+      # drift in `engine.GameConfig`'s parameters fails here.
+      - name: Generate + build + run the game-module example
         run: |
-          cd labelle-assembler/examples/flows-smoke
+          cd labelle-assembler/examples/game-module
           ASM=$GITHUB_WORKSPACE/labelle-assembler/zig-out/bin/labelle-assembler
 
-          # `.null` is an EXTRACTED external backend (#386 Phase 6c): its
-          # `backend.manifest.zon` must be in the package cache before
-          # `generate` can splice the codegen. Populate it explicitly so
-          # this fixture is self-sufficient / order-independent instead of
-          # relying on an earlier example's `ensureCache`. (See the
-          # asset-streaming-smoke step above for the full rationale.)
+          # Explicit install: the backend package has to be in the cache before
+          # `generate` can read its manifest.
           $ASM install --project-root .
-
           $ASM generate --project-root .
-
-          # Asserted output of the flow_scanner pass — fails loudly here
-          # if a regression silently disables the scanner.
-          test -f scripts/flows/tick.zig
-          test -f .labelle/null_desktop/scripts/flows/tick.zig
-
-          # Game-script CustomNode (labelle-assembler#240) — the
-          # `custom.flow.jsonc` references `logger.log_i32`, a FlowNode
-          # declared in `scripts/logger.zig`. Assert the flow lowered AND
-          # that the named-module promotion (#240 Gap 2) + shim
-          # `PluginFlowNodes` (#240 Gap 1) landed in the generated build.
-          test -f scripts/flows/custom.zig
-          test -f .labelle/null_desktop/scripts/flows/custom.zig
-          # Call reaches `impl` through `@TypeOf(...)` so Zig doesn't UFCS-bind
-          # the FlowNode value as impl's first arg (flow-codegen#28). Since
-          # flow-codegen v0.4.0 the call goes through `__flowCommand(impl,
-          # .{ game, ... })` instead of `impl(game, ...)`.
-          grep -qF "__flowCommand(@TypeOf(game_mod.PluginFlowNodes.logger__log_i32).impl, .{ game" .labelle/null_desktop/scripts/flows/custom.zig
-          # Shim exposes PluginFlowNodes via the NAMED module (Gap 1+2).
-          grep -q 'pub const PluginFlowNodes = struct' .labelle/null_desktop/game.zig
-          grep -q 'logger__log_i32 = @import("script__logger")' .labelle/null_desktop/game.zig
-          # build.zig declares + wires the named module.
-          grep -q 'const script__logger_mod = b.createModule' .labelle/null_desktop/build.zig
-          grep -q 'overrideImport(game_mod, "script__logger"' .labelle/null_desktop/build.zig
-          # #1025: the shim exports the project's AssembledGame.
+          # #1025: the module exports the project's AssembledGame.
           grep -qF 'pub const Game = if (@hasDecl(@import("root"), "Game")) @import("root").Game else engine.Game;' .labelle/null_desktop/game.zig
+
+          # A project that still has a node flow is refused, by file name, and
+          # nothing is generated (#1065).
+          mkdir -p scripts/flows && echo '{}' > scripts/flows/old.flow.jsonc
+          if $ASM generate --project-root . 2> flow.log; then
+            echo "::error::a project with a node flow was not refused"; exit 1
+          fi
+          grep -q 'scripts/flows/old.flow.jsonc' flow.log
+          rm -r scripts flow.log
 
           cd .labelle/null_desktop
 
@@ -550,10 +512,13 @@ jobs:
             sed -i "s/${BAD}/${GOOD}/" build.zig.zon
           fi
           zig build
-          LABELLE_NULL_FRAMES=10 ./zig-out/bin/flows_smoke
+          LABELLE_NULL_FRAMES=10 ./zig-out/bin/game_module > run.log 2>&1 || { cat run.log; exit 1; }
+          cat run.log
+          # The scene places the entity at x = 100; the hook moved the live one.
+          grep -qF "[game-module] nudged to x=101 timers=0" run.log
 
           # The tests target: same fixFingerprint dance, then compile and
-          # run tests/game_shim_test.zig against the tests `game` shim.
+          # run tests/game_module_test.zig against the tests `game` module.
           cd ../tests
           set +e
           ERR=$(zig build test 2>&1)

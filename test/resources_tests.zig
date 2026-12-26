@@ -13,12 +13,6 @@ const SceneManifest = h.SceneManifest;
 const empty_scene_manifests = h.empty_scene_manifests;
 const PluginEvent = h.PluginEvent;
 const empty_plugin_events = h.empty_plugin_events;
-const PluginFlowNode = h.PluginFlowNode;
-const empty_plugin_flow_nodes = h.empty_plugin_flow_nodes;
-const PluginPinStyle = h.PluginPinStyle;
-const empty_plugin_pin_styles = h.empty_plugin_pin_styles;
-const PluginCoercion = h.PluginCoercion;
-const empty_plugin_coercions = h.empty_plugin_coercions;
 const GlobalEntries = h.GlobalEntries;
 const globalEntries = h.globalEntries;
 const testGuiRenderInterface = h.testGuiRenderInterface;
@@ -45,7 +39,7 @@ pub const RESOURCES = struct {
                 .{ .name = "characters", .json = "assets/characters.json", .texture = "assets/characters.png", .lazy = false },
                 .{ .name = "tiles", .json = "assets/tiles.json", .texture = "assets/tiles.png", .lazy = false },
             },
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         // Resources are embedded via @embedFile + loadAtlasFromMemory
@@ -63,7 +57,7 @@ pub const RESOURCES = struct {
             .name = "test-game",
             .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "loadAtlasFromMemory") == null);
@@ -78,7 +72,7 @@ pub const RESOURCES = struct {
             .resources = &.{
                 .{ .name = "characters", .json = "assets/characters.json", .texture = "assets/characters.png", .lazy = true },
             },
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "registerAtlasFromMemory(\"characters\"") != null);
@@ -101,7 +95,7 @@ pub const RESOURCES = struct {
             .resources = &.{
                 .{ .name = "characters", .json = "assets/characters.json", .texture = "assets/characters.png" },
             },
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "loadAtlasFromMemory(\"characters\"") != null);
@@ -138,7 +132,7 @@ pub const WEB_ASTC_FALLBACK = struct {
             .platform = .wasm,
             .ecs = .mock,
             .resources = resources,
-        }, h.bgfx_wasm_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, h.bgfx_wasm_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
     }
 
     test "bgfx wasm main: helper once at file scope, atlas picks ASTC-or-PNG after initWindow" {
@@ -175,7 +169,7 @@ pub const WEB_ASTC_FALLBACK = struct {
             .resources = &.{
                 .{ .name = "tiles", .json = "assets/tiles.json", .texture = "assets/tiles.astc", .texture_fallback = "assets/tiles.png", .lazy = true },
             },
-        }, h.acme_callback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, h.acme_callback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, main_zig, helper_sig));
@@ -211,7 +205,7 @@ pub const RESOURCE_EMISSION = struct {
             .resources = &.{
                 .{ .name = "world", .json = "atlases/world.json", .texture = "atlases/world.png", .lazy = false },
             },
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "loadAtlasFromMemory(\"world\"") != null);
@@ -234,7 +228,7 @@ pub const RESOURCE_EMISSION = struct {
             .resources = &.{
                 .{ .name = "portrait", .image = "assets/portrait.png", .lazy = false },
             },
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "g.assets.register(\"portrait\", .image, \".png\", @embedFile(\"assets/portrait.png\"))") != null);
@@ -252,7 +246,7 @@ pub const RESOURCE_EMISSION = struct {
             .resources = &.{
                 .{ .name = "banner", .image = "assets/banner.png", .lazy = true },
             },
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "g.assets.register(\"banner\", .image, \".png\", @embedFile(\"assets/banner.png\"))") != null);
@@ -273,7 +267,7 @@ pub const RESOURCE_EMISSION = struct {
             .resources = &.{
                 .{ .name = "logo", .image = "assets/logo.png", .lazy = false },
             },
-        }, h.acme_callback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, h.acme_callback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "@panic(\"failed to register image: logo\")") != null);
@@ -292,7 +286,7 @@ pub const RESOURCE_EMISSION = struct {
             .resources = &.{
                 .{ .name = "sky", .image = "assets/sky.astc", .lazy = true },
             },
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "g.assets.register(\"sky\", .image, \".astc\", @embedFile(\"assets/sky.astc\"))") != null);
@@ -312,7 +306,7 @@ pub const RESOURCE_EMISSION = struct {
                 .{ .name = "click", .sound = "audio/click.wav", .lazy = false },
                 .{ .name = "ui_font", .font = "fonts/ui.ttf", .lazy = false },
             },
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "try g.loadAtlasFromMemory(\"world\", @embedFile(\"atlases/world.json\"), @embedFile(\"atlases/world.png\"), \".png\");") != null);
@@ -330,7 +324,7 @@ pub const RESOURCE_EMISSION = struct {
             .resources = &.{
                 .{ .name = "bad", .image = "assets/portrait.wav", .lazy = false },
             },
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         try std.testing.expectError(error.UnsupportedResourceExtension, result);
     }
 
@@ -347,7 +341,7 @@ pub const RESOURCE_EMISSION = struct {
             .resources = &.{
                 .{ .name = "logo", .image = "assets/Logo.PNG", .lazy = true },
             },
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "g.assets.register(\"logo\", .image, \".png\", @embedFile(\"assets/Logo.PNG\"))") != null);
@@ -370,7 +364,7 @@ pub const RESOURCE_EMISSION = struct {
                 .{ .name = "logo", .image = "assets/logo.png", .lazy = false },
                 .{ .name = "logo", .image = "assets/logo_alt.png", .lazy = false },
             },
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         try std.testing.expectError(error.DuplicateResourceName, result);
     }
 
@@ -388,7 +382,7 @@ pub const RESOURCE_EMISSION = struct {
                 .{ .name = "hero", .json = "assets/hero.json", .texture = "assets/hero.png", .lazy = false },
                 .{ .name = "hero", .image = "assets/hero_portrait.png", .lazy = false },
             },
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         try std.testing.expectError(error.DuplicateResourceName, result);
     }
 
@@ -405,7 +399,7 @@ pub const RESOURCE_EMISSION = struct {
                 .{ .name = "logo", .image = "assets/logo.png", .lazy = true },
                 .{ .name = "logo_hud", .image = "assets/logo.png", .lazy = true },
             },
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "g.assets.register(\"logo\", .image,") != null);
@@ -421,7 +415,7 @@ pub const RESOURCE_EMISSION = struct {
             .resources = &.{
                 .{ .name = "mixed", .image = "assets/tiles.png", .json = "assets/tiles.json" },
             },
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         try std.testing.expectError(error.InvalidResource, result);
     }
 
@@ -439,7 +433,7 @@ pub const RESOURCE_EMISSION = struct {
             .resources = &.{
                 .{ .name = "tiles", .image = "assets/tiles.png", .grid = .{ .tile_width = 16, .tile_height = 16 } },
             },
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         try std.testing.expectError(error.GridResourceNotExpanded, result);
     }
 
@@ -452,7 +446,7 @@ pub const RESOURCE_EMISSION = struct {
             .resources = &.{
                 .{ .name = "sfx", .sound = "audio/click.wav", .grid = .{ .tile_width = 16, .tile_height = 16 } },
             },
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         try std.testing.expectError(error.InvalidResource, result);
     }
 
@@ -469,7 +463,7 @@ pub const RESOURCE_EMISSION = struct {
             .resources = &.{
                 .{ .name = "tiles", .json = "__grid_tiles.json", .texture = "assets/overworld.png", .lazy = false },
             },
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "try g.loadAtlasFromMemory(\"tiles\", @embedFile(\"__grid_tiles.json\"), @embedFile(\"assets/overworld.png\"), \".png\");") != null);
@@ -484,7 +478,7 @@ pub const RESOURCE_EMISSION = struct {
             .resources = &.{
                 .{ .name = "boss_theme", .sound = "audio/boss.ogg", .lazy = false },
             },
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "loadSoundFromMemory(\"boss_theme\", \"ogg\", @embedFile(\"audio/boss.ogg\"))") != null);
@@ -501,7 +495,7 @@ pub const RESOURCE_EMISSION = struct {
             .resources = &.{
                 .{ .name = "sfx_click", .sound = "audio/click.wav", .lazy = true },
             },
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "registerSoundFromMemory(\"sfx_click\", \"wav\", @embedFile(\"audio/click.wav\"))") != null);
@@ -525,7 +519,7 @@ pub const RESOURCE_EMISSION = struct {
                     .lazy = false,
                 },
             },
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         // Locally-materialised ranges array.
@@ -551,7 +545,7 @@ pub const RESOURCE_EMISSION = struct {
                 // No font_params — defaults pulled from FontBakeParams{}.
                 .{ .name = "default_font", .font = "fonts/default.otf", .lazy = false },
             },
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         // Default pixel_height = 16, atlas 512×512, ASCII printable range.
@@ -578,7 +572,7 @@ pub const RESOURCE_EMISSION = struct {
                 .{ .name = "track", .sound = "audio/Track.WAV", .lazy = false },
                 .{ .name = "shout", .sound = "audio/Shout.Ogg", .lazy = true },
             },
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         // The PATH keeps its on-disk spelling — only the file_type is
@@ -603,7 +597,7 @@ pub const RESOURCE_EMISSION = struct {
                 .{ .name = "ui_font", .font = "fonts/Font.TTF", .lazy = false },
                 .{ .name = "alt_font", .font = "fonts/Alt.Otf", .lazy = true },
             },
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "loadFontFromMemory(\"ui_font\", \"ttf\", @embedFile(\"fonts/Font.TTF\"), &ui_font_params)") != null);
@@ -623,7 +617,7 @@ pub const RESOURCE_EMISSION = struct {
                 .{ .name = "boss", .sound = "audio/boss.ogg", .lazy = false },
                 .{ .name = "ui_font", .font = "fonts/m5x7.ttf", .lazy = false },
             },
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         const world_pos = std.mem.indexOf(u8, main_zig, "loadAtlasFromMemory(\"world\"") orelse return error.AtlasMissing;
@@ -645,7 +639,7 @@ pub const RESOURCE_EMISSION = struct {
             .resources = &.{
                 .{ .name = "bad", .sound = "audio/song.mp3", .lazy = false },
             },
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         try std.testing.expectError(error.UnsupportedResourceExtension, result);
     }
 
@@ -658,7 +652,7 @@ pub const RESOURCE_EMISSION = struct {
             .resources = &.{
                 .{ .name = "bad", .font = "fonts/wrong.png", .lazy = false },
             },
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         try std.testing.expectError(error.UnsupportedResourceExtension, result);
     }
 
@@ -671,7 +665,7 @@ pub const RESOURCE_EMISSION = struct {
             .resources = &.{
                 .{ .name = "empty" },
             },
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         try std.testing.expectError(error.InvalidResource, result);
     }
 
@@ -684,7 +678,7 @@ pub const RESOURCE_EMISSION = struct {
             .resources = &.{
                 .{ .name = "half", .texture = "atlas.png" }, // missing .json
             },
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         try std.testing.expectError(error.InvalidResource, result);
     }
 
@@ -697,7 +691,7 @@ pub const RESOURCE_EMISSION = struct {
             .resources = &.{
                 .{ .name = "tangle", .sound = "x.wav", .font = "y.ttf" },
             },
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         try std.testing.expectError(error.InvalidResource, result);
     }
 
@@ -716,7 +710,7 @@ pub const RESOURCE_EMISSION = struct {
             .resources = &.{
                 .{ .name = "ui-font", .font = "fonts/ui.ttf" },
             },
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         try std.testing.expectError(error.InvalidFontResourceName, result);
     }
 
@@ -729,7 +723,7 @@ pub const RESOURCE_EMISSION = struct {
             .resources = &.{
                 .{ .name = "8bit_font", .font = "fonts/8bit.ttf" },
             },
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         try std.testing.expectError(error.InvalidFontResourceName, result);
     }
 
@@ -742,7 +736,7 @@ pub const RESOURCE_EMISSION = struct {
             .resources = &.{
                 .{ .name = "display.regular", .font = "fonts/display.ttf" },
             },
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         try std.testing.expectError(error.InvalidFontResourceName, result);
     }
 
@@ -760,7 +754,7 @@ pub const RESOURCE_EMISSION = struct {
                 .{ .name = "boss-theme", .sound = "audio/boss.ogg" },
                 .{ .name = "ui-atlas", .json = "atlases/ui.json", .texture = "atlases/ui.png" },
             },
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "loadSoundFromMemory(\"boss-theme\"") != null);
@@ -778,7 +772,7 @@ pub const GATED_ADAPTER_WIRING = struct {
             .resources = &.{
                 .{ .name = "world", .json = "atlases/world.json", .texture = "atlases/world.png" },
             },
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "ImageBackendAdapter") != null);
@@ -795,7 +789,7 @@ pub const GATED_ADAPTER_WIRING = struct {
             .resources = &.{
                 .{ .name = "boss_theme", .sound = "audio/boss.ogg" },
             },
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "AudioBackendAdapter") != null);
@@ -813,7 +807,7 @@ pub const GATED_ADAPTER_WIRING = struct {
             .resources = &.{
                 .{ .name = "ui_font", .font = "fonts/ui.ttf" },
             },
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "FontBackendAdapter") != null);
@@ -833,7 +827,7 @@ pub const GATED_ADAPTER_WIRING = struct {
                 .{ .name = "boss_theme", .sound = "audio/boss.ogg" },
                 .{ .name = "ui_font", .font = "fonts/ui.ttf" },
             },
-        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "ImageBackendAdapter") != null);
@@ -865,7 +859,7 @@ pub const GATED_ADAPTER_WIRING = struct {
             .resources = &.{
                 .{ .name = "boss_theme", .sound = "audio/boss.ogg" },
             },
-        }, h.acme_callback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, h.acme_callback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "AudioBackendAdapter") != null);
@@ -883,7 +877,7 @@ pub const GATED_ADAPTER_WIRING = struct {
             .resources = &.{
                 .{ .name = "ui_font", .font = "fonts/ui.ttf" },
             },
-        }, h.acme_callback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, h.acme_callback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "FontBackendAdapter") != null);

@@ -102,7 +102,6 @@ pub fn buildReport(aa: std.mem.Allocator, in: Inputs) !Report {
         in.cfg,
         in.hook_names,
         in.pack_scans,
-        in.script_entries,
     );
     defer plan.deinit(aa);
 
@@ -113,10 +112,6 @@ pub fn buildReport(aa: std.mem.Allocator, in: Inputs) !Report {
         const container: []const u8 = switch (r.kind) {
             .root_hook => try aa.dupe(u8, idents.pathToPascal(in.hook_names[r.index], &pascal_buf)),
             .pack_hook => try aa.dupe(u8, idents.pathToPascal(in.pack_scans[r.pack_index].hook_names[r.index], &pascal_buf)),
-            // Flow handlers are generated with a fixed container name;
-            // `printFlowHandlerImport` appends `.FlowEventHandler` to
-            // whichever of its three import shapes applies.
-            .flow_handler => "FlowEventHandler",
         };
         const handlers = scanHandlerDecls(aa, in.target_dir, source, container) catch null;
         receivers[i] = .{
@@ -125,7 +120,6 @@ pub fn buildReport(aa: std.mem.Allocator, in: Inputs) !Report {
             .kind = switch (r.kind) {
                 .root_hook => .root_hook,
                 .pack_hook => .pack_hook,
-                .flow_handler => .flow_handler,
             },
             .pack = if (r.kind == .pack_hook) in.pack_scans[r.pack_index].name else null,
             .source = source,
@@ -201,18 +195,12 @@ pub fn buildReport(aa: std.mem.Allocator, in: Inputs) !Report {
     for (events.items) |ev| try tags.append(aa, ev.tag);
     // The candidate set, in a deterministic order: every hook-receiver
     // source (dispatch order) followed by every scanned script entry
-    // (scanner order). Both are already the caller's stable orders, and
-    // deduping keeps a receiver that is ALSO a script entry — a flow
-    // handler — from being read twice.
+    // (scanner order). Both are already the caller's stable orders.
     var candidates: std.ArrayList([]const u8) = .empty;
     for (receivers) |rc| try candidates.append(aa, rc.source);
     for (in.script_entries) |e| {
         const rel = try aa.print("{s}{s}", .{ e.import_base, e.rel_path });
-        var seen = false;
-        for (candidates.items) |c| {
-            if (std.mem.eql(u8, c, rel)) seen = true;
-        }
-        if (!seen) try candidates.append(aa, rel);
+        try candidates.append(aa, rel);
     }
     const emit_scan = try scanEmitSites(aa, in.target_dir, candidates.items, tags.items);
     for (events.items, 0..) |*ev, i| {
@@ -332,15 +320,14 @@ fn collectPluginEvents(aa: std.mem.Allocator, in: Inputs, out: *std.ArrayList(mo
                 .owner_name = try aa.dupe(u8, pe.plugin_import_name),
                 .source = null,
                 // The payload struct lives in the provider's
-                // `src/root.zig` `Events` block and is already published
-                // per-plugin in `flow_catalog.json`. Point there instead
+                // `src/root.zig` `Events` block. Point there instead
                 // of re-walking it — and say `resolved = false` rather
                 // than emitting an empty field list that reads as "no
                 // fields".
                 .payload = .{ .resolved = false },
                 .status = g.status,
                 .notes = if (notes.len > 0) notes else &.{
-                    "Payload fields are declared in the provider's `pub const Events` block; see `.labelle/flow_catalog.json` for its schema.",
+                    "Payload fields are declared in the provider's `pub const Events`.",
                 },
             });
         }
@@ -507,7 +494,7 @@ fn payloadOf(aa: std.mem.Allocator, decl: ?parse.StructDecl, zig_type: []const u
 /// slice therefore reads
 /// `pub fn on_hit(self: *Hooks, ev: anytype) void` as a ONE-parameter
 /// function and silently drops it — and `anytype` is the dominant shape
-/// in generated flow handlers and in hooks written against pack events.
+/// in hooks written against pack events.
 /// Every handler in such a file would vanish from the report while the
 /// receiver still appeared, which is the worst kind of wrong: confidently
 /// empty. `Iterator` exists precisely to abstract that over, and its doc

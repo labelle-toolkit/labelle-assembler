@@ -628,7 +628,7 @@ fn writeExclusiveData(io: std.Io, cwd: std.Io.Dir, path: []const u8, data: []con
             // Diagnostics go straight to stderr (not `std.log.err`) so the
             // negative-path unit tests here don't fail on a logged error —
             // the repo-wide convention for testable error-returning helpers
-            // (see `flow_scanner`, `scene_manifest`).
+            // (see `scene_manifest`).
             writeStderr3(io, "labelle-assembler add: '", path, "' already exists — refusing to overwrite\n");
             return err;
         },
