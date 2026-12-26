@@ -416,8 +416,7 @@ pub fn emLinkStep(b: *std.Build, options: EmLinkOptions) *std.Build.Step.Install
 /// declaratively by the assembler from the manifest, NOT here). There is NO
 /// `addSystemIncludePath` on the artifact: the bgfx/bx/bimg C++ TUs are
 /// NDK-sysroot-wired by the backend's own build.zig. WASM does the Emscripten emcc
-/// link step + install/run wiring (labelle-bgfx#8), so
-/// that arm is unreachable.
+/// link step + install/run wiring (labelle-bgfx#8).
 pub fn post_wire(b: *std.Build, ctx: HookContext) void {
     switch (ctx.platform) {
         .desktop => {}, // fully declarative — no residual
