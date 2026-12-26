@@ -439,7 +439,6 @@ pub fn build(b: *std.Build) void {
         "test/scripts_prefabs_views_layers_tests.zig",
         "test/resources_tests.zig",
         "test/window_subfolders_imgui_tests.zig",
-        "test/preview_mode_tests.zig",
         "test/script_scanner_tests.zig",
         "test/deps_linker_tests.zig",
         // Byte-stable, non-destructive generate (#674): a second generate with

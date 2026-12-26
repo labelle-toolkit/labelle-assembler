@@ -6,8 +6,7 @@
 //! per-backend lifecycle (bgfx-android / wasm callback paths + the loop
 //! path for sdl / bgfx-desktop / wgpu)
 //! by feeding the backend `lifecycle_tmpl` to `tpl.render` with the
-//! per-target hole set. Preview-mode wiring (GL/D3D11/Metal readback,
-//! heartbeat, input dispatch) is concatenated into the relevant holes.
+//! per-target hole set.
 //!
 //! State threaded from the orchestrator:
 //!   - `cfg`, `allocator` — read off `self` (Codegen).
@@ -29,16 +28,8 @@ const builtin = @import("builtin");
 const tpl = @import("../../template.zig");
 const config = @import("../../config.zig");
 const legacy_backends = @import("../../legacy_backends.zig");
-const preview = @import("../preview.zig");
 const manifest_v2 = @import("../manifest_v2.zig");
 const immersive = @import("immersive.zig");
-
-/// Which preview-mode wiring a callback lifecycle emits (assembler#501). The
-/// three callback branches used to hard-code this; it is now a computed value.
-///   - `callback_basic`: the generic emscripten INIT/HEARTBEAT callbacks the
-///     bgfx/wgpu wasm else-path fills (backend-agnostic).
-///   - `none`: no preview wiring (bgfx-android, declared third-party callback).
-const CallbackPreview = enum { none, callback_basic };
 
 /// Which Android registration seam a callback lifecycle wires (assembler#501).
 ///   - `bgfx_shell`: the bgfx NativeActivity shell register + immersive hook.
@@ -57,24 +48,14 @@ const LifecycleShape = struct {
     runner: bool,
     /// Emit the `{{cleanup_code}}` callback body (`buildCallbackCleanupCode`).
     cleanup: bool,
-    /// `{{module_vars}}` input dispatch is the imgui-conditional variant
-    /// (else the safe no-op stub). bgfx-android uses the conditional
-    /// variant; wasm/third-party use the stub.
-    imgui_dispatch: bool,
-    preview: CallbackPreview,
     android: AndroidRegister,
 };
 
-const PREVIEW_HELPERS = preview.PREVIEW_HELPERS;
-const PREVIEW_READBACK_HELPERS = preview.PREVIEW_READBACK_HELPERS;
-const PREVIEW_LOOP_SETUP = preview.PREVIEW_LOOP_SETUP;
-const PREVIEW_READBACK_SETUP = preview.PREVIEW_READBACK_SETUP;
-const PREVIEW_HEARTBEAT_LOOP = preview.PREVIEW_HEARTBEAT_LOOP;
-const PREVIEW_INPUT_DISPATCH = preview.PREVIEW_INPUT_DISPATCH;
-const PREVIEW_INPUT_DISPATCH_STUB = preview.PREVIEW_INPUT_DISPATCH_STUB;
-const PREVIEW_READBACK_LOOP = preview.PREVIEW_READBACK_LOOP;
-const PREVIEW_INIT_CALLBACK = preview.PREVIEW_INIT_CALLBACK;
-const PREVIEW_HEARTBEAT_CALLBACK = preview.PREVIEW_HEARTBEAT_CALLBACK;
+/// Fills the `{{preview_setup}}`, `{{preview_heartbeat}}` and
+/// `{{preview_readback}}` holes. The socket preview was removed (#1068), but
+/// published backends still have the holes in their entry templates, and
+/// `tpl.render` leaves an unfilled hole in the output as it is.
+const retired_preview_hole = "";
 
 /// `{{android_backend_register}}` body for the bgfx-Android `android_main`
 /// (the hole keeps its name: labelle-bgfx's `templates/android.txt` uses it).
@@ -283,25 +264,19 @@ pub fn Mixin(comptime Self: type) type {
                 // built-in bgfx v2 manifest declares its FULL shape (including the
                 // privileged `android_register = .bgfx_shell`), and an
                 // unprivileged third-party callback backend declares only the safe
-                // flags (its preview/android default to none). The privileged value
+                // flags (its android register defaults to none). The privileged value
                 // is namespace-gated at manifest validation
                 // (`backend_registry.assertLifecyclePrivilege`), so a
                 // non-`labelle.*` provider can never reach the backend-private
                 // shell block here. The first-party WASM fall-through (no
                 // manifest `.lifecycle` — the generic emscripten
                 // `emscripten_set_main_loop` else-path) has a hard-coded shape:
-                // module-scope runner, INIT/HEARTBEAT preview callbacks, no
-                // backend-specific holes. Every callback hole below is a value keyed
-                // on this shape, rendered through ONE `tpl.render`.
+                // module-scope runner, no backend-specific holes. Every callback
+                // hole below is a value keyed on this shape, rendered through ONE `tpl.render`.
                 const shape: LifecycleShape = if (lifecycle_ovr) |decl|
                     .{
                         .runner = decl.runner_module_var,
                         .cleanup = decl.cleanup_callback,
-                        .imgui_dispatch = decl.imgui_dispatch,
-                        .preview = switch (decl.preview) {
-                            .none => .none,
-                            .callback_basic => .callback_basic,
-                        },
                         .android = switch (decl.android_register) {
                             .none => .none,
                             .bgfx_shell => .bgfx_shell,
@@ -310,8 +285,8 @@ pub fn Mixin(comptime Self: type) type {
                 else
                     // First-party wasm (no manifest `.lifecycle`): the generic
                     // emscripten callback else-path — module-scope runner,
-                    // INIT/HEARTBEAT preview callbacks, no backend-specific holes.
-                    .{ .runner = true, .cleanup = false, .imgui_dispatch = false, .preview = .callback_basic, .android = .none };
+                    // no backend-specific holes.
+                    .{ .runner = true, .cleanup = false, .android = .none };
 
                 // The bgfx-Android NativeActivity shell shape (formerly a
                 // per-backend enum predicate): now a fact of the resolved shape
@@ -319,26 +294,11 @@ pub fn Mixin(comptime Self: type) type {
                 // platform/entry comments.
                 const is_bgfx_shell = shape.android == .bgfx_shell;
 
-                const is_wasm = cfg.platform == .wasm;
-
                 // Module-scope `runner` decl — needed by every callback-path
                 // backend whose `init_code` ASSIGNS `runner = Runner.init(...)`
                 // (bgfx-android splits init from the per-frame tick, so the runner can't be an init-scope
                 // local like the loop path).
-                const runner_decl: []const u8 = if (shape.runner) "var runner: Runner = undefined;\n" else "";
-                // PREVIEW_INPUT_DISPATCH emits `extern fn imgui_bridge_mouse_*`
-                // symbols, which only exist when the gui plugin is imgui. Gate
-                // narrowly on plugin name — other gui plugins (clay, …) would
-                // link-fail on these externs. The stub variant provides safe no-ops for those projects. Only the
-                // bgfx-android shape takes the imgui-conditional dispatch;
-                // wasm/third-party always take the safe stub.
-                const input_dispatch_cb: []const u8 = if (cfg.resolved_gui) |gui|
-                    (if (std.mem.eql(u8, gui.name, "imgui")) PREVIEW_INPUT_DISPATCH else PREVIEW_INPUT_DISPATCH_STUB)
-                else
-                    PREVIEW_INPUT_DISPATCH_STUB;
-                const input_dispatch: []const u8 = if (shape.imgui_dispatch) input_dispatch_cb else PREVIEW_INPUT_DISPATCH_STUB;
-                const module_vars = try std.mem.concat(allocator, u8, &.{ runner_decl, PREVIEW_HELPERS, input_dispatch });
-                defer allocator.free(module_vars);
+                const module_vars: []const u8 = if (shape.runner) "var runner: Runner = undefined;\n" else "";
                 const init_code = try self.buildCallbackInitCode();
                 defer allocator.free(init_code);
 
@@ -365,15 +325,6 @@ pub fn Mixin(comptime Self: type) type {
                 const cleanup_code: []const u8 = if (shape.cleanup) try self.buildCallbackCleanupCode() else "";
                 defer if (shape.cleanup) allocator.free(cleanup_code);
 
-                // Preview-mode wiring. The wasm callback-basic shape emits only
-                // the generic emscripten INIT/HEARTBEAT callbacks; every other
-                // shape emits nothing.
-                const preview_setup: []const u8 = if (shape.preview == .callback_basic and !is_wasm) PREVIEW_INIT_CALLBACK else "";
-                const preview_heartbeat: []const u8 = switch (shape.preview) {
-                    .callback_basic => if (is_wasm) "" else PREVIEW_HEARTBEAT_CALLBACK,
-                    .none => "",
-                };
-
                 // bgfx-on-Android registration seam (#310 Stage 4) + immersive
                 // hook — only the bgfx_shell android shape emits them. The bgfx
                 // shell chains `onWindowFocusChanged` (a UI-thread framework
@@ -390,9 +341,7 @@ pub fn Mixin(comptime Self: type) type {
                 // collapse of the former three per-branch `tpl.render` calls
                 // (assembler#501). `init_code` doubles as `setup_code` (the wasm
                 // else-path's hole spelling); each template consumes only the
-                // holes it declares. `g.preview` is the canonical preview
-                // storage — init dials/assigns/seeds the PBO allocator, frame
-                // heartbeats + reads back pixels, cleanup tears it down.
+                // holes it declares.
                 try tpl.render(lifecycle_tmpl, .{
                     .module_vars = module_vars,
                     .width = w_str,
@@ -408,43 +357,14 @@ pub fn Mixin(comptime Self: type) type {
                     .entry_comment = entry_comment,
                     .hidden_setup = hidden_setup,
                     .hooks_init_block = hooks_init,
-                    .preview_setup = preview_setup,
-                    .preview_heartbeat = preview_heartbeat,
+                    .preview_setup = retired_preview_hole,
+                    .preview_heartbeat = retired_preview_hole,
                     .android_backend_register = android_backend_register,
                     .immersive_register = immersive_register,
                 }, bw);
             } else {
                 const setup_code = try self.buildSetupCode();
                 defer allocator.free(setup_code);
-
-                // The PBO async-readback block (labelle-engine#544) is emitted
-                // for a loop backend whose v2 manifest declares
-                // `.platforms.<p>.preview_readback = .window_preview_pbo`
-                // (assembler#943): its `window` module exposes the
-                // `preview_pbo` surface the blocks call. bgfx desktop declares
-                // it (labelle-bgfx#288). Every other loop backend (sdl/wgpu/
-                // null, or a bgfx release without the field) keeps an empty
-                // readback slot: the socket preview runs the control plane
-                // only. The manifest is the only signal; no backend NAME is
-                // matched (#941).
-                const emit_readback = self.preview_readback_override == .window_preview_pbo;
-                // Preview mouse-input forwarding never runs on a loop backend:
-                // the `imgui_bridge_mouse_*` externs `PREVIEW_INPUT_DISPATCH`
-                // declares are only exported by the callback-path imgui
-                // bridges, so this loop lifecycle path always takes the STUB;
-                // the imgui dispatch lives on the callback site above.
-                const input_dispatch: []const u8 = PREVIEW_INPUT_DISPATCH_STUB;
-                const module_vars_loop = if (emit_readback)
-                    try std.mem.concat(allocator, u8, &.{ PREVIEW_HELPERS, PREVIEW_READBACK_HELPERS, input_dispatch })
-                else
-                    try std.mem.concat(allocator, u8, &.{ PREVIEW_HELPERS, input_dispatch });
-                defer allocator.free(module_vars_loop);
-                const preview_setup_loop = if (emit_readback)
-                    try std.mem.concat(allocator, u8, &.{ PREVIEW_LOOP_SETUP, PREVIEW_READBACK_SETUP })
-                else
-                    PREVIEW_LOOP_SETUP;
-                defer if (emit_readback) allocator.free(preview_setup_loop);
-                const readback_block = if (emit_readback) PREVIEW_READBACK_LOOP else "";
 
                 try tpl.render(lifecycle_tmpl, .{
                     .width = w_str,
@@ -456,13 +376,10 @@ pub fn Mixin(comptime Self: type) type {
                     .gui_draw_code = gui_draw_code,
                     .hidden_setup = hidden_setup,
                     .hooks_init_block = hooks_init,
-                    .module_vars = module_vars_loop,
-                    // Preview-mode wiring (labelle-assembler#94). Always
-                    // emitted; runtime parse returns null when the flag is
-                    // absent so the block is a no-op for non-preview runs.
-                    .preview_setup = preview_setup_loop,
-                    .preview_heartbeat = PREVIEW_HEARTBEAT_LOOP,
-                    .preview_readback = readback_block,
+                    .module_vars = "",
+                    .preview_setup = retired_preview_hole,
+                    .preview_heartbeat = retired_preview_hole,
+                    .preview_readback = retired_preview_hole,
                 }, bw);
             }
         }

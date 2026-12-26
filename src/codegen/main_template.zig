@@ -11,7 +11,7 @@
 //!
 //! Pure move + re-export. Every helper this orchestrator calls was
 //! extracted in a prior step (scan, idents, validate, asset_wiring,
-//! scene_manifests, resource_loader, plugin_registries, preview,
+//! scene_manifests, resource_loader, plugin_registries,
 //! lifecycle/loop, lifecycle/callback). Each is imported here by its
 //! canonical path; `main_zig.zig` keeps re-export aliases for back-
 //! compat callers (`root.zig`, `test/tests.zig`) but the orchestrator
@@ -54,14 +54,6 @@ pub threadlocal var loop_style_override: ?manifest_v2.BackendManifestV2.Platform
 /// AND drives the render shape for a declared third-party callback backend.
 /// Null keeps the enum-predicate shape verbatim for every built-in.
 pub threadlocal var lifecycle_override: ?manifest_v2.BackendManifestV2.PlatformEntry.Lifecycle = null;
-
-/// Manifest-declared loop-path preview readback (assembler#943). Set by
-/// `root.zig` from the v2 manifest's `.platforms.<platform>.preview_readback`
-/// right before the `generateMainZigFromTemplate` call and cleared after —
-/// the same scoped-threadlocal pattern as `lifecycle_override`. `.none`
-/// emits no readback (control plane only); it is the only signal
-/// `lifecycle/render.zig` reads (#941).
-pub threadlocal var preview_readback_override: manifest_v2.BackendManifestV2.PlatformEntry.PreviewReadback = .none;
 
 /// Pack dir-scan results (Packs RFC §4, labelle-assembler#439). Each entry
 /// carries one pack's scanned component/event/prefab stems + its
@@ -143,8 +135,8 @@ const Codegen = context.Codegen;
 // stateful lifecycle render now live in codegen/blocks/*.zig and
 // codegen/lifecycle/render.zig respectively, dispatched here through the
 // `Codegen` mixin context (`ctx.writeXxxBlock(...)` / `ctx.renderLifecycle`).
-// Preview-mode template literals + the bgfx-Android register snippet moved
-// with the lifecycle render that consumes them.
+// The bgfx-Android register snippet moved with the lifecycle render that
+// consumes it.
 
 /// Build one template scalar block: spin up an `Allocating` writer, run
 /// `emitFn(ctx, writer, ident_buf)`, take ownership of the rendered
@@ -556,7 +548,6 @@ pub fn generateMainZigWithAnimations(
         ctx.hooks_init = data.scalars.get("hooks_init_block") orelse "    var hooks = GameHooks{};\n";
         ctx.loop_style_override = loop_style_override;
         ctx.lifecycle_override = lifecycle_override;
-        ctx.preview_readback_override = preview_readback_override;
         const b = try block(allocator, &allocs, struct {
             fn emit(c: *Codegen, w: anytype, _: *[256]u8) !void {
                 try c.renderLifecycle(w, c.lifecycle_tmpl, c.hooks_init, c.loop_style_override, c.lifecycle_override);
@@ -588,7 +579,7 @@ pub fn generateMainZigWithAnimations(
     const with_axis = try injectYAxis(allocator, rendered, y_axis);
     if (cfg.platform == .wasm) {
         defer allocator.free(with_axis);
-        return @import("preview/wasm_workaround.zig").finalize(allocator, with_axis);
+        return @import("wasm_workaround.zig").finalize(allocator, with_axis);
     }
     return with_axis;
 }

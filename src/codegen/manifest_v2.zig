@@ -371,23 +371,7 @@ pub const BackendManifestV2 = struct {
         /// existing v2 manifest keeps parsing unchanged.
         lifecycle: ?Lifecycle = null,
 
-        /// Socket-preview frame readback this entry's backend provides
-        /// (assembler#943). Read on a `.loop` entry: `.window_preview_pbo`
-        /// says the backend's `window` module exposes `preview_pbo`
-        /// (`attach(vtable, allocator)` / `frame()` / `deinit()`, the vtable
-        /// fields of the `PreviewPboVtable` the bridges fill), so codegen wires
-        /// `LABELLE_PREVIEW` frames through it and fills the entry template's
-        /// `{{preview_readback}}` hole. `.none` (the default) keeps the
-        /// control plane only (hello / heartbeat / bye, no pixels).
-        /// Additive + defaulted, so every existing v2 manifest parses unchanged.
-        preview_readback: PreviewReadback = .none,
-
         pub const LoopStyle = enum { callback, loop };
-
-        /// The declarable loop-path preview readback (assembler#943). A
-        /// closed set: each value names a block whose Zig source lives in the
-        /// assembler (`preview/loop.zig`), never in the manifest.
-        pub const PreviewReadback = enum { none, window_preview_pbo };
 
         /// The declarable callback-lifecycle block set (assembler#501, extended
         /// #461). Flags/enums only — each names a fixed block whose BODY lives in
@@ -402,9 +386,11 @@ pub const BackendManifestV2 = struct {
         /// foot-gun protection from the original #501 design while letting the
         /// built-in bgfx backend express its shape as DATA instead of a
         /// `cfg.backend` enum branch (#461). An unprivileged callback backend
-        /// still gets `PREVIEW_HELPERS` + the input-dispatch stub in
-        /// `module_vars`, empty preview holes, and no Android registers (the
-        /// enum-, imgui-, shell-free defaults below).
+        /// gets no Android registers (the default below).
+        ///
+        /// Published manifests also set `preview` and `imgui_dispatch` here, and
+        /// `preview_readback` on the entry. Those chose socket-preview blocks,
+        /// which were removed (#1068); the parse ignores them.
         pub const Lifecycle = struct {
             /// Emit `var runner: Runner = undefined;` at module scope (the
             /// callback `init_code` assigns it; the per-frame `tick_code` reads
@@ -413,20 +399,10 @@ pub const BackendManifestV2 = struct {
             /// Emit the `{{cleanup_code}}` callback body (runner/plugin/GUI
             /// teardown) — callback backends have no `defer` scope to hang it on.
             cleanup_callback: bool = false,
-            /// Use the imgui-conditional input-dispatch variant in
-            /// `{{module_vars}}` (bgfx-android) rather than the safe
-            /// no-op stub (wasm / unprivileged third-party). #461.
-            imgui_dispatch: bool = false,
-            /// Which preview block set the lifecycle wires. #461.
-            preview: Preview = .none,
             /// Which Android registration seam the lifecycle wires. `bgfx_shell`
             /// is PRIVILEGED (`labelle.*` only). #461.
             android_register: AndroidRegister = .none,
 
-            /// Preview-readback wiring, mirrors `lifecycle/render.zig`'s
-            /// `CallbackPreview`. `callback_basic` is the generic emscripten
-            /// INIT/HEARTBEAT pair (any first-party wasm callback).
-            pub const Preview = enum { none, callback_basic };
             /// Android registration seam, mirrors `lifecycle/render.zig`'s
             /// `AndroidRegister`. `bgfx_shell` is privileged.
             pub const AndroidRegister = enum { none, bgfx_shell };
@@ -596,8 +572,7 @@ fn isKnownOptionalTag(comptime E: type, tag: []const u8) bool {
 }
 
 /// Rewrite every unknown tag of an optional manifest enum
-/// (`platforms.<p>.preview_readback`, `platforms.<p>.lifecycle.preview`,
-/// `platforms.<p>.lifecycle.android_register`) to `none`, logging one
+/// (`platforms.<p>.lifecycle.android_register`) to `none`, logging one
 /// warning per rewrite that names the platform, field and tag. Returns the
 /// rewritten source (caller frees) or null when there is nothing to rewrite.
 /// A source that does not parse returns null: the typed parse owns that
@@ -628,9 +603,7 @@ pub fn defaultUnknownOptionalEnums(gpa: std.mem.Allocator, source: [:0]const u8,
         // Only platforms this release knows: the typed parse drops any other
         // key (`ignore_unknown_fields`), so a warning about it would be noise.
         if (!isKnownPlatform(platform)) continue;
-        try checkEnumField(gpa, &ast, &zoir, entry, "preview_readback", BackendManifestV2.PlatformEntry.PreviewReadback, platform, "", label, &found);
         if (structField(&zoir, entry, "lifecycle")) |lc| {
-            try checkEnumField(gpa, &ast, &zoir, lc, "preview", BackendManifestV2.PlatformEntry.Lifecycle.Preview, platform, "lifecycle.", label, &found);
             try checkEnumField(gpa, &ast, &zoir, lc, "android_register", BackendManifestV2.PlatformEntry.Lifecycle.AndroidRegister, platform, "lifecycle.", label, &found);
         }
     }
@@ -788,7 +761,7 @@ const synthetic_v2 =
     \\        .desktop = .{
     \\            .entry = "templates/desktop.txt",
     \\            .loop_style = .callback,
-    \\            .lifecycle = .{ .runner_module_var = true, .cleanup_callback = true, .imgui_dispatch = true },
+    \\            .lifecycle = .{ .runner_module_var = true, .cleanup_callback = true },
     \\            .target = .native,
     \\            .artifacts = .{ .{ .name = "demo_clib" } },
     \\            .dep_options = .{
@@ -888,7 +861,6 @@ test "BackendManifestV2: a synthetic v2 manifest parses with the right fields" {
     const desktop_lifecycle = desktop.lifecycle.?;
     try testing.expect(desktop_lifecycle.runner_module_var);
     try testing.expect(desktop_lifecycle.cleanup_callback);
-    try testing.expect(desktop_lifecycle.imgui_dispatch);
 
     // android platform entry: resolved target, pic + link_libc, apk package
     const android = m.platforms.android.?;
@@ -1055,10 +1027,29 @@ fn replaceInFixture(from: []const u8, to: []const u8) ![:0]const u8 {
     return dupeZ(replaced);
 }
 
-test "parseManifest: an unknown preview_readback tag falls back to .none (#947)" {
+const lifecycle_line = ".lifecycle = .{ .runner_module_var = true, .cleanup_callback = true },";
+
+test "parseManifest: the retired socket-preview fields of published manifests are ignored (#1068)" {
+    // As labelle-bgfx 0.62.0 and labelle-wgpu declare them.
     const src = try replaceInFixture(
-        "            .package = .binary,",
-        "            .package = .binary,\n            .preview_readback = .from_a_newer_assembler,",
+        lifecycle_line,
+        ".preview_readback = .window_preview_pbo, .lifecycle = .{ .runner_module_var = true, .cleanup_callback = true, .imgui_dispatch = true, .preview = .callback_basic },",
+    );
+    defer testing.allocator.free(src);
+    // Ignored in silence: no "unknown tag" warning for a field nobody reads.
+    try testing.expect(try defaultUnknownOptionalEnums(testing.allocator, src, "test") == null);
+
+    const m = try parseManifest(testing.allocator, src);
+    defer zon_owned.free(testing.allocator, m);
+    const lc = m.platforms.desktop.?.lifecycle.?;
+    try testing.expect(lc.runner_module_var);
+    try testing.expect(lc.cleanup_callback);
+}
+
+test "parseManifest: an unknown lifecycle.android_register tag falls back to .none (#947)" {
+    const src = try replaceInFixture(
+        lifecycle_line,
+        ".lifecycle = .{ .runner_module_var = true, .cleanup_callback = true, .android_register = .@\"future shell\" },",
     );
     defer testing.allocator.free(src);
 
@@ -1066,34 +1057,17 @@ test "parseManifest: an unknown preview_readback tag falls back to .none (#947)"
     defer zon_owned.free(testing.allocator, m);
 
     const desktop = m.platforms.desktop.?;
-    try testing.expectEqual(BackendManifestV2.PlatformEntry.PreviewReadback.none, desktop.preview_readback);
+    try testing.expectEqual(BackendManifestV2.PlatformEntry.Lifecycle.AndroidRegister.none, desktop.lifecycle.?.android_register);
     // The rest of the entry is untouched by the rewrite.
-    try testing.expectEqual(BackendManifestV2.PlatformEntry.LoopStyle.callback, desktop.loop_style);
     try testing.expect(desktop.lifecycle.?.cleanup_callback);
+    try testing.expectEqual(BackendManifestV2.PlatformEntry.LoopStyle.callback, desktop.loop_style);
     try testing.expectEqualStrings("templates/desktop.txt", desktop.entry);
-}
-
-test "parseManifest: unknown lifecycle.preview / android_register tags fall back to .none (#947)" {
-    const src = try replaceInFixture(
-        ".lifecycle = .{ .runner_module_var = true, .cleanup_callback = true, .imgui_dispatch = true },",
-        ".lifecycle = .{ .runner_module_var = true, .cleanup_callback = true, .imgui_dispatch = true, .preview = .future_preview, .android_register = .@\"future shell\" },",
-    );
-    defer testing.allocator.free(src);
-
-    const m = try parseManifest(testing.allocator, src);
-    defer zon_owned.free(testing.allocator, m);
-
-    const lc = m.platforms.desktop.?.lifecycle.?;
-    try testing.expectEqual(BackendManifestV2.PlatformEntry.Lifecycle.Preview.none, lc.preview);
-    try testing.expectEqual(BackendManifestV2.PlatformEntry.Lifecycle.AndroidRegister.none, lc.android_register);
-    try testing.expect(lc.imgui_dispatch);
-    try testing.expect(lc.cleanup_callback);
 }
 
 test "parseManifest: a KNOWN optional enum tag is kept as declared (#947)" {
     const src = try replaceInFixture(
-        "            .package = .binary,",
-        "            .package = .binary,\n            .preview_readback = .window_preview_pbo,",
+        lifecycle_line,
+        ".lifecycle = .{ .runner_module_var = true, .cleanup_callback = true, .android_register = .bgfx_shell },",
     );
     defer testing.allocator.free(src);
     try testing.expect(try defaultUnknownOptionalEnums(testing.allocator, src, "test") == null);
@@ -1101,15 +1075,15 @@ test "parseManifest: a KNOWN optional enum tag is kept as declared (#947)" {
     const m = try parseManifest(testing.allocator, src);
     defer zon_owned.free(testing.allocator, m);
     try testing.expectEqual(
-        BackendManifestV2.PlatformEntry.PreviewReadback.window_preview_pbo,
-        m.platforms.desktop.?.preview_readback,
+        BackendManifestV2.PlatformEntry.Lifecycle.AndroidRegister.bgfx_shell,
+        m.platforms.desktop.?.lifecycle.?.android_register,
     );
 }
 
 test "defaultUnknownOptionalEnums: a platform this release does not know is left to the typed parse (#947 review)" {
     const src = try replaceInFixture(
         "    .platforms = .{\n",
-        "    .platforms = .{\n        .future_os = .{ .preview_readback = .from_a_newer_assembler },\n",
+        "    .platforms = .{\n        .future_os = .{ .lifecycle = .{ .android_register = .from_a_newer_assembler } },\n",
     );
     defer testing.allocator.free(src);
     try testing.expect(try defaultUnknownOptionalEnums(testing.allocator, src, "test") == null);
@@ -1151,8 +1125,8 @@ test "parseManifest: a .requires floor that is not a version is refused (#1052)"
 }
 
 test "firstWarning: the same fallback warning prints once per process (#947 review)" {
-    const a = [_][]const u8{ "m", "desktop", "", "preview_readback", "firstwarning_test_tag" };
-    const b = [_][]const u8{ "m", "desktop", "", "preview_readback", "firstwarning_other_tag" };
+    const a = [_][]const u8{ "m", "desktop", "lifecycle.", "android_register", "firstwarning_test_tag" };
+    const b = [_][]const u8{ "m", "desktop", "lifecycle.", "android_register", "firstwarning_other_tag" };
     try testing.expect(firstWarning(&a));
     try testing.expect(!firstWarning(&a));
     try testing.expect(firstWarning(&b));

@@ -82,11 +82,9 @@ pub const loop_lifecycle =
     \\
 ;
 
-// A desktop LOOP lifecycle that keeps the preview-mode holes
-// (`{{module_vars}}`/`{{preview_setup}}`/`{{preview_readback}}`/
-// `{{preview_heartbeat}}`) the loop path fills, unlike the trimmed
-// `loop_lifecycle` above. Lets a test assert whether the PBO async-readback
-// is emitted for a given backend.
+// A desktop LOOP lifecycle with the retired socket-preview holes (#1068), as
+// published backends still have them, unlike the trimmed `loop_lifecycle`
+// above.
 pub const loop_preview_lifecycle =
     \\{{module_vars}}pub fn main() !void {
     \\    var gpa = std.heap.DebugAllocator(.{}).init;
@@ -493,7 +491,6 @@ pub const acme_callback_lifecycle_decl = generate.manifest_v2.BackendManifestV2.
 // `is_bgfx_android` enum literal. `bgfx_shell` is PRIVILEGED (labelle.* only).
 pub const bgfx_android_lifecycle_decl = generate.manifest_v2.BackendManifestV2.PlatformEntry.Lifecycle{
     .runner_module_var = true,
-    .imgui_dispatch = true,
     .android_register = .bgfx_shell,
 };
 
@@ -509,8 +506,8 @@ pub const bgfx_android_lifecycle_decl = generate.manifest_v2.BackendManifestV2.P
 // `defer clearLifecycleOverrides();`.
 
 /// Drive the bgfx-Android NativeActivity-shell callback shape: loop_style
-/// `.callback` + bgfx's lifecycle decl (module runner, imgui dispatch, bgfx
-/// shell android register).
+/// `.callback` + bgfx's lifecycle decl (module runner, bgfx shell android
+/// register).
 pub fn setBgfxAndroidLifecycle() void {
     generate.main_template.loop_style_override = .callback;
     generate.main_template.lifecycle_override = bgfx_android_lifecycle_decl;
@@ -530,7 +527,6 @@ pub fn setAcmeCallbackLifecycle() void {
 pub fn clearLifecycleOverrides() void {
     generate.main_template.loop_style_override = null;
     generate.main_template.lifecycle_override = null;
-    generate.main_template.preview_readback_override = .none;
 }
 
 // Byte-copy MIRROR of `backends/acme_callback/templates/desktop.txt` — the

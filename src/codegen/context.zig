@@ -12,7 +12,7 @@
 //! that re-thread the same allocator / cfg / scan results into every
 //! block.
 //!
-//! Pure helpers (scan, idents, validate, preview) stay as plain
+//! Pure helpers (scan, idents, validate) stay as plain
 //! modules — they're stateless utility namespaces, adding `self` to
 //! them would be ceremony with no benefit. Only the block writers +
 //! lifecycle builders + orchestrator route through `Codegen`.
@@ -164,9 +164,6 @@ pub const Codegen = struct {
     // declared third-party callback backend. Same borrowed-by-value discipline
     // as `loop_style_override`. Null keeps the enum-predicate shape.
     lifecycle_override: ?manifest_v2.BackendManifestV2.PlatformEntry.Lifecycle = null,
-    // Manifest-declared loop-path preview readback (assembler#943), read by
-    // `renderLifecycle` through `self`. `.none` emits no readback.
-    preview_readback_override: manifest_v2.BackendManifestV2.PlatformEntry.PreviewReadback = .none,
 
     // ── Mixin types ──────────────────────────────────────────────────
     const AssetWiringMixin = asset_wiring.Mixin(Self);

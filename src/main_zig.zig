@@ -16,7 +16,7 @@
 /// What stays here: submodule namespace aliases (callers can still do
 /// `main_zig.scan.PluginEvent` for the discovery types), the
 /// `Codegen` alias itself, and a handful of types whose names live in
-/// the scan/preview submodules. No standalone block-writer functions.
+/// the scan submodule. No standalone block-writer functions.
 
 // ── Submodule namespaces (publicly re-exported so callers can do
 //    e.g. `main_zig.validate.X` if they prefer the namespaced form) ──
@@ -50,7 +50,7 @@ pub const hooks_block = @import("codegen/blocks/hooks.zig");
 pub const Codegen = context.Codegen;
 
 const scan = @import("codegen/scan.zig");
-const preview = @import("codegen/preview.zig");
+const wasm_workaround = @import("codegen/wasm_workaround.zig");
 
 // ── Scan: plugin discovery types + helpers (codegen/scan.zig) ────
 pub const PluginEvent = scan.PluginEvent;
@@ -92,18 +92,8 @@ pub const dedupePinStyles = scan.dedupePinStyles;
 //    method takes `style` explicitly since it's per-call, not per-ctx.
 pub const LoadStyle = resource_loader.LoadStyle;
 
-// ── Preview-mode templates (codegen/preview.zig) ──────────────────
-pub const WASM_PANIC_WORKAROUND = preview.WASM_PANIC_WORKAROUND;
-pub const PREVIEW_HELPERS = preview.PREVIEW_HELPERS;
-pub const PREVIEW_READBACK_HELPERS = preview.PREVIEW_READBACK_HELPERS;
-pub const PREVIEW_LOOP_SETUP = preview.PREVIEW_LOOP_SETUP;
-pub const PREVIEW_READBACK_SETUP = preview.PREVIEW_READBACK_SETUP;
-pub const PREVIEW_HEARTBEAT_LOOP = preview.PREVIEW_HEARTBEAT_LOOP;
-pub const PREVIEW_INPUT_DISPATCH = preview.PREVIEW_INPUT_DISPATCH;
-pub const PREVIEW_INPUT_DISPATCH_STUB = preview.PREVIEW_INPUT_DISPATCH_STUB;
-pub const PREVIEW_READBACK_LOOP = preview.PREVIEW_READBACK_LOOP;
-pub const PREVIEW_INIT_CALLBACK = preview.PREVIEW_INIT_CALLBACK;
-pub const PREVIEW_HEARTBEAT_CALLBACK = preview.PREVIEW_HEARTBEAT_CALLBACK;
+// ── Zig 0.16 wasm32-emscripten workaround (codegen/wasm_workaround.zig) ──
+pub const WASM_PANIC_WORKAROUND = wasm_workaround.WASM_PANIC_WORKAROUND;
 
 // ── Orchestrator + tiny end-of-file helpers (codegen/main_template.zig) ──
 pub const generateMainZigFromTemplate = main_template.generateMainZigFromTemplate;

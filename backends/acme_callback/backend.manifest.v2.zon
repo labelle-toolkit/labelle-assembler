@@ -47,8 +47,7 @@
         // declares a module-scope `runner` and a `cleanup` teardown callback, so
         // it declares exactly those two lifecycle blocks. The bgfx shell
         // registration is NOT declarable (it references backend-private
-        // symbols), and preview/imgui dispatch stay off — a third-party callback backend gets PREVIEW_HELPERS + the
-        // input-dispatch stub in `{{module_vars}}` and empty preview holes.
+        // symbols).
         .desktop = .{
             .entry = "templates/desktop.txt",
             .loop_style = .callback,
