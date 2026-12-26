@@ -13,8 +13,8 @@
 //!     always ignored on other platforms, and still is);
 //!   - the assembler's own `--editor-preview` flag (`main.zig`).
 //!
-//! The socket preview (`LABELLE_PREVIEW`, `codegen/preview/loop.zig` /
-//! `callback.zig`) is unrelated and stays: labelle-gui drives it.
+//! The socket preview (`LABELLE_PREVIEW`) was a separate feature, for
+//! labelle-gui; it was removed later (#1068).
 
 const std = @import("std");
 

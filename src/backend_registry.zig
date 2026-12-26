@@ -196,8 +196,7 @@ pub fn checkProviderIdentity(cfg: config.ProjectConfig, id: []const u8, w: *std.
 /// official/local repo, so a namespace check here suffices — a hostile
 /// `labelle.evil` from a non-official repo is rejected there, an `acme.*`
 /// declaring a privileged block is rejected here. An unprivileged third-party
-/// callback backend keeps the empty-preview / no-register / stub-dispatch
-/// defaults and never trips this.
+/// callback backend keeps the no-register default and never trips this.
 pub fn assertLifecyclePrivilege(
     cfg: config.ProjectConfig,
     declares_privileged: bool,
@@ -236,8 +235,8 @@ pub fn checkLifecyclePrivilege(
             "labelle-assembler: backend provider '{s}' declares a PRIVILEGED lifecycle block " ++
                 "(`android_register = .bgfx_shell`), but those emit " ++
                 "backend-private Zig and are reserved to the official `labelle.*` namespace. A " ++
-                "third-party callback backend uses the unprivileged defaults (empty preview, no " ++
-                "Android register, input-dispatch stub).",
+                "third-party callback backend uses the unprivileged default (no " ++
+                "Android register).",
             .{id},
         ) catch {};
         return error.PrivilegedLifecycleRequiresReservedNamespace;

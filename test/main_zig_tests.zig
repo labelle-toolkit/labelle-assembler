@@ -394,43 +394,52 @@ pub const NULL_BACKEND = struct {
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "shouldQuit") == null);
     }
 
-    test "null backend wires LABELLE_PREVIEW env-var (control plane works)" {
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
-            .y_axis = .up,
-            .name = "test-game",
-            .backend_package = generate.legacy_backends.lastDefault(.null),
-            .ecs = .mock,
-        }, null_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
-        defer std.testing.allocator.free(main_zig);
-
-        // LABELLE_PREVIEW handshake: parse env, dial editor, send hello,
-        // tick heartbeats, send bye. The wire is GPU-independent — only
-        // the readback path is GPU-bound — so headless preview is real.
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "_preview_getenv(\"LABELLE_PREVIEW\")") != null);
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "engine.Preview.connect") != null);
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "sendHello") != null);
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "tickHeartbeat") != null);
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "sendBye") != null);
+    /// No socket-preview code (#1068), and no `{{preview_*}}` hole left behind
+    /// by a published template that still has one.
+    fn expectNoSocketPreview(main_zig: []const u8) !void {
+        for ([_][]const u8{ "LABELLE_PREVIEW", "engine.Preview", "g.preview", "_preview_", "preview_pbo", "imgui_bridge_mouse", "{{" }) |needle| {
+            try std.testing.expect(std.mem.indexOf(u8, main_zig, needle) == null);
+        }
     }
 
-    test "null backend does NOT emit PREVIEW_READBACK_* blocks" {
+    test "a loop template with the socket-preview holes renders them empty (#1068)" {
+        generate.main_template.loop_style_override = .loop;
+        defer h.clearLifecycleOverrides();
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
+            .name = "test-game",
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
+            .platform = .desktop,
+            .ecs = .mock,
+        }, h.loop_preview_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
+        defer std.testing.allocator.free(main_zig);
+        try expectNoSocketPreview(main_zig);
+    }
+
+    test "the null backend's template renders without the socket preview (#1068)" {
         const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
             .y_axis = .up,
             .name = "test-game",
             .backend_package = generate.legacy_backends.lastDefault(.null),
+            .platform = .desktop,
             .ecs = .mock,
         }, null_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
+        try expectNoSocketPreview(main_zig);
+    }
 
-        // No GPU → no GL/D3D11/Metal readback helpers, no publishFrame
-        // path. A declared loop-path readback
-        // owns those; null must stay clear of every one of them.
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "_preview_pbos") == null);
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "_gl_read_pixels") == null);
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "publishFrame") == null);
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "publishFrameIOSurface") == null);
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "beginFrameStream") == null);
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "endFrameStream") == null);
+    test "a callback template with the socket-preview holes renders them empty (#1068)" {
+        h.setBgfxAndroidLifecycle();
+        defer h.clearLifecycleOverrides();
+        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
+            .y_axis = .up,
+            .name = "test-game",
+            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
+            .platform = .android,
+            .ecs = .mock,
+        }, h.bgfx_android_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
+        defer std.testing.allocator.free(main_zig);
+        try expectNoSocketPreview(main_zig);
     }
 
     test "external backend emits the core-contract verification guard (#386 Phase 6b)" {
@@ -638,48 +647,6 @@ pub const NULL_BACKEND = struct {
             .backend_package = .{ .name = "undeclaredcb", .repo = "local:../ucb" },
             .ecs = .mock,
         }, h.acme_callback_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events));
-    }
-
-    test "an external loop backend that declares the readback emits the PBO preview readback (#386 flip regression, #943)" {
-        // Every backend is a package. The render gate must key off the
-        // manifest's `.preview_readback` declaration — otherwise the `{{preview_setup}}`/`{{preview_readback}}`
-        // holes fill EMPTY and the socket preview connects but publishes no frames.
-        generate.main_template.loop_style_override = .loop;
-        generate.main_template.preview_readback_override = .window_preview_pbo;
-        defer h.clearLifecycleOverrides();
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
-            .y_axis = .up,
-            .name = "test-game",
-            .backend_package = generate.legacy_backends.lastDefault(.bgfx),
-            .platform = .desktop,
-            .ecs = .mock,
-        }, h.loop_preview_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
-        defer std.testing.allocator.free(main_zig);
-
-        // PBO readback setup (attach) + per-frame readback + the publish bridge
-        // must all be present — the async-readback path that publishes frames.
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "window.preview_pbo.attach(") != null);
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "window.preview_pbo.frame();") != null);
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "_preview_pbo_publish_bridge") != null);
-    }
-
-    test "an external backend without the declaration does NOT get the PBO readback (#409 intent preserved)" {
-        // The gate must still EXCLUDE other/third-party external backends: their
-        // window module has no `preview_pbo`, so emitting the readback would
-        // fail to compile. A backend whose manifest does not declare it (here the
-        // `nullfixture` package, no enum tag) keeps the empty-readback path —
-        // same as null/sdl/wgpu.
-        const main_zig = try generate.generateMainZigFromTemplate(std.testing.allocator, engine_template, .{
-            .y_axis = .up,
-            .name = "test-game",
-            .platform = .desktop,
-            .backend_package = .{ .name = "nullfixture", .repo = "local:../nf" },
-            .ecs = .mock,
-        }, h.loop_preview_lifecycle, empty_entries, empty_names, empty_names, empty_scene_manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
-        defer std.testing.allocator.free(main_zig);
-
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "window.preview_pbo.attach(") == null);
-        try std.testing.expect(std.mem.indexOf(u8, main_zig, "window.preview_pbo.frame();") == null);
     }
 
     test "loop + callback backends unchanged — null doesn't leak into other backends" {

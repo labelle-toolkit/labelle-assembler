@@ -1,5 +1,5 @@
 //! Zig 0.16.0 wasm32-emscripten panic/debug-io workaround snippets
-//! (labelle-assembler#141). Extracted from `preview.zig` (behavior-preserving).
+//! (labelle-assembler#141).
 
 const std = @import("std");
 
@@ -16,13 +16,6 @@ pub const SLOT = "// @labelle-assembler:wasm-workaround-slot@\n";
 ///
 /// Fixed upstream on Zig master by PR #31850 (lands in 0.17.0-dev);
 /// drop this once labelle-toolkit moves off 0.16.x.
-///
-/// NOTE: this only neutralises the *implicit* path from the panic
-/// handler. The generated preview-mode block (PREVIEW_INIT_CALLBACK)
-/// still calls `std.Io.Threaded.init(...).io()` directly, which
-/// re-instantiates the offending type. Skipping that on wasm is a
-/// separate follow-up (the preview env-var is never set in a browser
-/// context anyway).
 ///
 /// References:
 ///   https://ziggit.dev/t/0-16-0-wasm32-emscripten-fails-to-build-because-of-default-panic-handler-recommended-workaround/15052
