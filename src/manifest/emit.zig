@@ -18,11 +18,10 @@ const write_if_changed = @import("../write_if_changed.zig");
 
 const ProjectConfig = config.ProjectConfig;
 const ScriptEntry = script_scanner.ScriptScanner.ScriptEntry;
-const PluginFlowNode = scan.PluginFlowNode;
 const PluginEvent = scan.PluginEvent;
 const PackRealm = json.PackRealm;
 
-/// Filename emitted next to `flow_catalog.json` in `<game>/.labelle/`.
+/// Filename emitted in `<game>/.labelle/`.
 pub const MANIFEST_FILENAME = "manifest.json";
 
 /// One declared pack, threaded from the generate-time scan (#499). `scan`
@@ -40,8 +39,7 @@ pub const PackInput = struct {
 /// Public entry point: build the pack/feature manifest from the data the
 /// assembler has already scanned and write `<labelle_dir>/manifest.json`.
 ///
-/// Additive and best-effort — the caller treats a failure the same way it
-/// treats a `flow_catalog.json` failure (log + continue). The whole build
+/// Additive and best-effort: the caller logs a failure and continues. The whole build
 /// happens in one arena; the final JSON is copied into `allocator` so it
 /// survives arena teardown for the write.
 pub fn emitManifestSidecar(
@@ -56,7 +54,6 @@ pub fn emitManifestSidecar(
     event_names: []const []const u8,
     hook_names: []const []const u8,
     script_entries: []const ScriptEntry,
-    flow_nodes: []const PluginFlowNode,
     plugin_events: []const PluginEvent,
     packs: []const PackInput,
 ) !void {
@@ -124,7 +121,6 @@ pub fn emitManifestSidecar(
         .hook_names = hook_names,
         .game_events = game_events,
         .game_scripts = game_scripts.items,
-        .flow_nodes = flow_nodes,
         .plugin_events = plugin_events,
         .packs = pack_realms.items,
     });
@@ -156,7 +152,7 @@ test "emitManifestSidecar: writes a parseable sidecar for an empty project" {
     defer aa.free(dir);
 
     const cfg = ProjectConfig{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "tmp" };
-    try emitManifestSidecar(aa, cfg, dir, dir, dir, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{});
+    try emitManifestSidecar(aa, cfg, dir, dir, dir, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{});
 
     const path = try std.fs.path.join(aa, &.{ dir, MANIFEST_FILENAME });
     defer aa.free(path);
@@ -181,12 +177,12 @@ test "emitManifestSidecar: re-emitting unchanged content leaves the file alone (
     defer aa.free(dir);
 
     const cfg = ProjectConfig{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "tmp" };
-    try emitManifestSidecar(aa, cfg, dir, dir, dir, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{});
+    try emitManifestSidecar(aa, cfg, dir, dir, dir, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{});
     const first = try tmp.dir.readFileAlloc(io, MANIFEST_FILENAME, aa, .limited(1 << 20));
     defer aa.free(first);
     const before = try tmp.dir.statFile(io, MANIFEST_FILENAME, .{});
 
-    try emitManifestSidecar(aa, cfg, dir, dir, dir, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{});
+    try emitManifestSidecar(aa, cfg, dir, dir, dir, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{});
 
     const after = try tmp.dir.statFile(io, MANIFEST_FILENAME, .{});
     try std.testing.expectEqual(before.inode, after.inode);
@@ -236,7 +232,7 @@ test "emitManifestSidecar: AST-parses a staged pack's components" {
     const cfg = ProjectConfig{ .backend_package = legacy_backends.lastDefault(.bgfx), .name = "tmp", .plugins = &.{.{ .name = "citizens" }} };
     // game_dir and target_dir both point at the tmp dir; the pack files live
     // under `<target>/packs/citizens/`.
-    try emitManifestSidecar(aa, cfg, dir, dir, dir, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &packs);
+    try emitManifestSidecar(aa, cfg, dir, dir, dir, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &packs);
 
     const path = try std.fs.path.join(aa, &.{ dir, MANIFEST_FILENAME });
     defer aa.free(path);

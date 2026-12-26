@@ -1,0 +1,6 @@
+{
+    "name": "main",
+    "children": [
+        { "components": { "Position": { "x": 100, "y": 200 } } }
+    ]
+}

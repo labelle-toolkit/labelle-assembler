@@ -11,10 +11,6 @@
 //!      actual Zig module name), not `@import("engine")` (the
 //!      dotted-form prefix).
 //!   3. Engine + plugin events coexist in one merged union.
-//!
-//! Kept in a separate file from `flow_scanner_tests.zig` so the
-//! sibling work fixing test leaks in that file doesn't tangle with
-//! these.
 
 const std = @import("std");
 const generator = @import("generator");
@@ -132,9 +128,6 @@ test "writePluginEventsBlock special-cases `engine` prefix to @import(\"labelle-
         .gizmo_names = &.{},
         .animation_names = &.{},
         .plugin_events = &.{engine_event},
-        .plugin_flow_nodes = &.{},
-        .plugin_pin_styles = &.{},
-        .plugin_coercions = &.{},
     };
     try ctx.writePluginEventsBlock(&alloc_writer.writer);
 
@@ -232,9 +225,6 @@ fn eventsCtx(
         .gizmo_names = &.{},
         .animation_names = &.{},
         .plugin_events = kept,
-        .plugin_flow_nodes = &.{},
-        .plugin_pin_styles = &.{},
-        .plugin_coercions = &.{},
         .plugin_events_elided = elided,
     };
 }

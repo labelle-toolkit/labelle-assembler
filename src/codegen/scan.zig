@@ -1,8 +1,7 @@
 //! Discovery + scanning helpers extracted from `main_zig.zig`
 //! (labelle-assembler#183, PoC slice).
 //!
-//! Owns the AST-walk that turns plugin / game-script source files into the
-//! `PluginEvent` / `PluginFlowNode` / `PluginPinStyle` / `PluginCoercion`
+//! Owns the AST-walk that turns plugin source files into the `PluginEvent`
 //! data the orchestrator pours into the generated `main.zig` registries.
 //! These functions are deliberately pure (allocator in / allocator-owned
 //! data out) so they can be moved without touching the orchestrator's
@@ -30,18 +29,12 @@
 //!                                (`rewritePackHookHandlerNames`)
 //!   - `scan/plugin_events.zig` — plugin/engine `Events` discovery
 //!                                (`PluginEvent`, `discoverPluginEvents`, …)
-//!   - `scan/flow_decls.zig`    — FlowNodes/PinStyles/Coercions discovery
-//!                                (`PluginFlowNode`, `discoverPluginFlowDecls`, …)
-//!   - `scan/promote.zig`       — game-script → named-module promotion
-//!                                (`PromotedScript`, `collectPromotedScripts`, …)
 
 const sanitize = @import("scan/sanitize.zig");
 const pack_refs = @import("scan/pack_refs.zig");
 const pack_hooks = @import("scan/pack_hooks.zig");
 const plugin_events = @import("scan/plugin_events.zig");
 const event_consumption = @import("scan/event_consumption.zig");
-const flow_decls = @import("scan/flow_decls.zig");
-const promote = @import("scan/promote.zig");
 
 // ── Identifier sanitization (scan/sanitize.zig) ──────────────────────
 pub const sanitizePluginIdent = sanitize.sanitizePluginIdent;
@@ -69,20 +62,6 @@ pub const ProviderDir = event_consumption.ProviderDir;
 pub const detectUngatedEmits = event_consumption.detectUngatedEmits;
 pub const resolveDeclaredConsume = event_consumption.resolveDeclaredConsume;
 
-// ── FlowNodes / PinStyles / Coercions discovery (scan/flow_decls.zig) ─
-pub const PluginFlowNode = flow_decls.PluginFlowNode;
-pub const PluginPinStyle = flow_decls.PluginPinStyle;
-pub const PluginCoercion = flow_decls.PluginCoercion;
-pub const PluginFlowDecls = flow_decls.PluginFlowDecls;
-pub const discoverPluginFlowDecls = flow_decls.discoverPluginFlowDecls;
-pub const dedupePinStyles = flow_decls.dedupePinStyles;
-
-// ── Game-script promotion (scan/promote.zig) ─────────────────────────
-pub const PromotedScript = promote.PromotedScript;
-pub const promotedScriptModuleName = promote.promotedScriptModuleName;
-pub const collectPromotedScripts = promote.collectPromotedScripts;
-pub const freePromotedScripts = promote.freePromotedScripts;
-
 // Pull every sub-module's tests into the `scan.zig` analysis so
 // `zig build test` keeps running the specs that used to live here.
 test {
@@ -91,6 +70,4 @@ test {
     _ = pack_hooks;
     _ = plugin_events;
     _ = event_consumption;
-    _ = flow_decls;
-    _ = promote;
 }

@@ -46,7 +46,7 @@ scroll just flip one line in `project.labelle`:
 ## Build & run (headless)
 
 Invoke the assembler binary directly (same recipe as the `null` /
-`flows-smoke` steps in `.github/workflows/ci.yml`):
+`game-module` steps in `.github/workflows/ci.yml`):
 
 ```bash
 ASM=../../zig-out/bin/labelle-assembler

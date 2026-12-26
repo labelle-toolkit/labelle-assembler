@@ -36,7 +36,7 @@
     // receiver sits at rank 0 and keeps its default relative position.
     //
     // Ranks are global across the receiver list: this same mechanism can
-    // promote a pack hook or a flow handler ahead of a game-root hook.
+    // promote a pack hook ahead of a game-root hook.
     .hooks = .{
         .order = .{
             .{ .handler = "hooks/z_second", .rank = 100 },

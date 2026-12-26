@@ -75,30 +75,6 @@ pub const ScriptScanner = struct {
         /// by declaration order. Zero for game scripts (they sort first
         /// via the `plugin_name == null` check regardless).
         plugin_index: u32 = 0,
-        /// True when the generated `.zig` for this entry exports a
-        /// `pub const FlowEventHandler = struct { ... };` decl — i.e.
-        /// the entry is a new-form `OnEvent` flow whose codegen
-        /// (flow-codegen `1182a80`, RFC-PLUGIN-EVENTS phase 3) emits a
-        /// handler struct the assembler needs to thread into the
-        /// `GameHooks` receiver tuple (phase 4 — labelle-assembler#175).
-        /// Lifecycle flows (`tick`/`onCreate`/`onDestroy`), legacy
-        /// `OnEvent` flows (still `setup()`-style raw-slot binding), and
-        /// every non-flow script keep this `false` and are skipped by
-        /// the receiver-tuple wiring. Set only by `flow_scanner.zig`.
-        has_event_handler: bool = false,
-        /// Optional dispatch-priority hint for the new-form `OnEvent`
-        /// flow this entry represents — populated from
-        /// `flow.event.OnEvent.priority` (RFC-PLUGIN-EVENTS O4 / phase 7,
-        /// flow-codegen#16). Meaningful only when the resolved event is
-        /// consumable; the assembler sorts flow handlers whose
-        /// `event_priority` is set ahead of the scanner-sorted tail,
-        /// priority-descending, so the highest-priority consumer is
-        /// invoked first by `MergeHooks.emit` (which on the consumable
-        /// path breaks out of the receiver loop the moment a handler
-        /// returns `true`). `null` (the on-disk default) keeps the entry
-        /// on the scanner sort — the contract for notification events
-        /// (O3). Set only by `flow_scanner.zig`.
-        event_priority: ?i32 = null,
         /// Path prefix the `AllScripts` codegen prepends (verbatim, no
         /// extra separator) to `rel_path` when it emits `@import(...)`.
         ///
@@ -353,9 +329,7 @@ pub const ScriptScanner = struct {
     ///   * it forms its OWN numeric-prefix scope (the duplicate-order
     ///     validator treats each pack independently — same as plugins);
     ///   * it sorts into the plugin block, AFTER game scripts, ordered by
-    ///     declaration position (`plugin_index`);
-    ///   * the game-script FlowNode walk skips it (pack scripts are
-    ///     lifecycle scripts: `tick`/`setup`/`State`/`drawGui`).
+    ///     declaration position (`plugin_index`).
     ///
     /// Entries carry `import_base = ""` and a full target-relative
     /// `rel_path`, so the `AllScripts` emitter imports them verbatim.

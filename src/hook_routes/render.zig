@@ -77,8 +77,8 @@ fn writeOrderSection(w: *std.Io.Writer, report: model.Report, filter: Filter) !v
     } else {
         try w.writeAll(
             \\  Default: nothing is declared, so this sequence is the
-            \\  discovery-driven baseline — root hooks, then pack hooks, then
-            \\  the flow tail. It is exact, but INCIDENTAL: two receivers
+            \\  discovery-driven baseline — root hooks, then pack hooks.
+            \\  It is exact, but INCIDENTAL: two receivers
             \\  nobody ordered have no guaranteed order between them. Declare
             \\  `.hooks.order` for any pair whose order matters.
             \\

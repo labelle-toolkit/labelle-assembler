@@ -22,9 +22,7 @@
 //!      `AssetNotRegistered` path, which still guards it. A key the game
 //!      or a pack registers itself — the leading string literal of an
 //!      `assets.register("<key>", ...)` or `register...FromMemory("<key>",
-//!      ...)` call — counts as registered. Generated flow sidecars (a
-//!      `.zig` beside its `.flow.jsonc` under the game's `scripts/flows/`)
-//!      are skipped: generate rewrites them later. Like component and
+//!      ...)` call — counts as registered. Like component and
 //!      script discovery, only regular files are read (no symlinks) and
 //!      the legacy `.bridge.zig` is ignored. A source too large to read
 //!      fails the check rather than going unchecked.
@@ -170,10 +168,9 @@ pub fn check(
         const dir = if (i == 0) game_dir else packs[i - 1].dir;
         const rel = if (i == 0) "" else try packRel(arena, game_dir, dir);
         var zig_files: std.ArrayList(SourceFile) = .empty;
-        try collect(arena, dir, rel, "components", ".zig", false, &zig_files);
+        try collect(arena, dir, rel, "components", ".zig", &zig_files);
         const component_file_count = zig_files.items.len;
-        // Flow sidecars exist only under the game's `scripts/flows/`.
-        try collect(arena, dir, rel, "scripts", ".zig", i == 0, &zig_files);
+        try collect(arena, dir, rel, "scripts", ".zig", &zig_files);
         u.* = .{
             .rel = rel,
             .pack = if (i == 0) null else packs[i - 1].name,
@@ -228,8 +225,8 @@ pub fn check(
     // The game's prefabs and scenes see every component under its
     // registry name (pack components namespaced).
     var json_files: std.ArrayList(SourceFile) = .empty;
-    try collect(arena, game_dir, "", "prefabs", ".jsonc", false, &json_files);
-    try collect(arena, game_dir, "", "scenes", ".jsonc", false, &json_files);
+    try collect(arena, game_dir, "", "prefabs", ".jsonc", &json_files);
+    try collect(arena, game_dir, "", "scenes", ".jsonc", &json_files);
     for (json_files.items) |f| {
         try checkJsonSource(arena, f.rel, f.source, decls.items, resources, &findings);
     }
@@ -240,7 +237,7 @@ pub fn check(
     for (units[1..], local[1..], packs) |u, loc, p| {
         const pack_decls = try std.mem.concat(arena, KeyDecl, &.{ loc, decls.items });
         var pack_json: std.ArrayList(SourceFile) = .empty;
-        try collect(arena, p.dir, u.rel, "prefabs", ".jsonc", false, &pack_json);
+        try collect(arena, p.dir, u.rel, "prefabs", ".jsonc", &pack_json);
         for (pack_json.items) |f| {
             try checkJsonSource(arena, f.rel, f.source, pack_decls, resources, &findings);
         }
@@ -639,23 +636,19 @@ const SourceFile = struct {
 
 /// Read every `*<ext>` file under `<root>/<sub>` (recursively), in a
 /// stable sorted order, shown as `<root_rel>/<sub>/...` (`<sub>/...` for
-/// an empty `root_rel`). A missing directory contributes nothing. With
-/// `flow_sidecars`, a `.zig` beside its `.flow.jsonc` under
-/// `<sub>/flows/` is skipped.
+/// an empty `root_rel`). A missing directory contributes nothing.
 fn collect(
     arena: std.mem.Allocator,
     root: []const u8,
     root_rel: []const u8,
     sub: []const u8,
     ext: []const u8,
-    flow_sidecars: bool,
     out: *std.ArrayList(SourceFile),
 ) CheckError!void {
     const abs = try std.fs.path.join(arena, &.{ root, sub });
     const rel = if (root_rel.len == 0) sub else try arena.print("{s}/{s}", .{ root_rel, sub });
-    const flows_rel: ?[]const u8 = if (flow_sidecars) try arena.print("{s}/flows/", .{rel}) else null;
     const start = out.items.len;
-    try collectDir(arena, abs, rel, ext, flows_rel, out);
+    try collectDir(arena, abs, rel, ext, out);
     for (out.items[start..]) |*f| f.inner = f.rel[rel.len + 1 ..];
     std.mem.sort(SourceFile, out.items[start..], {}, struct {
         fn lt(_: void, a: SourceFile, b: SourceFile) bool {
@@ -669,7 +662,6 @@ fn collectDir(
     abs: []const u8,
     rel: []const u8,
     ext: []const u8,
-    flows_rel: ?[]const u8,
     out: *std.ArrayList(SourceFile),
 ) CheckError!void {
     const io = config.globalIo();
@@ -686,19 +678,11 @@ fn collectDir(
         const child_abs = try std.fs.path.join(arena, &.{ abs, entry.name });
         const child_rel = try arena.print("{s}/{s}", .{ rel, entry.name });
         switch (entry.kind) {
-            .directory => try collectDir(arena, child_abs, child_rel, ext, flows_rel, out),
+            .directory => try collectDir(arena, child_abs, child_rel, ext, out),
             // Regular files only: discovery (`scanner.scanRecursive`,
             // `ScriptScanner`) admits no symlinked entry either.
             .file => {
                 if (!std.mem.endsWith(u8, entry.name, ext)) continue;
-                // A flow's generated `.zig` sidecar is rewritten from its
-                // `.flow.jsonc` later in generate; checking the stale copy
-                // would reject a key the edited flow no longer uses. Flows
-                // live only under the game's `scripts/flows/`.
-                if (flows_rel != null and std.mem.startsWith(u8, child_rel, flows_rel.?)) {
-                    const flow = try arena.print("{s}.flow.jsonc", .{entry.name[0 .. entry.name.len - ".zig".len]});
-                    if (dir.access(io, flow, .{})) |_| continue else |_| {}
-                }
                 const source = std.Io.Dir.cwd().readFileAlloc(io, child_abs, arena, .limited(max_file_bytes)) catch |err| switch (err) {
                     error.OutOfMemory => return error.OutOfMemory,
                     // Fail closed: an unread source would pass unchecked.

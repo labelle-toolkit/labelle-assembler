@@ -1063,8 +1063,6 @@ pub const PrebuildStep = struct {
 ///   - game-root hook → `hooks/<stem>` (`hooks/animation_hooks`)
 ///   - pack hook      → `<pack import prefix>/hooks/<stem>`
 ///                      (`packs/citizens/hooks/needs_hooks`)
-///   - flow handler   → `<import base><rel path>` minus `.zig`
-///                      (`scripts/flows/hit_counter`)
 ///
 /// It must match a discovered receiver exactly; a handler that matches
 /// nothing is `error.UnknownHookOrderHandler`, not a silent no-op (a

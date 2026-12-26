@@ -8,7 +8,7 @@
 ///
 /// The `HOME`-missing log is silenced under `builtin.is_test` so the test
 /// runner doesn't fail when callers exercise `error.NoHomeDirectory` paths
-/// (see #179 and the flow_catalog leak-injection test).
+/// (see #179).
 const std = @import("std");
 const builtin = @import("builtin");
 const config = @import("../config.zig");
@@ -65,8 +65,7 @@ pub fn getCacheRoot(allocator: std.mem.Allocator) ![]const u8 {
         // Production callers (`main.zig`) re-log this with subcommand
         // context via `@errorName(err)`; the test runner treats every
         // `std.log.err` as a test failure even when the caller catches
-        // the error (see flow_catalog leak-injection test, which walks
-        // every alloc index and expects no log output).
+        // the error.
         if (!builtin.is_test) {
             std.log.err("labelle: could not determine home directory ({s})", .{home_env});
         }

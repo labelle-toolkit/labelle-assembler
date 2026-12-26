@@ -220,7 +220,7 @@ test "check: a game with only registered keys produces no findings" {
     try ck.validate(testing.allocator, game_dir, &test_resources, &.{});
 }
 
-test "check: dot-prefixed sources are scanned; flow sidecars and misspelled opt-ins handled" {
+test "check: dot-prefixed sources are scanned; misspelled opt-ins handled" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     try writeTree(tmp.dir, &.{
@@ -233,9 +233,6 @@ test "check: dot-prefixed sources are scanned; flow sidecars and misspelled opt-
         },
         // Compiled like any other script, so checked.
         .{ "scripts/.effects/fx.zig", "const t = .{ .catalog = \"dot_MISSING\" };\n" },
-        // Generated from the flow later in generate: skipped.
-        .{ "scripts/flows/intro.zig", "const t = .{ .catalog = \"stale_MISSING\" };\n" },
-        .{ "scripts/flows/intro.flow.jsonc", "{}\n" },
     });
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
@@ -422,15 +419,13 @@ test "parseKeyDecls: quoted field identifiers and escaped entries/defaults are d
     try testing.expectEqualStrings("fog_mask", decl.defaults[0].key);
 }
 
-test "check: .bridge.zig and symlinks are not scanned; sidecar skip only under scripts/flows/ (#807)" {
+test "check: .bridge.zig and symlinks are not scanned (#807)" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     try writeTree(tmp.dir, &.{
         .{ "components/.bridge.zig", "const t = .{ .catalog = \"bridge_MISSING\" };\n" },
         .{ "outside/linked.zig", "const t = .{ .catalog = \"linked_MISSING\" };\n" },
-        // Not a flow sidecar: outside `scripts/flows/`, so checked.
         .{ "scripts/playing/fx.zig", "const t = .{ .catalog = \"fx_MISSING\" };\n" },
-        .{ "scripts/playing/fx.flow.jsonc", "{}\n" },
     });
     const io = config.globalIo();
     var arena = std.heap.ArenaAllocator.init(testing.allocator);

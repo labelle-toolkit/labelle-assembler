@@ -15,10 +15,9 @@
 //! substring, either:
 //!
 //!   - the qualified union tag `<plugin_sanitized>__<event_name>`
-//!     (Zig hooks/scripts and generated flow sidecars reference the tag
-//!     textually), or
-//!   - the dotted form `<plugin_import_name>.<event_name>` (`.flow.jsonc`
-//!     `OnEvent` references like `box2d.collision_begin`; engine-pass
+//!     (Zig hooks and scripts reference the tag textually), or
+//!   - the dotted form `<plugin_import_name>.<event_name>` (data
+//!     files that name an event, like `box2d.collision_begin`; engine-pass
 //!     entries carry the import name `engine`, so `engine.tick` matches
 //!     the same rule with no special case).
 //!
@@ -129,7 +128,7 @@ const skipped_dirs = [_][]const u8{
     "node_modules",
 };
 
-/// File extensions worth reading: Zig sources + data/flow formats.
+/// File extensions worth reading: Zig sources + data formats.
 const scanned_extensions: []const []const u8 = &.{ ".zig", ".zon", ".jsonc", ".json" };
 
 fn hasScannedExtension(name: []const u8) bool {
@@ -405,9 +404,7 @@ pub fn filterConsumedEvents(
     }
     for (scan_roots) |root| {
         if (walk.remaining == 0) break;
-        // Scan roots are never themselves `scripts/flows` (they are the
-        // game dir and the staged `<target>/scripts` / `<target>/packs`).
-        try enterDir(&walk, root, false);
+        try enterDir(&walk, root);
     }
 
     var kept: std.ArrayList(PluginEvent) = .empty;
@@ -567,7 +564,7 @@ pub fn detectUngatedEmits(
             for (walk.visited.keys()) |k| allocator.free(k);
             walk.visited.deinit(allocator);
         }
-        try enterDir(&walk, provider.dir, false);
+        try enterDir(&walk, provider.dir);
 
         for (idxs.items, found) |entry_idx, f| {
             if (f) ungated[entry_idx] = true;
@@ -588,7 +585,7 @@ pub fn detectUngatedEmits(
 /// because nothing is there (missing root, dangling link, loop) is
 /// skipped silently — provably no content; other failures are loud per
 /// the file-header error policy.
-fn enterDir(walk: *Walk, dir_path: []const u8, in_flows: bool) anyerror!void {
+fn enterDir(walk: *Walk, dir_path: []const u8) anyerror!void {
     // `anyerror`: enterDir ⇄ scanDir are mutually recursive (a followed
     // dir symlink re-enters the gate), so one of the pair must break
     // the inferred-error-set dependency loop with an explicit set.
@@ -611,7 +608,7 @@ fn enterDir(walk: *Walk, dir_path: []const u8, in_flows: bool) anyerror!void {
         errdefer allocator.free(key);
         try walk.visited.put(allocator, key, {});
     }
-    try scanDir(walk, dir_path, in_flows);
+    try scanDir(walk, dir_path);
 }
 
 /// True when the CANONICAL path `canon` is a nested repository root, or
@@ -718,7 +715,7 @@ fn isOrUnder(canon: []const u8, root: []const u8) bool {
 /// miss. Every OTHER I/O failure propagates loudly with a pointed
 /// diagnostic: an incomplete scan silently treated as "no consumer"
 /// would elide a live subscription and break event delivery.
-fn scanDir(walk: *Walk, dir_path: []const u8, in_flows: bool) !void {
+fn scanDir(walk: *Walk, dir_path: []const u8) !void {
     const allocator = walk.allocator;
     const io = config.globalIo();
     var dir = std.Io.Dir.cwd().openDir(io, dir_path, .{ .iterate = true }) catch |err| switch (err) {
@@ -747,7 +744,7 @@ fn scanDir(walk: *Walk, dir_path: []const u8, in_flows: bool) !void {
                 if (scanner.isRepoRoot(dir, entry.name)) continue;
                 const child = try std.fs.path.join(allocator, &.{ dir_path, entry.name });
                 defer allocator.free(child);
-                try enterDir(walk, child, in_flows or isFlowsDir(dir_path, entry.name));
+                try enterDir(walk, child);
             },
             .sym_link => {
                 // A symlinked convention dir (`hooks/` → a real dir
@@ -774,10 +771,9 @@ fn scanDir(walk: *Walk, dir_path: []const u8, in_flows: bool) !void {
                     // canonical path, which is what a link jumping into
                     // the MIDDLE of a parked checkout needs checking
                     // against (codex on PR #716).
-                    .directory => try enterDir(walk, child, in_flows or isFlowsDir(dir_path, entry.name)),
+                    .directory => try enterDir(walk, child),
                     .file => {
                         if (!hasScannedExtension(entry.name)) continue;
-                        if (in_flows and try isOrphanFlowSidecar(allocator, dir_path, entry.name)) continue;
                         try scanFile(walk, child);
                     },
                     else => {},
@@ -785,7 +781,6 @@ fn scanDir(walk: *Walk, dir_path: []const u8, in_flows: bool) !void {
             },
             .file => {
                 if (!hasScannedExtension(entry.name)) continue;
-                if (in_flows and try isOrphanFlowSidecar(allocator, dir_path, entry.name)) continue;
                 const child = try std.fs.path.join(allocator, &.{ dir_path, entry.name });
                 defer allocator.free(child);
                 try scanFile(walk, child);
@@ -793,43 +788,6 @@ fn scanDir(walk: *Walk, dir_path: []const u8, in_flows: bool) !void {
             else => {},
         }
     }
-}
-
-/// Whether descending from `parent_dir` into child dir `child_name`
-/// enters the flow-sidecar convention dir — `scripts/flows` (RFC
-/// FLOWS-JSONC §5). Basename comparisons only, so this is
-/// path-separator agnostic; matches both the game dir's `scripts/flows`
-/// and the staged `<target>/scripts` root's `flows` child (that root's
-/// basename is `scripts`).
-fn isFlowsDir(parent_dir: []const u8, child_name: []const u8) bool {
-    return std.mem.eql(u8, child_name, "flows") and
-        std.mem.eql(u8, std.fs.path.basename(parent_dir), "scripts");
-}
-
-/// Orphan-sidecar rule (#631 codex): inside `scripts/flows/**`, a
-/// `<stem>.zig` is the GENERATED sidecar of `<stem>.flow.jsonc`
-/// (`flow_scanner.scanAndEmit` writes `<rel_stem>.zig` next to its
-/// source and never prunes) — so a `.zig` with NO sibling
-/// `<stem>.flow.jsonc` is a stale leftover of a removed/renamed flow,
-/// and its qualified tags would keep DEAD events alive forever. Skip
-/// it. Paired sidecars stay in the corpus (harmless — their tags are
-/// redundant with the source's dotted `OnEvent` refs). By the RFC
-/// FLOWS-JSONC §5 convention `scripts/flows` holds only flow sources
-/// and their emitted sidecars (authors .gitignore the emitted files),
-/// so an unpaired `.zig` there is a stale sidecar, not a hand-authored
-/// consumer. `flow_scanner.pruneStaleSidecars` (#632) deletes such
-/// orphans at generate time using this same pairing rule (plus a
-/// generated-header check); the skip here stays as defence in depth —
-/// this scan can run against trees no flow scan has cleaned yet.
-fn isOrphanFlowSidecar(allocator: std.mem.Allocator, dir_path: []const u8, file_name: []const u8) !bool {
-    if (!std.mem.endsWith(u8, file_name, ".zig")) return false;
-    const stem = file_name[0 .. file_name.len - ".zig".len];
-    const source_name = try allocator.print("{s}.flow.jsonc", .{stem});
-    defer allocator.free(source_name);
-    const source_path = try std.fs.path.join(allocator, &.{ dir_path, source_name });
-    defer allocator.free(source_path);
-    std.Io.Dir.cwd().access(config.globalIo(), source_path, .{}) catch return true;
-    return false;
 }
 
 /// Print the pointed loud-failure diagnostic and propagate `err`. The
@@ -1198,15 +1156,15 @@ test "filterConsumedEvents: an ordinary dir named worktrees is still scanned (#6
     try testing.expectEqualStrings("collision_begin", result.kept[0].event_name);
 }
 
-test "filterConsumedEvents: dotted OnEvent ref in a .flow.jsonc keeps the event" {
+test "filterConsumedEvents: dotted ref in a .jsonc file keeps the event" {
     const io = testing.io;
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.createDirPath(io, "scripts/flows");
+    try tmp.dir.createDirPath(io, "data");
     try tmp.dir.writeFile(io, .{
-        .sub_path = "scripts/flows/on_hit.flow.jsonc",
+        .sub_path = "data/on_hit.jsonc",
         .data =
-        \\{ "nodes": [ { "type": "OnEvent", "name": "box2d.collision_end" } ] }
+        \\{ "sound_on": "box2d.collision_end" }
         ,
     });
 
@@ -1278,11 +1236,11 @@ test "filterConsumedEvents: engine-pass entry matches the dotted `engine.<event>
         .{ .plugin_import_name = "engine", .plugin_sanitized = "engine", .event_name = "tick" },
         .{ .plugin_import_name = "engine", .plugin_sanitized = "engine", .event_name = "game_init" },
     };
-    try tmp.dir.createDirPath(io, "scripts/flows");
+    try tmp.dir.createDirPath(io, "data");
     try tmp.dir.writeFile(io, .{
-        .sub_path = "scripts/flows/pulse.flow.jsonc",
+        .sub_path = "data/pulse.jsonc",
         .data =
-        \\{ "nodes": [ { "type": "OnEvent", "name": "engine.tick" } ] }
+        \\{ "sound_on": "engine.tick" }
         ,
     });
 
@@ -1684,48 +1642,6 @@ test "filterConsumedEvents: a force-kept runtime channel survives with NO textua
     try testing.expectEqualStrings("runtime_command", result.kept[0].event_name);
     try testing.expectEqual(@as(usize, 1), result.elided.len);
     try testing.expectEqualStrings("tick", result.elided[0].event_name);
-}
-
-test "filterConsumedEvents: an ORPHANED flow sidecar (no sibling .flow.jsonc) cannot ratchet dead events (#631 codex)" {
-    const io = testing.io;
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-    // `scripts/flows/dead.zig` is the stale generated sidecar of a
-    // removed flow — no `dead.flow.jsonc` beside it. Its qualified tag
-    // must not count as consumption.
-    try tmp.dir.createDirPath(io, "scripts/flows");
-    try tmp.dir.writeFile(io, .{
-        .sub_path = "scripts/flows/dead.zig",
-        .data = "// generated flow handler for box2d__collision_begin\n",
-    });
-
-    var result = try filterTmp(&tmp, .consumed);
-    defer result.deinit();
-    try testing.expectEqual(@as(usize, 0), result.kept.len);
-    try testing.expectEqual(@as(usize, 2), result.elided.len);
-}
-
-test "filterConsumedEvents: a PAIRED flow sidecar stays in the corpus (#631 codex)" {
-    const io = testing.io;
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-    // `live.zig` has its `live.flow.jsonc` source beside it — a current
-    // sidecar. The tag lives ONLY in the sidecar here (the source uses
-    // no Event node reference) to isolate the pairing rule.
-    try tmp.dir.createDirPath(io, "scripts/flows");
-    try tmp.dir.writeFile(io, .{
-        .sub_path = "scripts/flows/live.flow.jsonc",
-        .data = "{ \"nodes\": [] }",
-    });
-    try tmp.dir.writeFile(io, .{
-        .sub_path = "scripts/flows/live.zig",
-        .data = "// generated flow handler for box2d__collision_end\n",
-    });
-
-    var result = try filterTmp(&tmp, .consumed);
-    defer result.deinit();
-    try testing.expectEqual(@as(usize, 1), result.kept.len);
-    try testing.expectEqualStrings("collision_end", result.kept[0].event_name);
 }
 
 test "filterConsumedEvents: missing scan root is skipped silently" {

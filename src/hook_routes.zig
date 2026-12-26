@@ -14,8 +14,7 @@
 //! ## The shape of the answer
 //!
 //! A **sidecar**, not a re-scan. `<game>/.labelle/hook_routes.json` is
-//! written by `generate`, next to `manifest.json` and
-//! `flow_catalog.json`, from the data that generate already holds — and
+//! written by `generate`, next to `manifest.json`, from the data that generate already holds — and
 //! critically, from the SAME `buildReceiverPlan` call that produces the
 //! receiver tuple in `main.zig`. `labelle-assembler routes` then reads
 //! that file and renders it.
@@ -64,7 +63,7 @@ pub const Filter = render.Filter;
 /// Build the report and write `<labelle_dir>/hook_routes.json`.
 ///
 /// Additive and best-effort at the call site, exactly like the manifest
-/// and flow-catalog sidecars: `root.zig:generate` logs a failure and
+/// sidecar: `root.zig:generate` logs a failure and
 /// carries on, because a missing inspection artifact must never fail a
 /// build that would otherwise succeed.
 pub fn emitSidecar(

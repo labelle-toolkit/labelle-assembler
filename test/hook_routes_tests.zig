@@ -47,7 +47,7 @@ const PluginEvent = generator.main_zig.PluginEvent;
 //
 // One project exercising every discovery group at once, because the
 // interesting failures live at the seams: a pack hook promoted past a
-// root hook, a flow handler in the same tuple, a pack event that must be
+// root hook, a second pack hook in the same tuple, a pack event that must be
 // matched under its namespaced tag, and one script emitting the same
 // project both ways.
 
@@ -120,10 +120,10 @@ fn stageFixture(tmp: *std.testing.TmpDir) !void {
         \\
     );
 
-    // A flow handler — the third receiver group, in the same tuple.
-    try write(tmp, "scripts/flows", "hit_counter.zig",
-        \\pub const FlowEventHandler = struct {
-        \\    pub fn pulse(self: *FlowEventHandler, ev: anytype) void { _ = self; _ = ev; }
+    // The pack's second hook, listening to a game-root event.
+    try write(tmp, "packs/citizens/hooks", "stats_hooks.zig",
+        \\pub const StatsHooks = struct {
+        \\    pub fn pulse(self: *StatsHooks, ev: anytype) void { _ = self; _ = ev; }
         \\};
         \\
     );
@@ -146,20 +146,8 @@ const citizens_pack: PackScan = .{
     .component_names = &.{},
     .event_names = &.{"needs_low"},
     .prefab_names = &.{},
-    .hook_names = &.{"needs_hooks"},
+    .hook_names = &.{ "needs_hooks", "stats_hooks" },
 };
-
-fn flowEntry() ScriptEntry {
-    return .{
-        .name = "flows/hit_counter.zig",
-        .filename = "flows/hit_counter.zig",
-        .states = &.{},
-        .sort_order = null,
-        .subdir = null,
-        .rel_path = "flows/hit_counter.zig",
-        .has_event_handler = true,
-    };
-}
 
 fn emitterEntry() ScriptEntry {
     return .{
@@ -172,7 +160,7 @@ fn emitterEntry() ScriptEntry {
     };
 }
 
-const script_entries = [_]ScriptEntry{ flowEntry(), emitterEntry() };
+const script_entries = [_]ScriptEntry{emitterEntry()};
 
 /// The decoy file must be a REAL scan candidate or the test that asserts it
 /// contributes no routes passes vacuously — the emit scan only reads
@@ -187,7 +175,7 @@ fn decoyEntry() ScriptEntry {
         .rel_path = "playing/11_decoys.zig",
     };
 }
-const script_entries_with_decoy = [_]ScriptEntry{ flowEntry(), emitterEntry(), decoyEntry() };
+const script_entries_with_decoy = [_]ScriptEntry{ emitterEntry(), decoyEntry() };
 
 /// A script whose emit goes through a DOTTED CHAIN (`self.bus.emit`), so
 /// the receiver the report names can be checked against the source text
@@ -202,7 +190,7 @@ fn chainEmitterEntry() ScriptEntry {
         .rel_path = "playing/12_chain.zig",
     };
 }
-const script_entries_with_chain = [_]ScriptEntry{ flowEntry(), emitterEntry(), chainEmitterEntry() };
+const script_entries_with_chain = [_]ScriptEntry{ emitterEntry(), chainEmitterEntry() };
 
 /// Plugin events: one consumed, one elided. `box2d__collision_begin` is
 /// handled by `hooks/z_second`; `box2d__collision_end` is not, and is
@@ -281,9 +269,6 @@ fn genMainZig(allocator: std.mem.Allocator, cfg: ProjectConfig) ![]const u8 {
         &.{}, // gizmo_names
         &.{}, // animation_names
         &.{}, // plugin_events
-        &.{}, // plugin_flow_nodes
-        &.{}, // plugin_pin_styles
-        &.{}, // plugin_coercions
     );
 }
 
@@ -310,16 +295,11 @@ fn buildIn(arena: std.mem.Allocator, dir: []const u8, cfg: ProjectConfig) !hook_
 /// Assert one tuple slot is the receiver the report placed at that index.
 ///
 /// The tuple carries MANGLED idents (`*a_u_first.AFirst`,
-/// `*citizens__needs_u_hooks.NeedsHooks`, `*@import("scripts/flows/…")
-/// .FlowEventHandler`), which is exactly why `Receiver.id` is derived
-/// before mangling. The report's own `zig_type` is the container decl the
-/// emitter names, so it is the honest cross-check; for flow handlers,
-/// whose container name is the constant `FlowEventHandler`, the import
-/// path stem disambiguates.
+/// `*citizens__needs_u_hooks.NeedsHooks`), which is exactly why
+/// `Receiver.id` is derived before mangling. The report's own `zig_type` is
+/// the container decl the emitter names, so it is the honest cross-check.
 fn expectSlotMatches(r: hook_routes.Receiver, slot: []const u8, main_zig: []const u8) !void {
-    const extra: []const u8 = if (r.kind == .flow_handler) std.fs.path.basename(r.id) else r.zig_type;
-    std.testing.expect(std.mem.indexOf(u8, slot, r.zig_type) != null and
-        std.mem.indexOf(u8, slot, extra) != null) catch |err| {
+    std.testing.expect(std.mem.indexOf(u8, slot, r.zig_type) != null) catch |err| {
         std.debug.print("receiver [{d}] `{s}` (type `{s}`) vs tuple slot `{s}`\n--- main.zig ---\n{s}\n", .{ r.order, r.id, r.zig_type, slot, main_zig });
         return err;
     };
@@ -390,7 +370,7 @@ pub const NO_DRIFT = struct {
         for (report.receivers, entries) |r, slot| try expectSlotMatches(r, slot, main_zig);
     }
 
-    test "the default report is the documented baseline: root, then pack, then flow" {
+    test "the default report is the documented baseline: root hooks, then pack hooks" {
         const allocator = std.testing.allocator;
         var tmp = std.testing.tmpDir(.{});
         defer tmp.cleanup();
@@ -406,7 +386,7 @@ pub const NO_DRIFT = struct {
         try std.testing.expectEqualStrings("hooks/a_first", report.receivers[0].id);
         try std.testing.expectEqualStrings("hooks/z_second", report.receivers[1].id);
         try std.testing.expectEqualStrings("packs/citizens/hooks/needs_hooks", report.receivers[2].id);
-        try std.testing.expectEqualStrings("scripts/flows/hit_counter", report.receivers[3].id);
+        try std.testing.expectEqualStrings("packs/citizens/hooks/stats_hooks", report.receivers[3].id);
         // An undeclared project is reported as such, so the human form can
         // say the sequence is exact but incidental (design doc §2.4).
         try std.testing.expect(!report.ordering.declared);
@@ -433,7 +413,7 @@ pub const LISTENER_MAPPING = struct {
         try std.testing.expectEqual(@as(usize, 3), pulse.listeners.len);
         try std.testing.expectEqualStrings("hooks/a_first", pulse.listeners[0].receiver);
         try std.testing.expectEqualStrings("hooks/z_second", pulse.listeners[1].receiver);
-        try std.testing.expectEqualStrings("scripts/flows/hit_counter", pulse.listeners[2].receiver);
+        try std.testing.expectEqualStrings("packs/citizens/hooks/stats_hooks", pulse.listeners[2].receiver);
         // The `order` on a listener is its position in the WHOLE tuple,
         // not a per-event rank — there is no per-event ordering to report.
         try std.testing.expectEqual(@as(usize, 0), pulse.listeners[0].order);
@@ -956,7 +936,7 @@ pub const MACHINE_CONTRACT = struct {
         const back = (try hook_routes.readSidecar(arena, dir)).?;
         try std.testing.expectEqualStrings(hook_routes.SCHEMA, back.schema);
         try std.testing.expectEqual(@as(usize, 4), back.receivers.len);
-        try std.testing.expectEqualStrings("scripts/flows/hit_counter", back.receivers[3].id);
+        try std.testing.expectEqualStrings("packs/citizens/hooks/stats_hooks", back.receivers[3].id);
 
         // A missing sidecar is a null, not an error to decode — that is
         // what lets `routes` say "run generate first".

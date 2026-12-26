@@ -12,118 +12,20 @@
 //! lifetime / `deinit`) and threads the slice into both. The
 //! `AllHookPayloads` writer needs neither, only the event gates.
 //!
-//! The plan composes two levels: the legacy subgroup-scoped flow
-//! priority (`buildFlowOrder`, RFC-PLUGIN-EVENTS phase 4/7) shapes the
-//! BASELINE flow tail, and `project.labelle`'s opt-in `.hooks.order`
-//! ranks the whole receiver list over that baseline.
+//! `project.labelle`'s opt-in `.hooks.order` ranks the whole receiver list
+//! over the BASELINE sequence.
 //!
-//! Reads `event_names`, `hook_names`, `script_entries`, `plugin_events`
-//! from `self`; pure emit, no allocations beyond the caller's writer
-//! (the flow-order array is the orchestrator's).
+//! Reads `event_names`, `hook_names`, `plugin_events` from `self`; pure emit,
+//! no allocations beyond the caller's writer.
 
 const std = @import("std");
 const config = @import("../../config.zig");
 const idents = @import("../idents.zig");
 const scan = @import("../scan.zig");
-const pack_root = @import("../pack_root.zig");
-const registries = @import("registries.zig");
-const script_scanner = @import("../../script_scanner.zig");
 
 const pathToIdent = scan.pathToIdent;
 const eventVariantName = idents.eventVariantName;
 const pathToPascal = idents.pathToPascal;
-const ScriptEntry = script_scanner.ScriptScanner.ScriptEntry;
-
-/// Write the import expression that reaches a flow-handler script's
-/// module. Three shapes, mirroring the `AllScripts` emitter exactly so
-/// a handler file always lives in ONE module:
-///   - pack entry (`import_base == ""`, #498 PR 2) → the pack MODULE's
-///     re-export, `@import("pack__<pfx>").scripts.<rel_ident>` (the old
-///     `@import("scripts/packs/…")` form was both a wrong path AND a
-///     dual-module error);
-///   - FlowNodes-promoted game script (#240 Gap 2) → its named module,
-///     `@import("script__<ident>")` — a handler that ALSO exports
-///     `FlowNodes` would otherwise be path-imported here while
-///     `AllScripts` reaches it through the named module, the exact
-///     dual-module error the promotion exists to prevent;
-///   - everything else → `@import("scripts/<rel>")`.
-/// Shared by the `GameHooks` receiver-type tuple and the `hooks_init`
-/// materialisation so the two can never disagree on where a handler
-/// lives.
-fn printFlowHandlerImport(
-    w: anytype,
-    entry: ScriptEntry,
-    flow_nodes: []const scan.PluginFlowNode,
-) !void {
-    if (entry.import_base.len == 0) {
-        // `""` import_base is only ever set by `scanPackScriptsDir`,
-        // which always stamps the owning pack — a null here is
-        // scanner-invariant breakage.
-        const pack_name = entry.plugin_name orelse return error.PackScriptMissingOwner;
-        var pfx_buf: [128]u8 = undefined;
-        const pfx = scan.packNamespacePrefix(pack_name, &pfx_buf);
-        var rel_ident_buf: [256]u8 = undefined;
-        const rel_ident = pathToIdent(pack_root.packRelScriptPath(entry.rel_path, pack_name), &rel_ident_buf);
-        try w.print("@import(\"pack__{s}\").scripts.{s}", .{ pfx, rel_ident });
-        return;
-    }
-    var ident_buf: [256]u8 = undefined;
-    const ident = pathToIdent(entry.rel_path, &ident_buf);
-    if (registries.isFlowNodeScript(flow_nodes, ident)) {
-        try w.print("@import(\"script__{s}\")", .{ident});
-    } else {
-        try w.print("@import(\"scripts/{s}\")", .{entry.rel_path});
-    }
-}
-
-/// Build the priority-aware ordering of the flow tail. Returns an
-/// `ArrayList(usize)` holding indices into `script_entries` for every
-/// entry with `has_event_handler == true`, in the order the receiver
-/// tuple must emit them: priority-set entries first (descending), then
-/// the rest in scanner order. A stable sort on (priority bucket,
-/// scanner index) keeps everything deterministic — the input is already
-/// in scanner order, so the tie-breaker is just "preserve relative
-/// position".
-///
-/// Caller owns the returned list and must `deinit(allocator)` it. Kept
-/// in the orchestrator (rather than a mixin method) so its lifetime is
-/// visible at the call site, matching the original inline shape.
-pub fn buildFlowOrder(
-    allocator: std.mem.Allocator,
-    script_entries: []const ScriptEntry,
-) !std.ArrayList(usize) {
-    var flow_handler_count: usize = 0;
-    for (script_entries) |entry| {
-        if (entry.has_event_handler) flow_handler_count += 1;
-    }
-
-    var flow_order: std.ArrayList(usize) = .empty;
-    errdefer flow_order.deinit(allocator);
-    try flow_order.ensureTotalCapacity(allocator, flow_handler_count);
-    for (script_entries, 0..) |entry, i| {
-        if (entry.has_event_handler) flow_order.appendAssumeCapacity(i);
-    }
-    const FlowSortCtx = struct {
-        entries: []const ScriptEntry,
-        fn lessThan(self: @This(), a: usize, b: usize) bool {
-            const ea = self.entries[a];
-            const eb = self.entries[b];
-            // Priority-set entries strictly precede priority-null
-            // entries; among priority-set entries, higher value first.
-            if (ea.event_priority != null and eb.event_priority == null) return true;
-            if (ea.event_priority == null and eb.event_priority != null) return false;
-            if (ea.event_priority) |pa| {
-                if (eb.event_priority) |pb| {
-                    if (pa != pb) return pa > pb;
-                }
-            }
-            // Same bucket: preserve the input scanner-sort order.
-            return a < b;
-        }
-    };
-    std.mem.sort(usize, flow_order.items, FlowSortCtx{ .entries = script_entries }, FlowSortCtx.lessThan);
-    return flow_order;
-}
 
 // ── Receiver plan (labelle-assembler#723) ───────────────────────────────
 //
@@ -135,8 +37,7 @@ pub fn buildFlowOrder(
 //     events. There is no per-event receiver list to order.
 //   * The DEFAULT ("baseline") sequence is unchanged: game-root hooks
 //     (lexicographic stems) → pack hooks (pack scan order, lexicographic
-//     stems within a pack) → flow handlers (`event_priority` set first,
-//     descending; then scanner order).
+//     stems within a pack).
 //   * `project.labelle`'s `.hooks.order` assigns an `i32` rank to named
 //     receivers. The resolved order is a STABLE sort on
 //     `(rank descending, baseline index ascending)` — so an undeclared
@@ -155,7 +56,7 @@ pub fn buildFlowOrder(
 /// Which discovery group a receiver came from. Carried through so the
 /// emitters can pick the right import/ident shape, and so #724 can label
 /// a route without re-deriving where the receiver lives.
-pub const ReceiverKind = enum { root_hook, pack_hook, flow_handler };
+pub const ReceiverKind = enum { root_hook, pack_hook };
 
 /// One hook receiver in the generated tuple.
 pub const Receiver = struct {
@@ -163,7 +64,7 @@ pub const Receiver = struct {
     /// Stable, source-oriented identity: the receiver's source path
     /// relative to the generated target root, WITHOUT the `.zig`
     /// extension. `hooks/animation_hooks`,
-    /// `packs/citizens/hooks/needs_hooks`, `scripts/flows/hit_counter`.
+    /// `packs/citizens/hooks/needs_hooks`.
     ///
     /// This — not the tuple index, not the mangled Zig ident — is the
     /// identity `.hooks.order` names, diagnostics quote, #724 prints and
@@ -176,7 +77,7 @@ pub const Receiver = struct {
     id: []const u8,
     /// Index into the owning group's source list: `hook_names` for
     /// `.root_hook`, `pack_scans[pack_index].hook_names` for
-    /// `.pack_hook`, `script_entries` for `.flow_handler`.
+    /// `.pack_hook`.
     index: usize,
     /// Index into `pack_scans`; meaningful only for `.pack_hook`.
     pack_index: usize = 0,
@@ -213,26 +114,12 @@ pub const OrderError = error{
     DuplicateHookOrderHandler,
 };
 
-/// A flow handler's receiver id: the generated `.zig`'s target-relative
-/// path minus the extension. `import_base` is `"scripts/"` for game and
-/// plugin scripts and `""` for pack scripts (whose `rel_path` is already
-/// target-relative), which is exactly the pairing the `AllScripts` /
-/// `printFlowHandlerImport` emitters use — so the id names the same file
-/// the tuple imports.
-fn flowReceiverId(allocator: std.mem.Allocator, entry: ScriptEntry) ![]const u8 {
-    const rel = if (std.mem.endsWith(u8, entry.rel_path, ".zig"))
-        entry.rel_path[0 .. entry.rel_path.len - ".zig".len]
-    else
-        entry.rel_path;
-    return allocator.print("{s}{s}", .{ entry.import_base, rel });
-}
-
 /// Build the resolved dispatch order for every hook receiver in the
 /// project. Caller owns the returned plan and must `deinit(allocator)`.
 ///
 /// Steps, in order:
-///   1. Lay down the BASELINE sequence (root hooks, pack hooks, flow tail
-///      via `buildFlowOrder`) and stamp each entry's `baseline` index.
+///   1. Lay down the BASELINE sequence (root hooks, pack hooks)
+///      and stamp each entry's `baseline` index.
 ///   2. Apply `cfg.hooks.order`: match each declaration's `handler`
 ///      against a receiver id, erroring on an unknown or duplicated one.
 ///   3. Stable-sort on `(rank desc, baseline asc)`.
@@ -244,7 +131,6 @@ pub fn buildReceiverPlan(
     cfg: config.ProjectConfig,
     hook_names: []const []const u8,
     pack_scans: []const scan.PackScan,
-    script_entries: []const ScriptEntry,
 ) !ReceiverPlan {
     var receivers: std.ArrayList(Receiver) = .empty;
     errdefer {
@@ -281,23 +167,6 @@ pub fn buildReceiverPlan(
             });
         }
     }
-    // Group 3 — the flow-handler tail, already shaped by the legacy
-    // subgroup-scoped `event_priority` sort (`buildFlowOrder`). That
-    // priority shapes the BASELINE; `.hooks.order` ranks over it. See
-    // design doc §4.3 for why the two levels are not interchangeable.
-    var flow_order = try buildFlowOrder(allocator, script_entries);
-    defer flow_order.deinit(allocator);
-    for (flow_order.items) |i| {
-        const id = try flowReceiverId(allocator, script_entries[i]);
-        errdefer allocator.free(id);
-        try receivers.append(allocator, .{
-            .kind = .flow_handler,
-            .id = id,
-            .index = i,
-            .baseline = receivers.items.len,
-        });
-    }
-
     // ── 2. Apply declarations ───────────────────────────────────────
     for (cfg.hooks.order) |decl| {
         var matched: ?*Receiver = null;
@@ -410,7 +279,7 @@ fn writeReceiverOrderComment(w: anytype, cfg: config.ProjectConfig, receivers: [
 }
 
 /// Mixin factory for `Codegen`. Reads `event_names`, `hook_names`,
-/// `script_entries`, `plugin_events` from `self`.
+/// `plugin_events` from `self`.
 pub fn Mixin(comptime Self: type) type {
     return struct {
         /// AllHookPayloads block — merge engine payloads with game events
@@ -451,8 +320,7 @@ pub fn Mixin(comptime Self: type) type {
         /// Game hooks block — the `GameHooks = engine.MergeHooks(...)`
         /// receiver tuple, emitted in the resolved dispatch order
         /// (labelle-assembler#723). `receivers` is `buildReceiverPlan`'s
-        /// output: the baseline sequence (root hooks → pack hooks → flow
-        /// tail) after `.hooks.order` ranks are applied.
+        /// output: the baseline sequence (root hooks → pack hooks) after `.hooks.order` ranks are applied.
         ///
         /// This loop and `writeHooksInitBlock`'s walk the SAME slice, so
         /// the receiver-type tuple and the receiver-pointer tuple agree
@@ -507,15 +375,6 @@ pub fn Mixin(comptime Self: type) type {
                     const ident = pathToIdent(name, ident_buf);
                     const pascal = pathToPascal(name, &pascal_buf);
                     try w.print(" *{s}__{s}.{s},", .{ prefix, ident, pascal });
-                },
-                // Flow handlers — `rel_path` is e.g. `flows/hit_counter.zig`,
-                // matching the on-disk layout the `AllScripts` block already
-                // imports (`printFlowHandlerImport` picks the right of the
-                // three module shapes).
-                .flow_handler => {
-                    try w.writeAll(" *");
-                    try printFlowHandlerImport(w, self.script_entries[r.index], self.plugin_flow_nodes);
-                    try w.writeAll(".FlowEventHandler,");
                 },
             };
             try w.writeAll(" });\n\n");
@@ -580,13 +439,6 @@ pub fn Mixin(comptime Self: type) type {
                     const pascal = pathToPascal(name, &pascal_buf);
                     try w.print("    var {s}__{s}_inst = {s}__{s}.{s}{{}};\n", .{ prefix, ident, prefix, ident, pascal });
                 },
-                .flow_handler => {
-                    const entry = self.script_entries[r.index];
-                    const ident = pathToIdent(entry.rel_path, ident_buf);
-                    try w.print("    var {s}_flow_handler: ", .{ident});
-                    try printFlowHandlerImport(w, entry, self.plugin_flow_nodes);
-                    try w.writeAll(".FlowEventHandler = .{};\n");
-                },
             };
 
             // The tuple-literal order MUST match the receiver-type order in
@@ -602,10 +454,6 @@ pub fn Mixin(comptime Self: type) type {
                     const prefix = scan.packNamespacePrefix(pack.name, &pack_prefix_buf);
                     const ident = pathToIdent(pack.hook_names[r.index], ident_buf);
                     try w.print(" &{s}__{s}_inst,", .{ prefix, ident });
-                },
-                .flow_handler => {
-                    const ident = pathToIdent(self.script_entries[r.index].rel_path, ident_buf);
-                    try w.print(" &{s}_flow_handler,", .{ident});
                 },
             };
             try w.writeAll(" } };\n");

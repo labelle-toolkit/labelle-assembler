@@ -10,9 +10,6 @@ const empty_entries = h.empty_entries;
 const SceneManifest = h.SceneManifest;
 const empty_scene_manifests = h.empty_scene_manifests;
 const empty_plugin_events = h.empty_plugin_events;
-const empty_plugin_flow_nodes = h.empty_plugin_flow_nodes;
-const empty_plugin_pin_styles = h.empty_plugin_pin_styles;
-const empty_plugin_coercions = h.empty_plugin_coercions;
 
 test {
     zspec.runAll(@This());
@@ -32,7 +29,7 @@ pub const POST_FX_SETUP = struct {
             .post_fx = &.{
                 .{ .bloom = .{ .threshold = 0.8, .intensity = 1.0, .radius = 1.0 } },
             },
-        }, loop_lifecycle, empty_entries, empty_names, jsonc_scenes, &manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, jsonc_scenes, &manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "if (@hasDecl(AssembledGame, \"setPostFx\")) g.setPostFx(&.{") != null);
@@ -56,7 +53,7 @@ pub const POST_FX_SETUP = struct {
             .post_fx = &.{
                 .{ .bloom = .{ .threshold = 0.8, .intensity = 1.0, .radius = 1.0 } },
             },
-        }, h.acme_callback_lifecycle, empty_entries, empty_names, jsonc_scenes, &manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, h.acme_callback_lifecycle, empty_entries, empty_names, jsonc_scenes, &manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         // setPostFx is void, so the callback path emits the IDENTICAL statement
@@ -79,7 +76,7 @@ pub const POST_FX_SETUP = struct {
                 .{ .bloom = .{ .threshold = 0.5, .intensity = 2.0, .radius = 1.0 } },
                 .{ .crt = .{ .curvature = 0.2, .scanline = 0.5, .mask = 0.3, .aberration = 0.1 } },
             },
-        }, loop_lifecycle, empty_entries, empty_names, jsonc_scenes, &manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, jsonc_scenes, &manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "engine.PostPass{ .kind = .bloom, .uniforms = .{ .scalar0 = 0.5, .scalar1 = 2, .scalar2 = 1 } },") != null);
@@ -97,7 +94,7 @@ pub const POST_FX_SETUP = struct {
             .name = "test-game",
             .backend_package = generate.legacy_backends.lastDefault(.bgfx),
             .ecs = .mock,
-        }, loop_lifecycle, empty_entries, empty_names, jsonc_scenes, &manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events, empty_plugin_flow_nodes, empty_plugin_pin_styles, empty_plugin_coercions);
+        }, loop_lifecycle, empty_entries, empty_names, jsonc_scenes, &manifests, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_names, empty_plugin_events);
         defer std.testing.allocator.free(main_zig);
 
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "setPostFx") == null);

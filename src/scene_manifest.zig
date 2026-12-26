@@ -18,7 +18,7 @@ const tilemap_scene_scan = @import("tilemap_scene_scan.zig");
 const scene_keys = @import("scene_keys.zig");
 
 /// Write a formatted diagnostic directly to stderr, matching the
-/// repo-wide convention (see `flow_scanner.reportFlowError`,
+/// repo-wide convention (see
 /// `init_cmd.writeStderr`, `main_zig.validateResources`). We use a
 /// fixed stack buffer rather than `std.debug.print` because the
 /// project's test runner intercepts `std.log.err` to fail tests, and
@@ -888,8 +888,7 @@ pub fn parseSceneSource(
                     // logged errors (which would fail the expectError
                     // tests). Same pattern as the assets validation
                     // errors above and the repo-wide convention used
-                    // in `flow_scanner.reportFlowError` and
-                    // `main_zig.validateResources`.
+                    // in `main_zig.validateResources`.
                     stderrPrint(
                         "labelle-assembler: scene '{s}' has empty 'initial_state' string\n",
                         .{display_path},

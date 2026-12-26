@@ -54,9 +54,6 @@ const ProjectConfig = config.ProjectConfig;
 const ScriptEntry = script_scanner.ScriptScanner.ScriptEntry;
 const SceneManifest = scene_manifest.SceneManifest;
 const PluginEvent = scan.PluginEvent;
-const PluginFlowNode = scan.PluginFlowNode;
-const PluginPinStyle = scan.PluginPinStyle;
-const PluginCoercion = scan.PluginCoercion;
 
 /// Shared context for `generateMainZigFromTemplate`. Carries the
 /// state every block writer + lifecycle builder previously took as
@@ -83,9 +80,6 @@ pub const Codegen = struct {
     animation_names: []const []const u8,
     animation_jsonc_names: []const []const u8 = &.{},
     plugin_events: []const PluginEvent,
-    plugin_flow_nodes: []const PluginFlowNode,
-    plugin_pin_styles: []const PluginPinStyle,
-    plugin_coercions: []const PluginCoercion,
 
     // Discovered-but-unconsumed plugin events (labelle-assembler#630).
     // `plugin_events` above carries only the CONSUMED entries (the
@@ -140,7 +134,7 @@ pub const Codegen = struct {
 
     // Resolved hook dispatch order (labelle-assembler#723), built by
     // `blocks/hooks.zig:buildReceiverPlan`: the baseline sequence (root
-    // hooks → pack hooks → priority-shaped flow tail) after any
+    // hooks → pack hooks) after any
     // `.hooks.order` ranks are applied. Borrowed — the orchestrator owns
     // the backing `ReceiverPlan`. Shared between the game-hooks and
     // hooks-init writers so the receiver-TYPE order and the
@@ -197,9 +191,6 @@ pub const Codegen = struct {
     // Plugin registries (codegen/blocks/plugin_registries.zig)
     pub const writePluginControllersBlock = PluginRegistriesMixin.writePluginControllersBlock;
     pub const writePluginEventsBlock = PluginRegistriesMixin.writePluginEventsBlock;
-    pub const writePluginFlowNodesBlock = PluginRegistriesMixin.writePluginFlowNodesBlock;
-    pub const writePluginPinStylesBlock = PluginRegistriesMixin.writePluginPinStylesBlock;
-    pub const writePluginCoercionsBlock = PluginRegistriesMixin.writePluginCoercionsBlock;
 
     // Import + JSONC-scene blocks (codegen/blocks/imports.zig)
     pub const writeHookImportsBlock = ImportsMixin.writeHookImportsBlock;

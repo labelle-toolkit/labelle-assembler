@@ -2,13 +2,10 @@
 //! initiative; RFC Flying-Platform/flying-platform-labelle#561 §7;
 //! umbrella labelle-engine#651).
 //!
-//! `flow_catalog.json` (RFC#178) already gives the *flow editor* its
-//! palette (FlowNodes / PinStyles / Events / Coercions per plugin). The
-//! **manifest** answers a different question — the one an *agent* (or a
-//! human) asks before adding a feature: *which realm owns this · what
-//! shapes do I touch · what already exists · what may I call across
-//! packs · what's the recipe.* It's emitted alongside the flow catalog
-//! as `<game>/.labelle/manifest.json`.
+//! The **manifest** answers the question an *agent* (or a human) asks
+//! before adding a feature: *which realm owns this · what shapes do I
+//! touch · what already exists · what may I call across packs · what's
+//! the recipe.* It's emitted as `<game>/.labelle/manifest.json`.
 //!
 //! ## Two-tier shape (RFC §7 — realm-structured + sliceable)
 //!
@@ -22,12 +19,10 @@
 //!         "owns": { "components": [...], "prefabs": [...], "scripts": [...],
 //!                   "events": [...], "enums": [...], "hooks": [...] },
 //!         "depends_on": ["box2d", ...],         // plugins the game pulls in
-//!         "exposes": { "commands": [...], "queries": [...] },
 //!         "recipes": [] },
 //!       { "name": "box2d", "tier": "plugin", "version": "...",
-//!         "owns": { "events": [...], "flow_nodes": [...] },
+//!         "owns": { "events": [...] },
 //!         "depends_on": [],
-//!         "exposes": { "commands": [...], "queries": [...] },
 //!         "recipes": [] }
 //!     ]
 //!   },
@@ -42,8 +37,7 @@
 //!                         "order": 0, "states": [] } ],
 //!       "enums": [...], "prefabs": [...], "recipes": [] },
 //!     { "name": "box2d", "tier": "plugin",
-//!       "events": [ { "name": "collision_begin" } ],   // payloads in flow_catalog.json
-//!       "flow_nodes": [ { "name": "apply_impulse", "kind": "command" } ],
+//!       "events": [ { "name": "collision_begin" } ],   // payloads in the plugin's `Events`
 //!       "recipes": [] }
 //!   ]
 //! }
@@ -58,13 +52,10 @@
 //!   field schemas + save policy and event payloads are AST-parsed here
 //!   (`parseStructFile`) from `<game>/components/*.zig` and
 //!   `<game>/events/*.zig` — the realm an agent edits gets full detail.
-//! - **Plugin / engine realms** surface names + the public verb surface
-//!   (`exposes`) derived from the already-discovered FlowNodes
-//!   (`PluginFlowNode`, command = void impl / query = reporter) and
-//!   Events (`PluginEvent`). Plugin event *payloads* already live in
-//!   `flow_catalog.json` per-plugin, so the manifest references plugins
-//!   by name rather than re-walking them (minimality guardrail: read the
-//!   realm you're changing, not every field of every dependency).
+//! - **Plugin / engine realms** surface the names of the discovered Events
+//!   (`PluginEvent`). The payloads are in the module's `pub const Events`
+//!   (minimality guardrail: read the realm you're changing, not every
+//!   field of every dependency).
 //! - `depends_on` for the game realm = the plugins declared in
 //!   `project.labelle`.
 //!
@@ -135,7 +126,7 @@ const emit = @import("manifest/emit.zig");
 pub const SCHEMA_VERSION = json.SCHEMA_VERSION;
 
 // ── Orchestration (manifest/emit.zig) ────────────────────────────────
-/// Filename emitted next to `flow_catalog.json` in `<game>/.labelle/`.
+/// Filename emitted in `<game>/.labelle/`.
 pub const MANIFEST_FILENAME = emit.MANIFEST_FILENAME;
 pub const PackInput = emit.PackInput;
 pub const emitManifestSidecar = emit.emitManifestSidecar;

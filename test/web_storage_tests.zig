@@ -73,7 +73,7 @@ test "the block reaches the generated main.zig once, at file scope" {
         .backend_package = generate.legacy_backends.lastDefault(.bgfx),
         .ecs = .mock,
         .platform = .wasm,
-    }, helpers.loop_lifecycle, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{});
+    }, helpers.loop_lifecycle, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{}, &.{});
     defer a.free(main_zig);
     try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, main_zig, "pub const DefaultStorage = "));
     try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, main_zig, "@import(\"platform_provider\")"));

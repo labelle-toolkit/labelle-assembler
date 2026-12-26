@@ -7,10 +7,10 @@
 //!   * **The default sequence is unchanged.** A project that declares no
 //!     ordering must generate exactly what the pre-#723 assembler did.
 //!     Proven two ways: against the documented baseline (root hooks →
-//!     pack hooks → flow tail), and by BYTE-COMPARING a no-declaration
+//!     pack hooks), and by BYTE-COMPARING a no-declaration
 //!     generate against one whose `.hooks.order` assigns rank 0 — the
 //!     opt-in must be a no-op at its neutral value.
-//!   * **Ranks cross group boundaries.** A pack hook or a flow handler
+//!   * **Ranks cross group boundaries.** A pack hook
 //!     can be promoted ahead of a game-root hook. Without this the
 //!     contract would be "priority within a subgroup", the exact thing
 //!     the issue says not to ship silently.
@@ -25,15 +25,12 @@
 //!
 //! Tests drive the real `generateMainZigFromTemplate` against a tiny
 //! template carrying only the hook holes, and assert on the emitted
-//! text — the same depth as `test/flow_scanner/handler_wiring_tests.zig`,
-//! whose pre-existing flow-tail priority tests are this change's
-//! regression proof for the baseline's group 3.
+//! text.
 
 const std = @import("std");
 const zspec = @import("zspec");
 const generator = @import("generator");
 
-const ScriptEntry = generator.script_scanner.ScriptScanner.ScriptEntry;
 const ProjectConfig = generator.ProjectConfig;
 const PackScan = generator.PackScan;
 
@@ -67,27 +64,11 @@ fn baseCfg() ProjectConfig {
     };
 }
 
-/// One flow handler entry. `has_event_handler` is what marks an entry as
-/// contributing a `FlowEventHandler` receiver.
-fn flowEntry(rel_path: []const u8, sort_order: ?u32, priority: ?i32) ScriptEntry {
-    return .{
-        .name = rel_path,
-        .filename = rel_path,
-        .states = &.{},
-        .sort_order = sort_order,
-        .subdir = null,
-        .rel_path = rel_path,
-        .has_event_handler = true,
-        .event_priority = priority,
-    };
-}
-
 fn gen(
     allocator: std.mem.Allocator,
     cfg: ProjectConfig,
     hook_names: []const []const u8,
     packs: []const PackScan,
-    flows: []const ScriptEntry,
 ) ![]const u8 {
     generator.main_template.pack_scans = packs;
     defer generator.main_template.pack_scans = &.{};
@@ -97,7 +78,7 @@ fn gen(
         hooks_tmpl,
         cfg,
         tiny_lifecycle,
-        flows,
+        &.{}, // script_entries
         &.{}, // prefab_names
         &.{}, // jsonc_scene_names
         &.{}, // scene_manifests
@@ -109,9 +90,6 @@ fn gen(
         &.{}, // gizmo_names
         &.{}, // animation_names
         &.{}, // plugin_events
-        &.{}, // plugin_flow_nodes
-        &.{}, // plugin_pin_styles
-        &.{}, // plugin_coercions
     );
 }
 
@@ -134,8 +112,18 @@ const citizens_pack: PackScan = .{
     .hook_names = &.{"needs_hooks"},
 };
 
+/// A second pack, scanned after `citizens`: the baseline's tail.
+const stats_pack: PackScan = .{
+    .name = "stats",
+    .import_prefix = "packs/stats",
+    .component_names = &.{},
+    .event_names = &.{},
+    .prefab_names = &.{},
+    .hook_names = &.{"hit_counter"},
+};
+
 pub const DEFAULT_ORDER = struct {
-    test "no declaration → the documented baseline: root hooks, then pack hooks, then flows" {
+    test "no declaration → the documented baseline: root hooks, then pack hooks in scan order" {
         const allocator = std.testing.allocator;
         const main_zig = try gen(
             allocator,
@@ -143,19 +131,18 @@ pub const DEFAULT_ORDER = struct {
             // `linkAndScan` hands hook stems over already sorted; the
             // baseline promises that order is preserved.
             &.{ "animation_hooks", "ui_kit_hooks" },
-            &.{citizens_pack},
-            &.{flowEntry("flows/hit_counter.zig", null, null)},
+            &.{ citizens_pack, stats_pack },
         );
         defer allocator.free(main_zig);
 
-        // Instance-pointer tuple: root → pack → flow.
+        // Instance-pointer tuple: root → first pack → second pack.
         const anim = try at(main_zig, "&animation_u_hooks_inst,");
         const ui = try at(main_zig, "&ui_u_kit_u_hooks_inst,");
         const pack = try at(main_zig, "&citizens__needs_u_hooks_inst,");
-        const flow = try at(main_zig, "&flows_s_hit_u_counter_flow_handler,");
+        const stats = try at(main_zig, "&stats__hit_u_counter_inst,");
         try std.testing.expect(anim < ui);
         try std.testing.expect(ui < pack);
-        try std.testing.expect(pack < flow);
+        try std.testing.expect(pack < stats);
 
         // An undeclared project must NOT grow the order comment — that
         // suppression is what keeps its output byte-identical to the
@@ -169,9 +156,9 @@ pub const DEFAULT_ORDER = struct {
         // modulo the order comment the declaration itself asks for.
         const allocator = std.testing.allocator;
         const hooks: []const []const u8 = &.{ "animation_hooks", "ui_kit_hooks" };
-        const flows: []const ScriptEntry = &.{flowEntry("flows/hit_counter.zig", null, null)};
+        const packs: []const PackScan = &.{ citizens_pack, stats_pack };
 
-        const undeclared = try gen(allocator, baseCfg(), hooks, &.{citizens_pack}, flows);
+        const undeclared = try gen(allocator, baseCfg(), hooks, packs);
         defer allocator.free(undeclared);
 
         var cfg = baseCfg();
@@ -179,7 +166,7 @@ pub const DEFAULT_ORDER = struct {
             .{ .handler = "hooks/animation_hooks", .rank = 0 },
             .{ .handler = "packs/citizens/hooks/needs_hooks", .rank = 0 },
         } };
-        const declared = try gen(allocator, cfg, hooks, &.{citizens_pack}, flows);
+        const declared = try gen(allocator, cfg, hooks, packs);
         defer allocator.free(declared);
 
         // Strip the rendered order comment (present only in the
@@ -192,35 +179,6 @@ pub const DEFAULT_ORDER = struct {
         defer allocator.free(stripped);
 
         try std.testing.expectEqualStrings(undeclared, stripped);
-    }
-
-    test "flow event_priority keeps its subgroup scope when nothing is declared" {
-        // Regression guard for the composition rule (design doc §4.3):
-        // `event_priority` shapes the BASELINE flow tail only. A flow
-        // with priority 100 sorts ahead of other flows and still lands
-        // behind every native hook — promoting it across the boundary is
-        // `.hooks.order`'s job, not this field's.
-        const allocator = std.testing.allocator;
-        const main_zig = try gen(
-            allocator,
-            baseCfg(),
-            &.{"animation_hooks"},
-            &.{},
-            &.{
-                flowEntry("flows/01_low.zig", 1, 10),
-                flowEntry("flows/02_high.zig", 2, 100),
-                flowEntry("flows/notify.zig", null, null),
-            },
-        );
-        defer allocator.free(main_zig);
-
-        const hook = try at(main_zig, "&animation_u_hooks_inst,");
-        const high = try at(main_zig, "&flows_s_02_u_high_flow_handler,");
-        const low = try at(main_zig, "&flows_s_01_u_low_flow_handler,");
-        const notify = try at(main_zig, "&flows_s_notify_flow_handler,");
-        try std.testing.expect(hook < high); // subgroup scope, not global
-        try std.testing.expect(high < low); // priority descending
-        try std.testing.expect(low < notify); // priority-set before the tail
     }
 };
 
@@ -236,7 +194,6 @@ pub const EXPLICIT_ORDER = struct {
             cfg,
             &.{ "animation_hooks", "ui_kit_hooks" },
             &.{citizens_pack},
-            &.{},
         );
         defer allocator.free(main_zig);
 
@@ -258,43 +215,39 @@ pub const EXPLICIT_ORDER = struct {
             allocator,
             cfg,
             &.{ "animation_hooks", "ui_kit_hooks" },
-            &.{citizens_pack},
-            &.{flowEntry("flows/hit_counter.zig", null, null)},
+            &.{ citizens_pack, stats_pack },
         );
         defer allocator.free(main_zig);
 
         const ui = try at(main_zig, "&ui_u_kit_u_hooks_inst,");
         const pack = try at(main_zig, "&citizens__needs_u_hooks_inst,");
-        const flow = try at(main_zig, "&flows_s_hit_u_counter_flow_handler,");
+        const stats = try at(main_zig, "&stats__hit_u_counter_inst,");
         const anim = try at(main_zig, "&animation_u_hooks_inst,");
         try std.testing.expect(ui < pack);
-        try std.testing.expect(pack < flow);
-        try std.testing.expect(flow < anim); // demoted past the flow tail
+        try std.testing.expect(pack < stats);
+        try std.testing.expect(stats < anim); // demoted past the last pack
     }
 
-    test "mixed groups: a flow handler can be ranked ahead of root and pack hooks" {
-        // The cross-group case `event_priority` structurally cannot
-        // express — a flow handler winning first refusal on a consumable
-        // event over a native hook.
+    test "mixed groups: the last pack can be ranked ahead of root and other pack hooks" {
+        // Winning first refusal on a consumable event from the tail.
         const allocator = std.testing.allocator;
         var cfg = baseCfg();
         cfg.hooks = .{ .order = &.{
-            .{ .handler = "scripts/flows/hit_counter", .rank = 50 },
+            .{ .handler = "packs/stats/hooks/hit_counter", .rank = 50 },
             .{ .handler = "packs/citizens/hooks/needs_hooks", .rank = 20 },
         } };
         const main_zig = try gen(
             allocator,
             cfg,
             &.{"animation_hooks"},
-            &.{citizens_pack},
-            &.{flowEntry("flows/hit_counter.zig", null, null)},
+            &.{ citizens_pack, stats_pack },
         );
         defer allocator.free(main_zig);
 
-        const flow = try at(main_zig, "&flows_s_hit_u_counter_flow_handler,");
+        const stats = try at(main_zig, "&stats__hit_u_counter_inst,");
         const pack = try at(main_zig, "&citizens__needs_u_hooks_inst,");
         const anim = try at(main_zig, "&animation_u_hooks_inst,");
-        try std.testing.expect(flow < pack); // 50 > 20
+        try std.testing.expect(stats < pack); // 50 > 20
         try std.testing.expect(pack < anim); // 20 > 0
     }
 
@@ -309,7 +262,7 @@ pub const EXPLICIT_ORDER = struct {
                 .{ .handler = "hooks/alpha_hooks", .rank = 7 },
             },
         };
-        const main_zig = try gen(allocator, cfg, &.{ "alpha_hooks", "zulu_hooks" }, &.{}, &.{});
+        const main_zig = try gen(allocator, cfg, &.{ "alpha_hooks", "zulu_hooks" }, &.{});
         defer allocator.free(main_zig);
 
         const alpha = try at(main_zig, "&alpha_u_hooks_inst,");
@@ -326,7 +279,7 @@ pub const EXPLICIT_ORDER = struct {
         const hooks: []const []const u8 = &.{ "a_hooks", "b_hooks", "c_hooks", "d_hooks" };
         var cfg = baseCfg();
         cfg.hooks = .{ .order = &.{.{ .handler = "hooks/d_hooks", .rank = 1 }} };
-        const main_zig = try gen(allocator, cfg, hooks, &.{}, &.{});
+        const main_zig = try gen(allocator, cfg, hooks, &.{});
         defer allocator.free(main_zig);
 
         const d = try at(main_zig, "&d_u_hooks_inst,");
@@ -344,32 +297,31 @@ pub const EXPLICIT_ORDER = struct {
         const allocator = std.testing.allocator;
         var cfg = baseCfg();
         cfg.hooks = .{ .order = &.{
-            .{ .handler = "scripts/flows/hit_counter", .rank = 100 },
+            .{ .handler = "packs/stats/hooks/hit_counter", .rank = 100 },
             .{ .handler = "hooks/animation_hooks", .rank = -1 },
         } };
         const main_zig = try gen(
             allocator,
             cfg,
             &.{ "animation_hooks", "ui_kit_hooks" },
-            &.{citizens_pack},
-            &.{flowEntry("flows/hit_counter.zig", null, null)},
+            &.{ citizens_pack, stats_pack },
         );
         defer allocator.free(main_zig);
 
-        // Expected sequence: flow (100) → ui_kit (0) → pack (0) → animation (-1).
-        const t_flow = try at(main_zig, "*@import(\"scripts/flows/hit_counter.zig\").FlowEventHandler,");
+        // Expected sequence: stats (100) → ui_kit (0) → pack (0) → animation (-1).
+        const t_stats = try at(main_zig, "*stats__hit_u_counter.HitCounter,");
         const t_ui = try at(main_zig, "*ui_u_kit_u_hooks.UiKitHooks,");
         const t_pack = try at(main_zig, "*citizens__needs_u_hooks.NeedsHooks,");
         const t_anim = try at(main_zig, "*animation_u_hooks.AnimationHooks,");
-        try std.testing.expect(t_flow < t_ui);
+        try std.testing.expect(t_stats < t_ui);
         try std.testing.expect(t_ui < t_pack);
         try std.testing.expect(t_pack < t_anim);
 
-        const i_flow = try at(main_zig, "&flows_s_hit_u_counter_flow_handler,");
+        const i_stats = try at(main_zig, "&stats__hit_u_counter_inst,");
         const i_ui = try at(main_zig, "&ui_u_kit_u_hooks_inst,");
         const i_pack = try at(main_zig, "&citizens__needs_u_hooks_inst,");
         const i_anim = try at(main_zig, "&animation_u_hooks_inst,");
-        try std.testing.expect(i_flow < i_ui);
+        try std.testing.expect(i_stats < i_ui);
         try std.testing.expect(i_ui < i_pack);
         try std.testing.expect(i_pack < i_anim);
     }
@@ -380,7 +332,7 @@ pub const EXPLICIT_ORDER = struct {
         const allocator = std.testing.allocator;
         var cfg = baseCfg();
         cfg.hooks = .{ .order = &.{.{ .handler = "packs/citizens/hooks/needs_hooks", .rank = 100 }} };
-        const main_zig = try gen(allocator, cfg, &.{"animation_hooks"}, &.{citizens_pack}, &.{});
+        const main_zig = try gen(allocator, cfg, &.{"animation_hooks"}, &.{citizens_pack});
         defer allocator.free(main_zig);
 
         const comment = try at(main_zig, "// Hook receiver dispatch order");
@@ -401,7 +353,7 @@ pub const HOOK_TRACE_OPT_IN = struct {
         // it generated before the option existed. Absence is the default
         // and absence is silent.
         const allocator = std.testing.allocator;
-        const main_zig = try gen(allocator, baseCfg(), &.{"animation_hooks"}, &.{}, &.{});
+        const main_zig = try gen(allocator, baseCfg(), &.{"animation_hooks"}, &.{});
         defer allocator.free(main_zig);
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "labelle_hook_trace") == null);
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "HookTraceOptions") == null);
@@ -414,7 +366,7 @@ pub const HOOK_TRACE_OPT_IN = struct {
         const allocator = std.testing.allocator;
         var cfg = baseCfg();
         cfg.hooks = .{ .trace = .{ .ring_capacity = 64, .payload_capacity = 32 } };
-        const main_zig = try gen(allocator, cfg, &.{"animation_hooks"}, &.{}, &.{});
+        const main_zig = try gen(allocator, cfg, &.{"animation_hooks"}, &.{});
         defer allocator.free(main_zig);
         try std.testing.expect(std.mem.indexOf(
             u8,
@@ -466,7 +418,7 @@ pub const HOOK_TRACE_OPT_IN = struct {
         const allocator = std.testing.allocator;
         var cfg = baseCfg();
         cfg.hooks = .{ .trace = .{} };
-        const main_zig = try gen(allocator, cfg, &.{}, &.{}, &.{});
+        const main_zig = try gen(allocator, cfg, &.{}, &.{});
         defer allocator.free(main_zig);
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "labelle_hook_trace") != null);
         // Defaults come through as the engine's own defaults.
@@ -495,7 +447,7 @@ pub const RECEIVER_ID_TABLE = struct {
         // and not the discovery order — the case where a naive
         // implementation emits ids in the wrong sequence.
         cfg.hooks = .{ .order = &.{.{ .handler = "packs/citizens/hooks/needs_hooks", .rank = 100 }} };
-        const main_zig = try gen(allocator, cfg, &.{"animation_hooks"}, &.{citizens_pack}, &.{});
+        const main_zig = try gen(allocator, cfg, &.{"animation_hooks"}, &.{citizens_pack});
         defer allocator.free(main_zig);
 
         const ids_at = try at(main_zig, "pub const hook_receiver_ids = [_][]const u8{");
@@ -601,7 +553,7 @@ pub const RECEIVER_ID_TABLE = struct {
         // otherwise both lists could be emitted in discovery order and
         // still agree, proving nothing about alignment.
         cfg.hooks = .{ .order = &.{.{ .handler = "packs/citizens/hooks/needs_hooks", .rank = 100 }} };
-        const main_zig = try gen(allocator, cfg, &.{"animation_hooks"}, &.{citizens_pack}, &.{});
+        const main_zig = try gen(allocator, cfg, &.{"animation_hooks"}, &.{citizens_pack});
         defer allocator.free(main_zig);
 
         const tuple = try tupleEntries(aa, main_zig);
@@ -649,7 +601,7 @@ pub const RECEIVER_ID_TABLE = struct {
 
     test "a project with no hooks emits no table rather than an empty one" {
         const allocator = std.testing.allocator;
-        const main_zig = try gen(allocator, baseCfg(), &.{}, &.{}, &.{});
+        const main_zig = try gen(allocator, baseCfg(), &.{}, &.{});
         defer allocator.free(main_zig);
         try std.testing.expect(std.mem.indexOf(u8, main_zig, "hook_receiver_ids") == null);
     }
@@ -665,7 +617,7 @@ pub const DIAGNOSTICS = struct {
         cfg.hooks = .{ .order = &.{.{ .handler = "hooks/typo_hooks", .rank = 1 }} };
         try std.testing.expectError(
             error.UnknownHookOrderHandler,
-            gen(allocator, cfg, &.{"animation_hooks"}, &.{}, &.{}),
+            gen(allocator, cfg, &.{"animation_hooks"}, &.{}),
         );
     }
 
@@ -678,7 +630,7 @@ pub const DIAGNOSTICS = struct {
         } };
         try std.testing.expectError(
             error.DuplicateHookOrderHandler,
-            gen(allocator, cfg, &.{"animation_hooks"}, &.{}, &.{}),
+            gen(allocator, cfg, &.{"animation_hooks"}, &.{}),
         );
     }
 
@@ -688,7 +640,7 @@ pub const DIAGNOSTICS = struct {
         cfg.hooks = .{ .order = &.{.{ .handler = "hooks/anything", .rank = 1 }} };
         try std.testing.expectError(
             error.UnknownHookOrderHandler,
-            gen(allocator, cfg, &.{}, &.{}, &.{}),
+            gen(allocator, cfg, &.{}, &.{}),
         );
     }
 };
@@ -700,21 +652,20 @@ pub const RECEIVER_IDENTITY = struct {
         // per group, in resolved dispatch order.
         const allocator = std.testing.allocator;
         var cfg = baseCfg();
-        cfg.hooks = .{ .order = &.{.{ .handler = "scripts/flows/hit_counter", .rank = 5 }} };
+        cfg.hooks = .{ .order = &.{.{ .handler = "packs/stats/hooks/hit_counter", .rank = 5 }} };
 
         var plan = try generator.buildReceiverPlan(
             allocator,
             cfg,
             &.{"animation_hooks"},
-            &.{citizens_pack},
-            &.{flowEntry("flows/hit_counter.zig", null, null)},
+            &.{ citizens_pack, stats_pack },
         );
         defer plan.deinit(allocator);
 
         try std.testing.expectEqual(@as(usize, 3), plan.receivers.len);
 
-        try std.testing.expectEqualStrings("scripts/flows/hit_counter", plan.receivers[0].id);
-        try std.testing.expectEqual(generator.ReceiverKind.flow_handler, plan.receivers[0].kind);
+        try std.testing.expectEqualStrings("packs/stats/hooks/hit_counter", plan.receivers[0].id);
+        try std.testing.expectEqual(generator.ReceiverKind.pack_hook, plan.receivers[0].kind);
         try std.testing.expectEqual(@as(i32, 5), plan.receivers[0].rank);
         try std.testing.expect(plan.receivers[0].declared);
 
@@ -741,7 +692,6 @@ pub const RECEIVER_IDENTITY = struct {
             allocator,
             baseCfg(),
             &.{ "ui/toolbar", "world/toolbar" },
-            &.{},
             &.{},
         );
         defer plan.deinit(allocator);

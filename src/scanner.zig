@@ -86,9 +86,7 @@ pub fn isRepoRootIo(io: std.Io, parent: std.Io.Dir, name: []const u8) bool {
 /// only a subdirectory that VANISHED mid-walk is skipped, because
 /// nothing on disk means nothing to collect. Every other open failure —
 /// permissions, I/O — propagates. Swallowing those would hand the caller
-/// a silently short list: `flow_scanner.scanAndEmit` would codegen an
-/// incomplete flow registry and `pruneStaleSidecars` would skip cleanup,
-/// both with no diagnostic anywhere.
+/// a silently short list, with no diagnostic anywhere.
 pub fn collectFilesRecursive(
     allocator: std.mem.Allocator,
     dir: std.Io.Dir,
