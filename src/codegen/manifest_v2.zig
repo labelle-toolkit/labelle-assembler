@@ -481,13 +481,6 @@ pub const HookContext = struct {
     optimize: std.lang.Optimize,
     platform: config.Platform,
 
-    /// Reserved; no backend implements ios. The ios target was removed
-    /// (labelle-assembler#951), and the generated `post_wire` calls always
-    /// pass `null`. Kept because bgfx and wgpu declare the field without a
-    /// default, so dropping it is a lockstep hook-ABI change for the next
-    /// `HOOK_ABI_VERSION` bump.
-    ios_sdk_path: ?[]const u8,
-
     /// Android target SDK version — the libc.txt / addLibraryPath paths embed
     /// `usr/lib/<triple>/<target_sdk_version>`. REQUIRED for Android: the
     /// assembler MUST populate it (from `cfg.android.target_sdk_version`, which
@@ -1180,5 +1173,6 @@ test "HookContext + HOOK_ABI_VERSION: type surface is stable (compile-time only)
     try testing.expectEqual(@as(u8, 2), HOOK_ABI_VERSION);
     const FieldType = @FieldType(HookContext, "android_target_sdk");
     try testing.expectEqual(?u32, FieldType);
-    try testing.expectEqual(?[]const u8, @FieldType(HookContext, "ios_sdk_path"));
+    // Gone with the ios target (#959).
+    try testing.expect(!@hasField(HookContext, "ios_sdk_path"));
 }

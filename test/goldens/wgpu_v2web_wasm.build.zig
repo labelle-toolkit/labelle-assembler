@@ -92,7 +92,6 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
         .platform = .wasm,
-        .ios_sdk_path = null,
         .android_target_sdk = null,
     });
 }

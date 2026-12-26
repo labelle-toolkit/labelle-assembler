@@ -178,9 +178,8 @@ pub fn renderWasmLinkV2(m: BackendManifestV2, cfg: ProjectConfig, w: anytype) !v
     if (cfg.wasm_threads) try w.writeAll(wasm_threads_walk);
 
     // GENERATED (H-post): the emcc residual (design §2 (c)) — delegated to the
-    // backend hook's `post_wire`. wasm carries no SDK context (`ios_sdk_path` /
-    // `android_target_sdk` are null; `ios_sdk_path` is reserved in the hook
-    // ABI, no backend implements ios); the hook resolves emsdk via
+    // backend hook's `post_wire`. wasm carries no SDK context
+    // (`android_target_sdk` is null); the hook resolves emsdk via
     // `b.dependency("emsdk", .{})`, declared by the manifest's `.root_build_deps`.
     try w.print(
         \\
@@ -193,10 +192,9 @@ pub fn renderWasmLinkV2(m: BackendManifestV2, cfg: ProjectConfig, w: anytype) !v
         \\        .target = target,
         \\        .optimize = optimize,
         \\        .platform = .wasm,
-        \\        .ios_sdk_path = null,
-        \\        .android_target_sdk = null,
+        \\{s}        .android_target_sdk = null,
         \\
-    , .{manifest_v2.HOOK_ABI_VERSION});
+    , .{ manifest_v2.HOOK_ABI_VERSION, common.iosSdkPathField(cfg) });
     // Threaded web build: tell the hook's emcc arm to link pthreads.
     // Emitted ONLY on a threaded generation so a normal build's post_wire
     // call stays byte-identical AND keeps compiling against older hooks

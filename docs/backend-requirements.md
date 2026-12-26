@@ -72,3 +72,11 @@ the package has to be installed (`labelle-assembler install`) before `generate`.
 
 `gui.labelle` is parsed strictly: an assembler from before this field rejects
 the file. A plugin that uses it has to state its minimum assembler version.
+
+## `HookContext.ios_sdk_path` is gone
+
+The generated `post_wire` call no longer passes `.ios_sdk_path` (the `ios`
+target was removed). A backend hook that declares the field without a default
+fails to compile with "missing struct field: ios_sdk_path": delete the field.
+The call still passes it to labelle-bgfx before 0.61.1 and labelle-wgpu before
+0.9.1, so projects pinned to those keep building.

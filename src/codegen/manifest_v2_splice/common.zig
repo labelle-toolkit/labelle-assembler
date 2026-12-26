@@ -88,6 +88,19 @@ pub fn emitCoreDiamondWalk(w: anytype) !void {
     try w.writeAll(core_diamond.generated_walk_zig);
 }
 
+/// The `.ios_sdk_path` line of a `post_wire` call, only for the old official
+/// releases whose hook cannot do without it (#959).
+pub fn iosSdkPathField(cfg: config.ProjectConfig) []const u8 {
+    return if (legacy_backends.hookNeedsIosSdkPath(cfg.backend_package)) "        .ios_sdk_path = null,\n" else "";
+}
+
+test "iosSdkPathField: emitted for an old official release only (#959)" {
+    var cfg: config.ProjectConfig = .{ .name = "g", .backend_package = legacy_backends.lastDefault(.bgfx) };
+    try std.testing.expectEqualStrings("        .ios_sdk_path = null,\n", iosSdkPathField(cfg));
+    cfg.backend_package.version = "0.62.0";
+    try std.testing.expectEqualStrings("", iosSdkPathField(cfg));
+}
+
 /// Sanitize a manifest artifact NAME into a valid Zig identifier for use as the
 /// generated variable name. Manifest artifact names are free-form strings, but
 /// they are emitted BOTH as a `const <id> = backend_dep.artifact("<raw>")` decl
