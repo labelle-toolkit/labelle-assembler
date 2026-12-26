@@ -874,9 +874,8 @@ test "testsBackendProblem: the tests backend's core floor holds for the game's p
 ///      value is replaced in place, preserving the original quoting/spacing
 ///      around the `=`.
 ///   2. The field is absent — it defaulted from the config schema, so it
-///      was never in the file. The field is *inserted* before the final
-///      closing `}` of the top-level struct so the upgrade actually takes
-///      effect (the previous behavior was a silent no-op).
+///      was never in the file. The field is *inserted* after the last field
+///      of the top-level struct so the upgrade actually takes effect.
 ///
 /// `old_value` is no longer used to locate the field — matching only an
 /// exact prior value meant a defaulted/omitted field was never touched.
@@ -902,18 +901,12 @@ fn replaceVersionField(
         return result.toOwnedSlice(allocator);
     }
 
-    // Field absent — insert it before the final closing brace.
-    const close = std.mem.lastIndexOfScalar(u8, content, '}') orelse {
-        // Not a recognizable ZON struct — leave it untouched rather than
-        // corrupt the file.
-        return try allocator.dupe(u8, content);
-    };
-    var result: std.ArrayList(u8) = .empty;
-    errdefer result.deinit(allocator);
-    try result.appendSlice(allocator, content[0..close]);
-    try result.print(allocator, "    .{s} = \"{s}\",\n", .{ field_name, new_value });
-    try result.appendSlice(allocator, content[close..]);
-    return result.toOwnedSlice(allocator);
+    // Field absent — add it after the last field.
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const field = try arena.allocator().print(".{s} = \"{s}\"", .{ field_name, new_value });
+    // Not a recognizable ZON struct: leave it untouched rather than corrupt it.
+    return allocator.dupe(u8, try upgrade_backend.appendField(arena.allocator(), content, field) orelse content);
 }
 
 /// Byte span `[start, end)` of a `.<field> = "<value>"` assignment.
@@ -1344,6 +1337,29 @@ test "replaceVersionField inserted field round-trips through the ZON parser" {
     try std.testing.expectEqualStrings("1.0.1", cfg.engine_version);
     try std.testing.expectEqualStrings("1.0.2", cfg.gfx_version);
     try std.testing.expectEqualStrings("1.0.3", cfg.labelle_version);
+}
+
+test "replaceVersionField: an inserted field parses whatever the last field looks like (#1057)" {
+    var ar = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer ar.deinit();
+    const a = ar.allocator();
+    const pkg = ".backend_package = .{ .name = \"b\", .repo = \"local:../b\" }";
+    for ([_][]const u8{
+        ".{\n    " ++ pkg ++ ",\n    .name = \"g\",\n    .y_axis = .up\n}\n",
+        ".{\n    " ++ pkg ++ ",\n    .name = \"g\",\n    .y_axis = .up // no comma } here\n}\n// the end }\n",
+        ".{\n    " ++ pkg ++ ",\n    .name = \"g\", // last\n}\n",
+        ".{ .name = \"g\", " ++ pkg ++ " }",
+        ".{ " ++ pkg ++ ", .name = \"a } b\", }",
+    }) |src| {
+        var out: []const u8 = src;
+        for ([_][]const u8{ "core_version", "labelle_version" }) |f| out = try replaceVersionField(a, out, f, "9.9.9");
+        const cfg = @import("plugin_params.zig").parseProjectConfig(a, try a.dupeSentinel(u8, out, 0)) catch |err| {
+            std.debug.print("does not parse:\n{s}\n", .{out});
+            return err;
+        };
+        try std.testing.expectEqualStrings("9.9.9", cfg.core_version);
+        try std.testing.expectEqualStrings("9.9.9", cfg.labelle_version);
+    }
 }
 
 test "replaceVersionField does not match a longer field name" {
